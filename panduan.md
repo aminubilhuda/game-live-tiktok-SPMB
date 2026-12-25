@@ -1,0 +1,157 @@
+# Panduan Lengkap: Game Interaktif TikTok Live 3D Toon — SPMB Multi-Jalur
+
+Panduan langkah demi langkah mulai dari **clone repository dari GitHub** sampai **berhasil tampil LIVE di TikTok LIVE Studio / OBS Studio** terhubung dengan **TikFinity**.
+
+---
+
+## 1. Persyaratan Sistem
+
+Pastikan perangkat (Windows / macOS) sudah terpasang:
+- **Node.js** versi 20 atau lebih baru ([nodejs.org](https://nodejs.org))
+- **Git** ([git-scm.com](https://git-scm.com))
+- **Browser modern** (Google Chrome / Microsoft Edge / Safari — disarankan Chrome/Edge untuk suara TTS Bahasa Indonesia terbaik)
+- **TikFinity Desktop** ([tikfinity.zerody.one](https://tikfinity.zerody.one)) — sangat disarankan versi Desktop agar bisa koneksi 1-klik via WebSocket
+- **TikTok LIVE Studio** atau **OBS Studio**
+
+---
+
+## 2. Clone Repository & Instalasi
+
+Buka **Terminal** (macOS) atau **Command Prompt / PowerShell** (Windows), lalu jalankan perintah berikut:
+
+```bash
+git clone https://github.com/aminubilhuda/game-live-tiktok-SPMB.git
+cd game-live-tiktok-SPMB
+npm install
+```
+
+Tunggu hingga seluruh paket (`next`, `react`, `three`, `lucide-react`, dll.) selesai terpasang.
+
+---
+
+## 3. Menjalankan Server Lokal
+
+Jalankan server pengembangan lokal:
+
+```bash
+npm run dev
+```
+
+*(Opsional untuk performa produksi yang lebih ringan saat Live berjam-jam:)*
+
+```bash
+npm run build
+npm start
+```
+
+Server akan berjalan pada alamat **`0.0.0.0:3000`** dan dapat diakses melalui:
+- **Studio Control (Halaman Operator):** `http://localtest.me:3000`
+- **Overlay Bersih (Untuk TikTok LIVE Studio / OBS):** `http://localtest.me:3000/overlay`
+
+> **Kenapa memakai `localtest.me:3000` bukan `localhost:3000`?**
+> Domain `localtest.me` otomatis mengarah ke komputer lokal Anda (`127.0.0.1`), namun **lolos filter keamanan TikFinity** yang biasanya memblokir alamat `localhost`.
+
+---
+
+## 4. Mengenal Halaman Studio Control (`/`) & Kustomisasi
+
+Buka **`http://localtest.me:3000`** di browser Anda.
+
+### Panel Kiri (Kontrol Live, Demo & Audio)
+- **Mode Demo Otomatis (`Stop` / `Santai` / `Ramai` / `Viral`):** Simulasi pendaftar otomatis untuk mengetes tampilan sebelum Live.
+- **Tombol Tes Interaksi:**
+  - `+BD`, `+AK`, `+PH`, `+RPL`, `+FARMASI` — tes komentar pendaftar per jurusan.
+  - `👔 Tes Diterima` — langsung memicu adegan diterima + seragam berubah **Putih Abu-Abu SMK** + **Kartu Pelajar SPMB**.
+  - `🥾 Tes Ditendang` — langsung memicu adegan petugas menekan tombol merah, melompat menendang (`POW!`), dan siswa melesat ke langit.
+  - `Burst Like` — memunculkan partikel hati/bintang & menaikkan **Mood Petugas**.
+  - `Follow VIP ★` & `Gift VIP 🏆 +2` — memicu karakter VIP (Topi Toga Emas + Kacamata VIP + Hujan Piala/Mawar + Petugas Joget).
+- **Mode Petugas Panitia:**
+  - **Normal ⚖️:** Mengikuti kepribadian asli 3 petugas (**Bu Ramah 😊** 80%, **Kak Teliti 🧐** 65%, **Pak Galak 😡** 45%) ditambah bonus dari **Mood Like** (hingga +18%).
+  - **Galak 😡:** Peluang ditolak lebih tinggi (seru untuk memancing tawa & komentar ulang penonton).
+  - **Baik 😊:** 100% semua pendaftar diterima.
+- **Audio SFX & TTS Bahasa Indonesia (`id-ID`):**
+  - Default **ON** di halaman `/` (Studio Control) dan **OFF** di `/overlay` agar suara tidak menggema/dobel di satu komputer.
+  - Pilih suara Bahasa Indonesia, atur kecepatan bicara (`0.7x–1.5x`), lalu klik **Tes SFX & Suara TTS**.
+
+### Panel Kanan (Statistik & Kustomisasi)
+- **Tab Statistik & Log:** Memantau jumlah siswa **Masuk**, **Tendang**, **Likes**, **VIP ★**, **Gift 🏆**, progres kuota 5 jurusan, tombol **Reset Sesi**, dan log komentar real-time.
+- **Tab Kustomisasi:** Mengubah **Nama Sekolah**, **Judul Papan 3D**, **Handle TikTok**, serta kode, nama, warna, kuota, dan kata kunci untuk 5 jurusan. Klik **Simpan & Sinkron** — perubahan langsung tersimpan di `data/spmb-config.json` dan otomatis berubah di `/overlay`.
+
+---
+
+## 5. Menghubungkan TikFinity ke Game
+
+Pilih salah satu dari 2 cara berikut (**Cara A jauh lebih cepat & direkomendasikan**):
+
+### Cara A: TikFinity Desktop WebSocket (1 Klik — Paling Praktis)
+1. Buka aplikasi **TikFinity Desktop** dan login ke akun TikTok Anda.
+2. Masuk ke menu **Pengaturan (Settings)** → tab **Integrasi (Integrations)**.
+3. Klik **`Event API`** (`ws://localhost:21213/`) dan pastikan statusnya **Aktif (ON)**.
+4. Buka halaman Studio Control kita (`http://localtest.me:3000`), klik tombol kuning **`Setup TikFinity & OBS`** di pojok kanan atas.
+5. Pada bagian **2. Koneksi Langsung TikFinity Desktop WebSocket**, klik tombol hijau **`Hubungkan WebSocket`** (`ws://localtest.me:21213/`).
+   - *(Jika gagal dengan `localtest.me`, ubah kolom URL menjadi `ws://localhost:21213/` lalu klik Hubungkan lagi.)*
+6. Jika berhasil, badge di header Studio Control akan berubah hijau menjadi **`TikFinity WS: Live`**.
+
+### Cara B: Alternatif via Webhook (Untuk TikFinity Web Browser / Desktop)
+1. Di Studio Control (`http://localtest.me:3000`), klik **`Setup TikFinity & OBS`** lalu salin 4 URL Webhook (**Comment**, **Like**, **Follow**, **Gift**).
+2. Di TikFinity, buka menu **Tindakan (Actions & Events)** → pilih tab **`Tindakan`** → klik **`+ Tindakan Baru`**.
+3. Buat 4 tindakan (misal: `SPMB Komentar`, `SPMB Like`, `SPMB Follow`, `SPMB Gift`), aktifkan opsi **`Trigger Webhook` / `Picu Webhook`**, lalu tempel URL yang sesuai dari langkah 1 dan **Simpan**.
+4. Pindah ke tab **`Event`** → klik **`+ Event Baru`** → hubungkan masing-masing pemicu (**Komentar / Any comment**, **Like**, **Follow**, **Gift / Any gift**) ke tindakan yang baru dibuat → **Simpan**.
+
+### Tes Koneksi Sebelum Live
+Di TikFinity (menu **Tindakan → Event**), klik tombol **`Simulasi follow`** (atau pilih simulasi Chat/Like/Gift). Karakter 3D harus langsung muncul di Studio Control (`/`).
+
+---
+
+## 6. Memasang Overlay di TikTok LIVE Studio / OBS Studio
+
+### Di TikTok LIVE Studio
+1. Buka **TikTok LIVE Studio** dan pilih layout **Portrait / Vertikal (`1080 × 1920`)**.
+2. Klik **`Add Source` (Tambah Sumber)** → pilih **`Link` / `Browser Source`**.
+3. Masukkan URL:
+   - **`http://localtest.me:3000/overlay`** *(Recommended — audio diambil dari halaman Studio Control `/` agar suara TTS Bahasa Indonesia penuh & tidak dobel)*.
+   - Atau **`http://localtest.me:3000/overlay?audio=1`** *(jika ingin audio langsung keluar dari Browser Source dan Anda menutup/mute halaman `/`)*.
+4. Atur ukuran Browser Source menjadi:
+   - **Width (Lebar):** `1080`
+   - **Height (Tinggi):** `1920`
+   - **FPS:** `60`
+5. Pastikan sumber audio browser Studio Control (`/`) masuk ke mixer audio LIVE Studio agar penonton mendengar SFX & TTS.
+
+### Di OBS Studio
+1. Atur **Settings → Video**: Base & Output Resolution ke **`1080x1920`**, FPS **`60`**.
+2. Di panel **Sources**, klik **`+`** → pilih **`Browser`**.
+3. Isi **URL:** `http://localtest.me:3000/overlay` (atau tambah `?audio=1`), **Width:** `1080`, **Height:** `1920`, **Custom FPS:** `60` → klik **OK**.
+
+---
+
+## 7. Checklist Sebelum Klik "Go LIVE"
+
+- [ ] Server lokal berjalan (`npm run dev` atau `npm start`) dan tidak ditutup selama Live.
+- [ ] Di `http://localtest.me:3000`, status **`SSE Aktif`** dan **`TikFinity WS: Live`** berwarna hijau.
+- [ ] Klik **Reset Sesi** di tab Statistik agar seluruh skor jurusan & counter mulai dari `0`.
+- [ ] Mode Demo Otomatis dalam posisi **`Stop`**.
+- [ ] Klik **`👔 Tes Diterima`** dan **`🥾 Tes Ditendang`** sekali untuk memastikan animasi 3D, SFX, dan suara TTS terdengar di preview Live (lalu klik **Reset Sesi** lagi).
+- [ ] Mulai Live di TikTok LIVE Studio — TikFinity akan otomatis tersambung begitu siaran dimulai!
+
+### Aturan Main untuk Dibacakan Host ke Penonton
+- **Daftar Jurusan (Komentar):**
+  - `BD` / `bisnis` / `digital` / `bisdig` / `marketing` / `1` → **Bisnis Digital**
+  - `AK` / `akl` / `akuntansi` / `keuangan` / `2` → **Akuntansi**
+  - `PH` / `hotel` / `perhotelan` / `pariwisata` / `3` → **Perhotelan**
+  - `RPL` / `pplg` / `coding` / `software` / `4` → **Rekayasa Perangkat Lunak**
+  - `FARMASI` / `kefarmasian` / `lpkk` / `lpkkk` / `apotek` / `obat` / `5` → **Kefarmasian**
+- **Tap-Tap Layar (Like):** Menaikkan **Mood Petugas** agar peluang lolos lebih tinggi!
+- **Follow:** Langsung masuk **Jalur Prestasi VIP ★** (Anti-Tendang + Topi Toga Emas + Kacamata VIP).
+- **Gift:** Langsung masuk **Jalur Beasiswa VIP 🏆** (+2 Poin Jurusan + Hujan Piala Emas + Petugas Joget!).
+
+---
+
+## 8. Troubleshooting Singkat
+
+| Masalah | Solusi |
+| :--- | :--- |
+| **`http://localtest.me:3000` tidak bisa dibuka** | Pastikan server sudah dijalankan (`npm run dev`) dan perangkat terhubung ke internet agar DNS `localtest.me` mengarah ke `127.0.0.1`. Sebagai cadangan lokal, buka `http://localhost:3000` di browser. |
+| **Suara SFX / TTS terdengar dobel / menggema** | Jangan aktifkan audio di kedua halaman bersamaan. Gunakan `http://localtest.me:3000/overlay` (tanpa `?audio=1`) di OBS/TikTok LIVE Studio, dan biarkan audio aktif hanya di halaman Studio Control (`/`). |
+| **Suara SFX belum bunyi saat baru buka `/`** | Browser memblokir audio otomatis sebelum ada interaksi. Klik tombol apa saja di halaman Studio Control (misal **Tes SFX & Suara TTS**) untuk membuka kunci audio. |
+| **WebSocket TikFinity gagal terhubung** | Pastikan aplikasi **TikFinity Desktop** (bukan web browser) sedang terbuka, lalu aktifkan **Pengaturan → Integrasi → Event API (`ws://localhost:21213/`)**. Coba ubah URL di modal Setup menjadi `ws://localhost:21213/`. |
+| **Port 3000 sudah dipakai aplikasi lain** | Tutup terminal/proses Node.js lain yang memakai port 3000, lalu jalankan ulang `npm run dev`. |
