@@ -3,35 +3,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
-  Bot,
   Crown,
   ExternalLink,
-  Eye,
-  EyeOff,
   Flame,
   Gift,
-  Globe,
   Heart,
   Megaphone,
   MessageSquare,
   Music,
   Pause,
   Play,
-  RefreshCw,
   RotateCcw,
-  Save,
   Send,
   Settings2,
-  Sliders,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Tv,
-  UserCheck,
   UserPlus,
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { AudioModal } from "@/components/AudioModal";
 import { OverlayHud } from "@/components/OverlayHud";
+import { SettingsModal } from "@/components/SettingsModal";
 import { SetupModal } from "@/components/SetupModal";
 import {
   SpmbScene3D,
@@ -41,11 +36,7 @@ import {
 import { fetchAiOfficerReply, type AiReplyResult } from "@/lib/ai-client";
 import { audioEngine } from "@/lib/audio-engine";
 import { buildDemoAvatarDataUri } from "@/lib/avatar";
-import {
-  computeOfficerAcceptRate,
-  DEFAULT_AI_SYSTEM_PROMPT,
-  OFFICER_PROFILES,
-} from "@/lib/defaults";
+import { computeOfficerAcceptRate, OFFICER_PROFILES } from "@/lib/defaults";
 import { generateDemoPayload } from "@/lib/demo-data";
 import { buildOverlayUrl } from "@/lib/host";
 import { useTikFinityWebSocket } from "@/lib/tikfinity-ws";
@@ -70,7 +61,7 @@ import type {
 import { useSpmbStream } from "@/lib/use-spmb-stream";
 
 type DemoMode = "off" | "santai" | "ramai" | "viral";
-type RightTab = "stats" | "customize";
+type LeftControlTab = "tests" | "comment";
 
 const DEMO_INTERVAL_MS: Record<Exclude<DemoMode, "off">, number> = {
   santai: 2400,
@@ -93,7 +84,9 @@ export default function StudioControlPage() {
   const sceneRef = useRef<SpmbSceneHandle | null>(null);
   const [stage, setStage] = useState<StageStatusSnapshot>(INITIAL_STAGE);
   const [setupOpen, setSetupOpen] = useState(false);
-  const [rightTab, setRightTab] = useState<RightTab>("stats");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [leftTab, setLeftTab] = useState<LeftControlTab>("tests");
   const [demoMode, setDemoMode] = useState<DemoMode>("off");
 
   // Audio, BGM & TTS Controls (Default ON in Studio Control `/` per preference)
@@ -146,12 +139,11 @@ export default function StudioControlPage() {
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Customization draft form + AI test state
+  // Settings modal draft form + AI test state
   const [draftConfig, setDraftConfig] = useState<SchoolConfig | null>(null);
   const [keywordInputs, setKeywordInputs] = useState<Record<string, string>>({});
   const [savingConfig, setSavingConfig] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const [showApiKey, setShowApiKey] = useState(false);
   const [aiTestQuestion, setAiTestQuestion] = useState(
     "Jurusan apa saja yang ada di SMK Abdi Negara Tuban?"
   );
@@ -220,6 +212,19 @@ export default function StudioControlPage() {
     ttsEngine.setReadUnmatchedComments(readUnmatched);
   }, [readUnmatched]);
 
+  // Close open modals with Escape key
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSettingsOpen(false);
+        setAudioOpen(false);
+        setSetupOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   // Populate Web Speech API voices (auto-picking female & male Indonesian voices when available!)
   useEffect(() => {
     const loadVoices = () => {
@@ -251,6 +256,11 @@ export default function StudioControlPage() {
       };
     }
   }, [ttsFemaleVoiceURI, ttsMaleVoiceURI]);
+
+  const handleUnlockAudio = useCallback(() => {
+    audioEngine.unlock();
+    setAudioUnlocked(true);
+  }, []);
 
   // Unlock Web Audio (SFX + Chill BGM) on first click anywhere in studio
   useEffect(() => {
@@ -302,7 +312,7 @@ export default function StudioControlPage() {
     onReset: handleReset,
   });
 
-  const openCustomizeTab = () => {
+  const openSettingsModal = () => {
     const officersSource =
       config.officers && config.officers.length >= 3
         ? config.officers
@@ -320,7 +330,8 @@ export default function StudioControlPage() {
       kwMap[m.id] = m.keywords.join(", ");
     }
     setKeywordInputs(kwMap);
-    setRightTab("customize");
+    setSaveNotice(null);
+    setSettingsOpen(true);
   };
 
   const tikFinity = useTikFinityWebSocket();
@@ -350,7 +361,6 @@ export default function StudioControlPage() {
   useEffect(() => {
     if (demoMode === "off") return;
     const interval = DEMO_INTERVAL_MS[demoMode];
-    // Fire one immediately so operator sees instant action
     void postSimulatedEvent(generateDemoPayload(majorsRef.current));
     const timer = setInterval(() => {
       void postSimulatedEvent(generateDemoPayload(majorsRef.current));
@@ -393,7 +403,6 @@ export default function StudioControlPage() {
     });
   }, []);
 
-  // Pre-fetch AI Officer reply AND Neural TTS MP3 audio during the 1.5s walk-in for 0ms delay at desk!
   const handleApplicantAppear = useCallback(
     (event: SpmbEvent) => {
       const promise = prepareApplicantDialog(event);
@@ -402,7 +411,6 @@ export default function StudioControlPage() {
     [prepareApplicantDialog]
   );
 
-  // Right when ANY 3D character arrives at desk: play pre-fetched comment FIRST, pop AI bubble + reply SECOND, then sync verdict!
   const handleReviewStart = useCallback(
     async (event: SpmbEvent) => {
       const pending =
@@ -566,7 +574,6 @@ export default function StudioControlPage() {
       setStagePaused(true);
       sceneRef.current?.setPaused(true);
 
-      // Broadcast immediate pause + announcement/promo banner to /overlay (~4ms)
       sendStageSync({
         phase: "admin_speak",
         eventId: announceId,
@@ -581,10 +588,8 @@ export default function StudioControlPage() {
         await new Promise((r) => setTimeout(r, 260));
       }
 
-      // Interrupt any active TTS and speak message completely!
       await ttsEngine.speakAdminAnnouncementAndWait(msg, adminVoice);
 
-      // Brief visual hold so viewers finish reading & scanning QR cleanly
       await new Promise((r) => setTimeout(r, variant === "promo" ? 1400 : 650));
 
       setAdminAnnouncement(null);
@@ -630,7 +635,7 @@ export default function StudioControlPage() {
     [config]
   );
 
-  // Smart Periodic Auto-Promo Reminder (waits politely until stage is idle so it NEVER cuts off an active student!)
+  // Smart Periodic Auto-Promo Reminder (waits politely until stage is idle)
   const configLatestRef = useRef(config);
   useEffect(() => {
     configLatestRef.current = config;
@@ -805,37 +810,41 @@ export default function StudioControlPage() {
   };
 
   const overlayUrl = buildOverlayUrl();
+  const activeOfficers =
+    config.officers && config.officers.length >= 3
+      ? config.officers
+      : OFFICER_PROFILES;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
-      {/* Top Studio Header */}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-slate-950/90 px-4 py-2.5 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-rose-500 text-stone-950 shadow-lg">
-            <Crown className="h-5 w-5" />
+    <div className="flex min-h-dvh flex-col bg-slate-950 text-slate-100 lg:h-dvh lg:overflow-hidden">
+      {/* Compact Broadcast Studio Header */}
+      <header className="z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-950/95 px-4 py-2 backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-rose-500 text-stone-950 shadow-lg">
+            <Crown className="h-4 w-4" />
           </div>
-          <div>
-            <h1 className="text-sm font-extrabold tracking-tight text-white sm:text-base">
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-extrabold tracking-tight text-white">
               {config.schoolName} — Studio Live SPMB 3D
             </h1>
-            <p className="text-[11px] text-slate-400">
+            <p className="truncate text-[10px] text-slate-400">
               {config.boardTitle} •{" "}
               <span className="font-mono text-sky-300">@{config.tiktokHandle}</span>
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* SSE Status */}
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-bold ${
               connected
                 ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
                 : "border-rose-500/30 bg-rose-500/15 text-rose-300"
             }`}
           >
             <span
-              className={`h-2 w-2 rounded-full ${
+              className={`h-1.5 w-1.5 rounded-full ${
                 connected ? "animate-pulse bg-emerald-400" : "bg-rose-400"
               }`}
             />
@@ -846,14 +855,14 @@ export default function StudioControlPage() {
           <button
             type="button"
             onClick={() => setSetupOpen(true)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-bold transition ${
               tikFinity.status === "connected"
                 ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                 : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
             }`}
           >
             <span
-              className={`h-2 w-2 rounded-full ${
+              className={`h-1.5 w-1.5 rounded-full ${
                 tikFinity.status === "connected"
                   ? "bg-emerald-400"
                   : tikFinity.status === "connecting"
@@ -862,11 +871,34 @@ export default function StudioControlPage() {
               }`}
             />
             <span>
-              TikFinity WS:{" "}
+              TikFinity:{" "}
               {tikFinity.status === "connected"
                 ? `Live (${tikFinity.forwardedCount})`
                 : "Off"}
             </span>
+          </button>
+
+          {/* Audio & TTS Modal Button */}
+          <button
+            type="button"
+            onClick={() => {
+              handleUnlockAudio();
+              setAudioOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Audio &amp; TTS</span>
+          </button>
+
+          {/* Settings Modal Button */}
+          <button
+            type="button"
+            onClick={openSettingsModal}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/15 px-2.5 py-1.5 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/25"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            <span>Pengaturan</span>
           </button>
 
           {/* Open Clean Overlay */}
@@ -874,34 +906,34 @@ export default function StudioControlPage() {
             href={overlayUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-300 transition hover:bg-sky-500/25"
+            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-sky-300 transition hover:bg-sky-500/25"
           >
-            <span>Buka /overlay</span>
-            <ExternalLink className="h-3.5 w-3.5" />
+            <span>/overlay</span>
+            <ExternalLink className="h-3 w-3" />
           </a>
 
           {/* Setup Modal Button */}
           <button
             type="button"
             onClick={() => setSetupOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-extrabold text-stone-950 shadow-md transition hover:bg-amber-300"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-stone-950 shadow-md transition hover:bg-amber-300"
           >
             <Tv className="h-3.5 w-3.5" />
-            <span>Setup TikFinity &amp; OBS</span>
+            <span>Setup OBS</span>
           </button>
         </div>
       </header>
 
-      {/* Main 3-Column Studio Workspace */}
-      <div className="mx-auto grid w-full max-w-[1680px] flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[330px_minmax(0,1fr)_370px]">
-        {/* === LEFT COLUMN: Admin Talk, Simulator, Quick Tests, Custom Comment, Audio & TTS === */}
-        <aside className="flex flex-col gap-3.5">
-          {/* Admin Priority Live Announcement (Interrupt & Pause!) */}
-          <section className="rounded-2xl border-2 border-rose-500/45 bg-gradient-to-b from-rose-950/60 to-slate-900/90 p-3.5 shadow-lg">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-rose-200">
+      {/* Main 3-Column Zero-Page-Scroll Studio Cockpit */}
+      <div className="mx-auto grid w-full max-w-[1720px] flex-1 grid-cols-1 gap-3 p-3 lg:min-h-0 lg:grid-cols-[340px_minmax(0,1fr)_350px] lg:overflow-hidden">
+        {/* === LEFT COLUMN: Compact Live Controls (Zero Scroll on Desktop) === */}
+        <aside className="flex flex-col gap-2.5 lg:min-h-0 lg:overflow-y-auto">
+          {/* 1. Admin Priority Live Announcement (Interrupt & Pause!) */}
+          <section className="shrink-0 rounded-2xl border border-rose-500/45 bg-gradient-to-b from-rose-950/60 to-slate-900/90 p-2.5 shadow-lg">
+            <div className="mb-1.5 flex items-center justify-between">
+              <h2 className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-rose-200">
                 <Megaphone className="h-3.5 w-3.5 text-amber-300" />
-                Admin Bicara Live (Interupsi)
+                Admin Bicara Live
               </h2>
               <button
                 type="button"
@@ -914,12 +946,12 @@ export default function StudioControlPage() {
               >
                 {stagePaused ? (
                   <>
-                    <Play className="h-3 w-3" />
+                    <Play className="h-2.5 w-2.5" />
                     <span>Lanjut</span>
                   </>
                 ) : (
                   <>
-                    <Pause className="h-3 w-3" />
+                    <Pause className="h-2.5 w-2.5" />
                     <span>Jeda</span>
                   </>
                 )}
@@ -931,56 +963,50 @@ export default function StudioControlPage() {
                 e.preventDefault();
                 void handleAdminSpeak();
               }}
-              className="space-y-2"
+              className="space-y-1.5"
             >
-              <textarea
-                rows={2}
+              <input
+                type="text"
                 value={adminText}
                 onChange={(e) => setAdminText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void handleAdminSpeak();
-                  }
-                }}
-                placeholder="Ketik pesan admin (misal: Stop dulu yaa, jangan lupa cek website sekolah!)"
-                className="w-full resize-none rounded-xl border border-rose-400/35 bg-slate-950/90 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                placeholder="Ketik pesan admin lalu Enter (otomatis jeda antrean)..."
+                className="w-full rounded-xl border border-rose-400/35 bg-slate-950/90 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
               />
 
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setAdminVoice("female")}
-                  className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold transition ${
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
                     adminVoice === "female"
                       ? "border-pink-400 bg-pink-500/25 text-pink-100"
                       : "border-slate-700 bg-slate-950 text-slate-400"
                   }`}
                 >
-                  👩 Cewek
+                  👩
                 </button>
                 <button
                   type="button"
                   onClick={() => setAdminVoice("male")}
-                  className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold transition ${
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
                     adminVoice === "male"
                       ? "border-sky-400 bg-sky-500/25 text-sky-100"
                       : "border-slate-700 bg-slate-950 text-slate-400"
                   }`}
                 >
-                  👨 Cowok
+                  👨
                 </button>
                 <button
                   type="submit"
                   disabled={!adminText.trim() || adminSpeaking}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 shadow transition hover:brightness-105 disabled:opacity-50"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-400 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow transition hover:brightness-105 disabled:opacity-50"
                 >
-                  <Megaphone className="h-3.5 w-3.5" />
+                  <Megaphone className="h-3 w-3" />
                   <span>{adminSpeaking ? "Sedang Bicara..." : "Bicara Sekarang"}</span>
                 </button>
               </div>
 
-              {/* Quick 1-click live host shoutouts & Official Registration Promo */}
+              {/* 1-Click Shoutouts & Official Registration Promo */}
               <div className="grid grid-cols-3 gap-1">
                 <button
                   type="button"
@@ -1020,8 +1046,8 @@ export default function StudioControlPage() {
                 </button>
               </div>
 
-              {/* 1-Click QR Code & Periodic Auto-Promo Toggles */}
-              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+              {/* QR & Auto-Promo Quick Toggles */}
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={() =>
@@ -1056,7 +1082,7 @@ export default function StudioControlPage() {
               </div>
 
               <label className="flex cursor-pointer items-center justify-between text-[10px] text-slate-300">
-                <span>Tahan jeda antrean setelah admin selesai bicara</span>
+                <span>Tahan jeda setelah admin bicara</span>
                 <input
                   type="checkbox"
                   checked={keepPausedAfterAdmin}
@@ -1067,157 +1093,225 @@ export default function StudioControlPage() {
             </form>
           </section>
 
-          {/* Auto Demo Simulator */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
-            <div className="mb-2.5 flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                <Play className="h-3.5 w-3.5 text-amber-400" />
-                Mode Demo Otomatis
-              </h2>
-              {demoMode !== "off" && (
-                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
-                  Berjalan: {demoMode}
+          {/* 2. Compact Tabbed Live Simulator (Tes & Demo | Uji Komen) */}
+          <section className="shrink-0 rounded-2xl border border-slate-800 bg-slate-900/75 p-2.5">
+            <div className="mb-2 grid grid-cols-2 gap-1 rounded-xl bg-slate-950/80 p-1">
+              <button
+                type="button"
+                onClick={() => setLeftTab("tests")}
+                className={`flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-extrabold transition ${
+                  leftTab === "tests"
+                    ? "bg-amber-400 text-stone-950 shadow"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <Play className="h-3 w-3" />
+                <span>
+                  Tes &amp; Demo{demoMode !== "off" ? ` (${demoMode})` : ""}
                 </span>
-              )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeftTab("comment")}
+                className={`flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-extrabold transition ${
+                  leftTab === "comment"
+                    ? "bg-sky-400 text-slate-950 shadow"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <MessageSquare className="h-3 w-3" />
+                <span>Uji Komen</span>
+              </button>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {(
-                [
-                  { id: "off", label: "Stop", icon: Square },
-                  { id: "santai", label: "Santai", icon: Play },
-                  { id: "ramai", label: "Ramai", icon: Flame },
-                  { id: "viral", label: "Viral", icon: Sparkles },
-                ] as const
-              ).map((m) => {
-                const active = demoMode === m.id;
-                const Icon = m.icon;
-                return (
+
+            {leftTab === "tests" ? (
+              <div className="space-y-2">
+                {/* Auto Demo Speed Bar */}
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      { id: "off", label: "Stop", icon: Square },
+                      { id: "santai", label: "Santai", icon: Play },
+                      { id: "ramai", label: "Ramai", icon: Flame },
+                      { id: "viral", label: "Viral", icon: Sparkles },
+                    ] as const
+                  ).map((m) => {
+                    const active = demoMode === m.id;
+                    const Icon = m.icon;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          handleUnlockAudio();
+                          setDemoMode(m.id);
+                        }}
+                        className={`flex items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 text-[10px] font-extrabold transition ${
+                          active
+                            ? m.id === "off"
+                              ? "border-slate-500 bg-slate-700 text-white"
+                              : "border-amber-300 bg-amber-400 text-stone-950 shadow"
+                            : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600"
+                        }`}
+                      >
+                        <Icon className="h-3 w-3" />
+                        <span>{m.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 5 Major Quick Comment Buttons */}
+                <div className="grid grid-cols-5 gap-1">
+                  {config.majors.slice(0, 5).map((major) => (
+                    <button
+                      key={major.id}
+                      type="button"
+                      onClick={() => handleQuickTest("comment", major.id)}
+                      className={`rounded-lg px-0.5 py-1.5 font-black text-white shadow transition hover:brightness-110 active:scale-95 ${
+                        major.code.length > 4 ? "text-[8.5px]" : "text-[10px]"
+                      }`}
+                      style={{ backgroundColor: major.color }}
+                      title={`Simulasi komentar daftar ${major.name}`}
+                    >
+                      +{major.code}
+                    </button>
+                  ))}
+                </div>
+
+                {/* 3x3 Compact Scene & TikTok Event Triggers */}
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
-                    key={m.id}
+                    type="button"
+                    onClick={() => handleQuickTest("comment")}
+                    className="flex items-center justify-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/15 py-1.5 text-[10px] font-bold text-sky-200 transition hover:bg-sky-500/25"
+                  >
+                    <MessageSquare className="h-3 w-3" />
+                    <span>Komen</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickTest("like")}
+                    className="flex items-center justify-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 py-1.5 text-[10px] font-bold text-rose-200 transition hover:bg-rose-500/25"
+                  >
+                    <Heart className="h-3 w-3" />
+                    <span>Like</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickTest("follow")}
+                    className="flex items-center justify-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/15 py-1.5 text-[10px] font-extrabold text-amber-200 transition hover:bg-amber-400/25"
+                  >
+                    <UserPlus className="h-3 w-3" />
+                    <span>Follow ★</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleQuickTest("gift")}
+                    className="flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 py-1.5 text-[10px] font-black text-stone-950 shadow transition hover:brightness-105"
+                  >
+                    <Gift className="h-3 w-3" />
+                    <span>Gift +2</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickTest("comment", "bd", "accepted")}
+                    className="rounded-lg border border-emerald-500/50 bg-emerald-600/20 py-1.5 text-[10px] font-extrabold text-emerald-200 transition hover:bg-emerald-600/35"
+                  >
+                    👔 Terima
+                  </button>
+                  <button
                     type="button"
                     onClick={() => {
-                      audioEngine.unlock();
-                      setDemoMode(m.id);
+                      handleUnlockAudio();
+                      sceneRef.current?.triggerFireworks();
                     }}
-                    className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-extrabold transition ${
-                      active
-                        ? m.id === "off"
-                          ? "border-slate-500 bg-slate-700 text-white"
-                          : "border-amber-300 bg-amber-400 text-stone-950 shadow"
-                        : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600"
-                    }`}
+                    className="rounded-lg border border-purple-400/50 bg-purple-600/20 py-1.5 text-[10px] font-extrabold text-purple-200 transition hover:bg-purple-600/35"
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{m.label}</span>
+                    🎆 Api 3D
                   </button>
-                );
-              })}
-            </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "rpl", "rejected", "kick")
+                    }
+                    className="rounded-lg border border-rose-500/50 bg-rose-600/20 py-1.5 text-[10px] font-extrabold text-rose-200 transition hover:bg-rose-600/35"
+                  >
+                    🥾 Tendang
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "ph", "rejected", "cage")
+                    }
+                    className="rounded-lg border border-orange-500/50 bg-orange-600/20 py-1.5 text-[10px] font-extrabold text-orange-200 transition hover:bg-orange-600/35"
+                  >
+                    ⛓️ Penjara
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "farmasi", "rejected", "ufo")
+                    }
+                    className="rounded-lg border border-teal-500/50 bg-teal-600/20 py-1.5 text-[10px] font-extrabold text-teal-200 transition hover:bg-teal-600/35"
+                  >
+                    🛸 UFO
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleCustomCommentSubmit} className="space-y-2">
+                <input
+                  type="text"
+                  value={customUser}
+                  onChange={(e) => setCustomUser(e.target.value)}
+                  placeholder="Nama penonton..."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={customComment}
+                    onChange={(e) => setCustomComment(e.target.value)}
+                    placeholder="Daftar RPL kak! / Pak seblak ada?"
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    className="inline-flex items-center justify-center rounded-xl bg-sky-500 px-3 text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+                    aria-label="Kirim komentar"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    "Daftar farmasi kak!",
+                    "Pak seblak ada?",
+                    "Mau jadi dokter kak",
+                    "Gantiin Pak Galak ah",
+                  ].map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      onClick={() => setCustomComment(sample)}
+                      className="rounded-md border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-300 transition hover:border-sky-400 hover:text-sky-200"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                </div>
+              </form>
+            )}
           </section>
 
-          {/* Quick Event Testers */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
-            <h2 className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-200">
-              Tombol Tes Interaksi Live
-            </h2>
-
-            {/* Per-Major Comment Buttons */}
-            <div className="mb-2.5 grid grid-cols-5 gap-1">
-              {config.majors.slice(0, 5).map((major) => (
-                <button
-                  key={major.id}
-                  type="button"
-                  onClick={() => handleQuickTest("comment", major.id)}
-                  className={`rounded-lg px-0.5 py-2 font-black text-white shadow transition hover:brightness-110 active:scale-95 ${
-                    major.code.length > 4 ? "text-[9px]" : "text-[10px]"
-                  }`}
-                  style={{ backgroundColor: major.color }}
-                  title={`Simulasi komentar daftar ${major.name}`}
-                >
-                  +{major.code}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickTest("comment")}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25"
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                <span>Komen Acak</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickTest("like")}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 transition hover:bg-rose-500/25"
-              >
-                <Heart className="h-3.5 w-3.5" />
-                <span>Burst Like</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickTest("follow")}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/15 px-3 py-2 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/25"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                <span>Follow VIP ★</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickTest("gift")}
-                className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-3 py-2 text-xs font-black text-stone-950 shadow transition hover:brightness-105"
-              >
-                <Gift className="h-3.5 w-3.5" />
-                <span>Gift VIP 🏆 +2</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickTest("comment", "bd", "accepted")}
-                className="flex items-center justify-center gap-1 rounded-xl border border-emerald-500/50 bg-emerald-600/20 px-2 py-2 text-[11px] font-extrabold text-emerald-200 transition hover:bg-emerald-600/35"
-              >
-                <span>👔 Diterima</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickTest("comment", "rpl", "rejected", "kick")}
-                className="flex items-center justify-center gap-1 rounded-xl border border-rose-500/50 bg-rose-600/20 px-2 py-2 text-[11px] font-extrabold text-rose-200 transition hover:bg-rose-600/35"
-              >
-                <span>🥾 Tendang</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickTest("comment", "ph", "rejected", "cage")}
-                className="flex items-center justify-center gap-1 rounded-xl border border-orange-500/50 bg-orange-600/20 px-2 py-2 text-[11px] font-extrabold text-orange-200 transition hover:bg-orange-600/35"
-              >
-                <span>⛓️ Penjara</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickTest("comment", "farmasi", "rejected", "ufo")}
-                className="flex items-center justify-center gap-1 rounded-xl border border-teal-500/50 bg-teal-600/20 px-2 py-2 text-[11px] font-extrabold text-teal-200 transition hover:bg-teal-600/35"
-              >
-                <span>🛸 UFO Alien</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.unlock();
-                  setAudioUnlocked(true);
-                  sceneRef.current?.triggerFireworks();
-                }}
-                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/50 bg-purple-600/20 px-3 py-1.5 text-[11px] font-extrabold text-purple-200 transition hover:bg-purple-600/35"
-              >
-                <span>🎆 Nyalakan Kembang Api 3D!</span>
-              </button>
-            </div>
-          </section>
-
-          {/* Officer Personality & Mode Panel */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
+          {/* 3. Compact Officer Mode & Live Acceptance % */}
+          <section className="shrink-0 rounded-2xl border border-slate-800 bg-slate-900/75 p-2.5">
+            <div className="mb-1.5 flex items-center justify-between">
+              <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-200">
                 Mode Petugas Panitia
               </h2>
               <span className="text-[10px] font-bold text-amber-300">
@@ -1225,7 +1319,7 @@ export default function StudioControlPage() {
               </span>
             </div>
 
-            <div className="mb-2.5 grid grid-cols-3 gap-1.5">
+            <div className="mb-2 grid grid-cols-3 gap-1.5">
               {(
                 [
                   { id: "normal", label: "Normal ⚖️" },
@@ -1239,7 +1333,7 @@ export default function StudioControlPage() {
                     key={m.id}
                     type="button"
                     onClick={() => handleSetOfficerMode(m.id)}
-                    className={`rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition ${
+                    className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold transition ${
                       active
                         ? m.id === "galak"
                           ? "border-rose-400 bg-rose-600 text-white shadow"
@@ -1256,10 +1350,7 @@ export default function StudioControlPage() {
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 text-center">
-              {(config.officers && config.officers.length >= 3
-                ? config.officers
-                : OFFICER_PROFILES
-              ).map((o) => {
+              {activeOfficers.map((o) => {
                 const pct = Math.round(
                   computeOfficerAcceptRate(o, stats.officerMode, stats.spiritMeter) *
                     100
@@ -1267,13 +1358,13 @@ export default function StudioControlPage() {
                 return (
                   <div
                     key={o.index}
-                    className="rounded-xl border border-slate-800 bg-slate-950/70 px-1.5 py-1.5"
+                    className="rounded-lg border border-slate-800 bg-slate-950/70 px-1 py-1"
                   >
                     <p className="truncate text-[10px] font-bold text-slate-200">
                       {o.emoji} {o.name}
                     </p>
                     <p
-                      className={`font-mono text-xs font-black ${
+                      className={`font-mono text-[11px] font-black ${
                         pct >= 75
                           ? "text-emerald-400"
                           : pct >= 55
@@ -1289,1092 +1380,380 @@ export default function StudioControlPage() {
             </div>
           </section>
 
-          {/* Custom Comment Tester */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
-            <h2 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-slate-200">
-              Uji Komentar Kustom
-            </h2>
-            <form onSubmit={handleCustomCommentSubmit} className="space-y-2">
-              <input
-                type="text"
-                value={customUser}
-                onChange={(e) => setCustomUser(e.target.value)}
-                placeholder="Nama penonton..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
-              />
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={customComment}
-                  onChange={(e) => setCustomComment(e.target.value)}
-                  placeholder="Contoh: Daftar farmasi kak! / Halo min"
-                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={sending}
-                  className="inline-flex items-center justify-center rounded-xl bg-sky-500 px-3 text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
-                  aria-label="Kirim komentar"
-                >
-                  <Send className="h-4 w-4" />
-                </button>
-              </div>
-              <p className="text-[11px] leading-snug text-slate-400">
-                Semua komentar memunculkan karakter 3D! Komen bebas (seblak, dokter,
-                gantiin Pak Galak, dll.) dijawab kocak lalu diantar keluar!
-              </p>
-            </form>
-          </section>
-
-          {/* Audio BGM, SFX & Indonesian TTS Controls */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
-            <div className="mb-2.5 flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                Audio BGM, SFX &amp; TTS
-              </h2>
-              <span className="text-[10px] font-semibold text-slate-400">
-                Bebas Copyright
-              </span>
-            </div>
-
-            <div className="mb-3 grid grid-cols-3 gap-1.5">
+          {/* 4. Compact 1-Click Audio Quick-Bar (Full Controls in AudioModal) */}
+          <section className="mt-auto shrink-0 rounded-2xl border border-slate-800 bg-slate-900/75 p-2.5">
+            {bgmEnabled && !audioUnlocked && (
+              <button
+                type="button"
+                onClick={handleUnlockAudio}
+                className="mb-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/15 px-2 py-1 text-[10px] font-extrabold text-amber-200 transition hover:bg-amber-400/25"
+              >
+                <Music className="h-3 w-3" />
+                <span>Klik nyalakan Musik Santai (BGM)</span>
+              </button>
+            )}
+            <div className="grid grid-cols-4 gap-1">
               <button
                 type="button"
                 onClick={() => {
-                  audioEngine.unlock();
-                  setAudioUnlocked(true);
+                  handleUnlockAudio();
                   setBgmEnabled((v) => !v);
                 }}
-                className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10px] font-bold transition ${
                   bgmEnabled
                     ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
                     : "border-slate-700 bg-slate-950 text-slate-400"
                 }`}
               >
-                <Music className="h-3.5 w-3.5" />
-                <span>BGM {bgmEnabled ? "ON" : "OFF"}</span>
+                <Music className="h-3 w-3" />
+                <span>BGM</span>
               </button>
-
               <button
                 type="button"
                 onClick={() => {
-                  audioEngine.unlock();
-                  setAudioUnlocked(true);
+                  handleUnlockAudio();
                   setSfxEnabled((v) => !v);
                 }}
-                className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10px] font-bold transition ${
                   sfxEnabled
                     ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                     : "border-slate-700 bg-slate-950 text-slate-400"
                 }`}
               >
                 {sfxEnabled ? (
-                  <Volume2 className="h-3.5 w-3.5" />
+                  <Volume2 className="h-3 w-3" />
                 ) : (
-                  <VolumeX className="h-3.5 w-3.5" />
+                  <VolumeX className="h-3 w-3" />
                 )}
-                <span>SFX {sfxEnabled ? "ON" : "OFF"}</span>
+                <span>SFX</span>
               </button>
-
               <button
                 type="button"
                 onClick={() => {
-                  audioEngine.unlock();
-                  setAudioUnlocked(true);
+                  handleUnlockAudio();
                   setTtsEnabled((v) => !v);
                 }}
-                className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10px] font-bold transition ${
                   ttsEnabled
                     ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
                     : "border-slate-700 bg-slate-950 text-slate-400"
                 }`}
               >
                 {ttsEnabled ? (
-                  <Volume2 className="h-3.5 w-3.5" />
+                  <Volume2 className="h-3 w-3" />
                 ) : (
-                  <VolumeX className="h-3.5 w-3.5" />
+                  <VolumeX className="h-3 w-3" />
                 )}
-                <span>TTS {ttsEnabled ? "ON" : "OFF"}</span>
+                <span>TTS</span>
               </button>
-            </div>
-
-            {bgmEnabled && !audioUnlocked && (
               <button
                 type="button"
                 onClick={() => {
-                  audioEngine.unlock();
-                  setAudioUnlocked(true);
+                  handleUnlockAudio();
+                  setAudioOpen(true);
                 }}
-                className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-400/25"
+                className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 py-1.5 text-[10px] font-extrabold text-slate-200 transition hover:border-emerald-400 hover:text-white"
               >
-                <Music className="h-3.5 w-3.5" />
-                <span>Klik untuk mulai putar Musik Santai (BGM)</span>
+                <SlidersHorizontal className="h-3 w-3" />
+                <span>Atur</span>
               </button>
-            )}
-
-            <div className="space-y-2.5">
-              <div>
-                <div className="mb-1 flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-slate-400">
-                    Volume Musik Santai (Auto-Duck TTS)
-                  </span>
-                  <span className="font-mono font-bold text-amber-300">
-                    {Math.round(bgmVolume * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={bgmVolume}
-                  onChange={(e) => {
-                    audioEngine.unlock();
-                    setAudioUnlocked(true);
-                    setBgmVolume(Number(e.target.value));
-                  }}
-                  className="w-full accent-amber-400"
-                />
-              </div>
-              {/* Fast / Neural Indonesian TTS Engine Selector */}
-              <div className="space-y-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold text-emerald-300">
-                    ✨ Mesin Suara Bahasa Indonesia
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setTtsEngineMode("fast")}
-                    className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-extrabold transition ${
-                      ttsEngineMode === "fast"
-                        ? "border-emerald-400 bg-emerald-500/25 text-white"
-                        : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    ⚡ Instan (0,3s)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTtsEngineMode("neural")}
-                    className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
-                      ttsEngineMode === "neural"
-                        ? "border-amber-400 bg-amber-500/25 text-white"
-                        : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    🎙️ Gadis/Ardi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTtsEngineMode("browser")}
-                    className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
-                      ttsEngineMode === "browser"
-                        ? "border-sky-400 bg-sky-500/25 text-white"
-                        : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    Offline
-                  </button>
-                </div>
-                {ttsEngineMode === "fast" && (
-                  <p className="text-[10px] leading-snug text-emerald-200/90">
-                    <strong>Google ID Instan (~0,3 detik)</strong> — super fasih, 0 delay!
-                    Bu Ramah cerah • Pak Galak suara lebih berat otomatis.
-                  </p>
-                )}
-                {ttsEngineMode === "neural" && (
-                  <p className="text-[10px] leading-snug text-amber-200/90">
-                    👩 Bu Ramah: <strong>GadisNeural</strong> • 👨 Pak Galak:{" "}
-                    <strong>ArdiNeural</strong> (suara asli cowok/cewek, jeda ~2–4 dtk).
-                  </p>
-                )}
-              </div>
-
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[11px]">
-                <span className="font-bold text-amber-200">
-                  Suara Otomatis Cewek/Cowok (Bu / Pak)
-                </span>
-                <input
-                  type="checkbox"
-                  checked={ttsAutoGender}
-                  onChange={(e) => setTtsAutoGender(e.target.checked)}
-                  className="h-4 w-4 accent-amber-400"
-                />
-              </label>
-
-              {ttsEngineMode === "browser" && (
-                <>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-pink-300">
-                      👩 Suara Cewek (Browser Offline)
-                    </label>
-                    <select
-                      value={ttsFemaleVoiceURI}
-                      onChange={(e) => setTtsFemaleVoiceURI(e.target.value)}
-                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
-                    >
-                      {voices.length === 0 && (
-                        <option value="">Default Browser (id-ID Cewek)</option>
-                      )}
-                      {voices.map((v) => (
-                        <option key={`f-${v.voiceURI}`} value={v.voiceURI}>
-                          {v.name} ({v.lang})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-sky-300">
-                      👨 Suara Cowok (Browser Offline)
-                    </label>
-                    <select
-                      value={ttsMaleVoiceURI}
-                      onChange={(e) => setTtsMaleVoiceURI(e.target.value)}
-                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
-                    >
-                      {voices.length === 0 && (
-                        <option value="">Default Browser (id-ID Cowok)</option>
-                      )}
-                      {voices.map((v) => (
-                        <option key={`m-${v.voiceURI}`} value={v.voiceURI}>
-                          {v.name} ({v.lang})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <div className="mb-1 flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-slate-400">Kecepatan Bicara</span>
-                  <span className="font-mono font-bold text-amber-300">
-                    {ttsRate.toFixed(2)}x
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.7}
-                  max={1.5}
-                  step={0.05}
-                  value={ttsRate}
-                  onChange={(e) => setTtsRate(Number(e.target.value))}
-                  className="w-full accent-amber-400"
-                />
-              </div>
-
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-[11px]">
-                <span className="text-slate-300">Baca komen non-jurusan di TTS</span>
-                <input
-                  type="checkbox"
-                  checked={readUnmatched}
-                  onChange={(e) => setReadUnmatched(e.target.checked)}
-                  className="h-4 w-4 accent-amber-400"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.unlock();
-                    if (sfxEnabled) audioEngine.playStampChime();
-                    ttsEngine.enqueueText(
-                      `Hai gaes! Bareng Bu Ramah nih di ${config.schoolName}! Yuk cepetan ketik jurusan favoritmu di komen, seru banget lho!`,
-                      2,
-                      true,
-                      "female"
-                    );
-                  }}
-                  className="rounded-xl border border-pink-500/40 bg-pink-500/15 py-1.5 text-[11px] font-bold text-pink-200 transition hover:bg-pink-500/25"
-                >
-                  👩 Tes Bu Ramah
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.unlock();
-                    if (sfxEnabled) audioEngine.playRejectBuzzer();
-                    ttsEngine.enqueueText(
-                      `Woy dengerin nih! Pak Galak lagi jaga meja di ${config.schoolName}! Berkasmu udah beres belum? Kalau belum, siap-siap masuk kurungan ya!`,
-                      2,
-                      true,
-                      "male"
-                    );
-                  }}
-                  className="rounded-xl border border-sky-500/40 bg-sky-500/15 py-1.5 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/25"
-                >
-                  👨 Tes Pak Galak
-                </button>
-              </div>
             </div>
           </section>
         </aside>
 
-        {/* === CENTER COLUMN: Interactive 9:16 Live Preview === */}
-        <main className="flex flex-col items-center justify-start">
-          <div className="relative flex w-full max-w-[430px] flex-col items-center">
-            <div className="mb-2 flex w-full items-center justify-between px-1 text-[11px] text-slate-400">
-              <span className="font-bold text-slate-200">
-                Preview Live 9:16 (1080×1920)
-              </span>
-              <span className="font-mono text-[10px] text-slate-400">
-                Zona Aman TikTok LIVE
-              </span>
-            </div>
+        {/* === CENTER COLUMN: Full-Height 9:16 Live Preview (100% Visible Without Scroll) === */}
+        <main className="flex flex-col items-center justify-center lg:min-h-0 lg:overflow-hidden">
+          <div className="mb-1 flex items-center gap-2 text-[10px] text-slate-400">
+            <span className="font-bold text-slate-200">
+              Preview Live 9:16 (1080×1920)
+            </span>
+            <span>•</span>
+            <span className="font-mono text-slate-400">Zona Aman TikTok LIVE</span>
+          </div>
 
-            {/* 9:16 Phone / TikTok Frame */}
-            <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[2rem] border-4 border-slate-800 bg-sky-300 shadow-[0_20px_70px_rgba(0,0,0,0.65)]">
-              <SpmbScene3D
-                ref={sceneRef}
-                config={config}
-                stats={stats}
-                onApplicantAppear={handleApplicantAppear}
-                onReviewStart={handleReviewStart}
-                onStamp={handleStamp}
-                onTransform={handleTransform}
-                onReject={handleReject}
-                onKick={handleKick}
-                onCageDrop={handleCageDrop}
-                onUfoAbduct={handleUfoAbduct}
-                onFirework={handleFirework}
-                onStageChange={setStage}
-                className="h-full w-full"
-              />
-              {/* Embedded minimalist 1080×1920 HUD inside the 9:16 preview container */}
-              <div className="pointer-events-none absolute inset-0">
-                <div className="relative h-full w-full">
-                  <OverlayHud
-                    config={config}
-                    stats={stats}
-                    stage={stage}
-                    vipBannerEvent={vipBannerEvent}
-                    quotaBannerMajorName={quotaBannerMajorName}
-                    adminAnnouncement={adminAnnouncement}
-                    adminBannerVariant={adminBannerVariant}
-                    stagePaused={stagePaused}
-                    embedded
-                  />
-                </div>
+          <div className="relative aspect-[9/16] w-full max-w-[390px] overflow-hidden rounded-[1.75rem] border-4 border-slate-800 bg-sky-300 shadow-[0_20px_70px_rgba(0,0,0,0.65)] lg:h-[calc(100%-22px)] lg:w-auto lg:max-w-full">
+            <SpmbScene3D
+              ref={sceneRef}
+              config={config}
+              stats={stats}
+              onApplicantAppear={handleApplicantAppear}
+              onReviewStart={handleReviewStart}
+              onStamp={handleStamp}
+              onTransform={handleTransform}
+              onReject={handleReject}
+              onKick={handleKick}
+              onCageDrop={handleCageDrop}
+              onUfoAbduct={handleUfoAbduct}
+              onFirework={handleFirework}
+              onStageChange={setStage}
+              className="h-full w-full"
+            />
+            <div className="pointer-events-none absolute inset-0">
+              <div className="relative h-full w-full">
+                <OverlayHud
+                  config={config}
+                  stats={stats}
+                  stage={stage}
+                  vipBannerEvent={vipBannerEvent}
+                  quotaBannerMajorName={quotaBannerMajorName}
+                  adminAnnouncement={adminAnnouncement}
+                  adminBannerVariant={adminBannerVariant}
+                  stagePaused={stagePaused}
+                  embedded
+                />
               </div>
             </div>
           </div>
         </main>
 
-        {/* === RIGHT COLUMN: Stats + Quota + Real-Time Log | School & Major Customization === */}
-        <aside className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/75">
-          {/* Tabs */}
-          <div className="grid grid-cols-2 border-b border-slate-800 bg-slate-950/60 p-1.5">
-            <button
-              type="button"
-              onClick={() => setRightTab("stats")}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
-                rightTab === "stats"
-                  ? "bg-amber-400 text-stone-950 shadow"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Activity className="h-3.5 w-3.5" />
-              <span>Statistik &amp; Log</span>
-            </button>
-            <button
-              type="button"
-              onClick={openCustomizeTab}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
-                rightTab === "customize"
-                  ? "bg-amber-400 text-stone-950 shadow"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Sliders className="h-3.5 w-3.5" />
-              <span>Kustomisasi</span>
-            </button>
+        {/* === RIGHT COLUMN: Stats + Compact 5-Major Quotas + Internally Scrolling Log === */}
+        <aside className="flex flex-col gap-2.5 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/75 p-3 lg:min-h-0">
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-200">
+              <Activity className="h-3.5 w-3.5 text-amber-400" />
+              <span>Statistik &amp; Log Live</span>
+            </h2>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={openSettingsModal}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/15 px-2 py-1 text-[10px] font-extrabold text-amber-200 transition hover:bg-amber-400/25"
+              >
+                <Settings2 className="h-3 w-3" />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleResetSession}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-300 transition hover:bg-rose-500/20"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset</span>
+              </button>
+            </div>
           </div>
 
-          {rightTab === "stats" ? (
-            <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-3.5">
-              {/* Summary Counters */}
-              <div className="grid grid-cols-5 gap-1.5">
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
-                  <p className="text-[9px] font-bold text-emerald-300">Masuk</p>
-                  <p className="text-sm font-black tabular-nums text-white">
-                    {stats.totalRegistered}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-rose-500/30 bg-rose-950/40 p-1.5 text-center">
-                  <p className="text-[9px] font-bold text-rose-300">Tendang</p>
-                  <p className="text-sm font-black tabular-nums text-rose-200">
-                    {stats.totalRejected ?? 0}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
-                  <p className="text-[9px] font-bold text-pink-300">Likes</p>
-                  <p className="text-sm font-black tabular-nums text-pink-200">
-                    {stats.totalLikes}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
-                  <p className="text-[9px] font-bold text-amber-300">VIP ★</p>
-                  <p className="text-sm font-black tabular-nums text-amber-200">
-                    {stats.totalFollows}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
-                  <p className="text-[9px] font-bold text-yellow-300">Gift 🏆</p>
-                  <p className="text-sm font-black tabular-nums text-yellow-200">
-                    {stats.totalGifts}
-                  </p>
-                </div>
-              </div>
-
-              {/* 5 Major Quota Progress Bars with #1 Crown */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                    Kuota &amp; Peringkat Jurusan
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={handleResetSession}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] font-bold text-rose-300 transition hover:bg-rose-500/20"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>Reset Sesi</span>
-                  </button>
-                </div>
-
-                {config.majors.slice(0, 5).map((major) => {
-                  const count = stats.majorCounts[major.id] ?? 0;
-                  const pct = Math.min(
-                    100,
-                    Math.round((count / Math.max(1, major.quota)) * 100)
-                  );
-                  const isLeader = stats.leaderMajorId === major.id && count > 0;
-                  const isFull = count >= major.quota;
-
-                  return (
-                    <div
-                      key={major.id}
-                      className={`rounded-xl border p-2.5 transition ${
-                        isLeader
-                          ? "border-amber-400/70 bg-amber-400/10"
-                          : "border-slate-800 bg-slate-950/70"
-                      }`}
-                    >
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span
-                            className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-black text-white"
-                            style={{ backgroundColor: major.color }}
-                          >
-                            {major.code}
-                          </span>
-                          <span className="truncate text-xs font-bold text-slate-100">
-                            {major.name}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {isLeader && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-stone-950">
-                              <Crown className="h-2.5 w-2.5 fill-stone-950 text-stone-950" />
-                              #1
-                            </span>
-                          )}
-                          <span className="font-mono text-xs font-extrabold text-white">
-                            {count}/{major.quota}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${pct}%`,
-                            backgroundColor: isFull ? "#facc15" : major.color,
-                          }}
-                        />
-                      </div>
-                      {isFull && (
-                        <p className="mt-1 text-[10px] font-bold text-amber-300">
-                          🎉 Kuota 100% tercapai! Tetap menerima pendaftar tambahan.
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Real-Time Activity Log */}
-              <div className="flex min-h-[220px] flex-1 flex-col">
-                <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                  Log Aktivitas Real-Time ({stats.recentLogs.length})
-                </h3>
-                <div className="flex-1 space-y-1.5 overflow-y-auto pr-1 max-h-[340px]">
-                  {stats.recentLogs.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
-                      Belum ada event masuk. Jalankan Mode Demo atau klik tombol tes di
-                      sebelah kiri.
-                    </div>
-                  ) : (
-                    stats.recentLogs.map((evt) => (
-                      <div
-                        key={evt.id}
-                        className="rounded-xl border border-slate-800/90 bg-slate-950/75 px-2.5 py-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-bold text-white">
-                            {evt.nickname}
-                          </span>
-                          <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                              evt.type === "gift"
-                                ? "bg-amber-400 text-stone-950"
-                                : evt.type === "follow"
-                                  ? "bg-yellow-400/25 text-amber-300"
-                                  : evt.type === "like"
-                                    ? "bg-rose-500/20 text-rose-300"
-                                    : evt.majorCode && evt.decision === "rejected"
-                                      ? "bg-rose-600 text-white"
-                                      : evt.majorCode
-                                        ? "bg-emerald-500/20 text-emerald-300"
-                                        : "bg-slate-800 text-slate-400"
-                            }`}
-                          >
-                            {evt.type === "gift"
-                              ? `GIFT 🏆 ${evt.majorCode ?? ""} +2`
-                              : evt.type === "follow"
-                                ? `VIP ★ ${evt.majorCode ?? ""}`
-                                : evt.type === "like"
-                                  ? `❤️ +${evt.likeCount ?? 1}`
-                                  : evt.majorCode && evt.decision === "rejected"
-                                    ? evt.rejectionStyle === "cage"
-                                      ? `⛓️ PENJARA ${evt.majorCode}`
-                                      : evt.rejectionStyle === "ufo"
-                                        ? `🛸 UFO ${evt.majorCode}`
-                                        : `🥾 TENDANG ${evt.majorCode}`
-                                    : evt.majorCode
-                                      ? `✅ MASUK ${evt.majorCode}`
-                                      : evt.rejectionStyle === "cage"
-                                        ? "💬 TAMU • ⛓️ PENJARA"
-                                        : evt.rejectionStyle === "ufo"
-                                          ? "💬 TAMU • 🛸 UFO"
-                                          : "💬 TAMU • 🥾 KELUAR"}
-                          </span>
-                        </div>
-                        {evt.comment && (
-                          <p className="mt-0.5 break-words text-[11px] text-slate-300">
-                            “{evt.comment}”
-                            {evt.matchedKeyword && (
-                              <span className="ml-1.5 font-mono text-[10px] text-emerald-400">
-                                [kw: {evt.matchedKeyword}]
-                              </span>
-                            )}
-                          </p>
-                        )}
-                        {evt.type === "gift" && evt.giftName && (
-                          <p className="mt-0.5 text-[11px] text-amber-200">
-                            Mengirim {evt.giftName} ×{evt.repeatCount ?? 1}
-                          </p>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
+          {/* 5 Summary Counters */}
+          <div className="grid shrink-0 grid-cols-5 gap-1.5">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
+              <p className="text-[9px] font-bold text-emerald-300">Masuk</p>
+              <p className="text-sm font-black tabular-nums text-white">
+                {stats.totalRegistered}
+              </p>
             </div>
-          ) : (
-            /* === CUSTOMIZATION TAB === */
-            <form
-              onSubmit={handleSaveConfig}
-              className="flex flex-1 flex-col gap-3 overflow-y-auto p-3.5"
-            >
-              {draftConfig && (
-                <>
-                  <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                    <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                      <Settings2 className="h-3.5 w-3.5" />
-                      Identitas Sekolah
-                    </h3>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
-                        Nama Sekolah (Papan 3D)
-                      </label>
-                      <input
-                        type="text"
-                        value={draftConfig.schoolName}
-                        onChange={(e) =>
-                          setDraftConfig({
-                            ...draftConfig,
-                            schoolName: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
-                      />
+            <div className="rounded-xl border border-rose-500/30 bg-rose-950/40 p-1.5 text-center">
+              <p className="text-[9px] font-bold text-rose-300">Tendang</p>
+              <p className="text-sm font-black tabular-nums text-rose-200">
+                {stats.totalRejected ?? 0}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
+              <p className="text-[9px] font-bold text-pink-300">Likes</p>
+              <p className="text-sm font-black tabular-nums text-pink-200">
+                {stats.totalLikes}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
+              <p className="text-[9px] font-bold text-amber-300">VIP ★</p>
+              <p className="text-sm font-black tabular-nums text-amber-200">
+                {stats.totalFollows}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
+              <p className="text-[9px] font-bold text-yellow-300">Gift 🏆</p>
+              <p className="text-sm font-black tabular-nums text-yellow-200">
+                {stats.totalGifts}
+              </p>
+            </div>
+          </div>
+
+          {/* Compact 5 Major Progress Bars */}
+          <div className="shrink-0 space-y-1.5">
+            {config.majors.slice(0, 5).map((major) => {
+              const count = stats.majorCounts[major.id] ?? 0;
+              const pct = Math.min(
+                100,
+                Math.round((count / Math.max(1, major.quota)) * 100)
+              );
+              const isLeader = stats.leaderMajorId === major.id && count > 0;
+              const isFull = count >= major.quota;
+
+              return (
+                <div
+                  key={major.id}
+                  className={`rounded-xl border px-2 py-1.5 transition ${
+                    isLeader
+                      ? "border-amber-400/70 bg-amber-400/10"
+                      : "border-slate-800 bg-slate-950/70"
+                  }`}
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black text-white"
+                        style={{ backgroundColor: major.color }}
+                      >
+                        {major.code}
+                      </span>
+                      <span className="truncate text-[11px] font-bold text-slate-100">
+                        {major.name}
+                      </span>
                     </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
-                        Judul Papan 3D
-                      </label>
-                      <input
-                        type="text"
-                        value={draftConfig.boardTitle}
-                        onChange={(e) =>
-                          setDraftConfig({
-                            ...draftConfig,
-                            boardTitle: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
-                        Handle TikTok
-                      </label>
-                      <input
-                        type="text"
-                        value={draftConfig.tiktokHandle}
-                        onChange={(e) =>
-                          setDraftConfig({
-                            ...draftConfig,
-                            tiktokHandle: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-sky-300">
-                        <Globe className="h-3 w-3" />
-                        <span>Link Website Sekolah (Tampil di Overlay &amp; Kartu)</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={draftConfig.schoolWebsite ?? ""}
-                        onChange={(e) =>
-                          setDraftConfig({
-                            ...draftConfig,
-                            schoolWebsite: e.target.value,
-                          })
-                        }
-                        placeholder="spmb.smkabdinegaratuban.sch.id"
-                        className="w-full rounded-lg border border-sky-500/40 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-sky-200 focus:border-sky-400 focus:outline-none"
-                      />
-                    </div>
-                    <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-950/25 p-2.5">
-                      <label className="flex cursor-pointer items-center justify-between text-[11px] font-bold text-emerald-200">
-                        <span>📱 Tampilkan QR Code Daftar Asli di Overlay</span>
-                        <input
-                          type="checkbox"
-                          checked={draftConfig.showQrCode ?? true}
-                          onChange={(e) =>
-                            setDraftConfig({
-                              ...draftConfig,
-                              showQrCode: e.target.checked,
-                            })
-                          }
-                          className="h-4 w-4 accent-emerald-400"
-                        />
-                      </label>
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-amber-200">
-                          <input
-                            type="checkbox"
-                            checked={draftConfig.autoPromoEnabled ?? true}
-                            onChange={(e) =>
-                              setDraftConfig({
-                                ...draftConfig,
-                                autoPromoEnabled: e.target.checked,
-                              })
-                            }
-                            className="h-4 w-4 accent-amber-400"
-                          />
-                          <span>⏱️ Auto-Promo Suara &amp; QR tiap</span>
-                        </label>
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            min={1}
-                            max={30}
-                            value={draftConfig.autoPromoIntervalMinutes ?? 4}
-                            onChange={(e) =>
-                              setDraftConfig({
-                                ...draftConfig,
-                                autoPromoIntervalMinutes: Math.max(
-                                  1,
-                                  Math.min(30, Number(e.target.value) || 4)
-                                ),
-                              })
-                            }
-                            className="w-12 rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-center font-mono text-xs font-bold text-amber-300"
-                          />
-                          <span className="text-[10px] text-slate-400">menit</span>
-                        </div>
-                      </div>
-                      <textarea
-                        rows={2}
-                        value={draftConfig.autoPromoText ?? ""}
-                        onChange={(e) =>
-                          setDraftConfig({
-                            ...draftConfig,
-                            autoPromoText: e.target.value,
-                          })
-                        }
-                        placeholder="Gunakan {schoolName} dan {website}..."
-                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-100 focus:border-emerald-400 focus:outline-none"
-                      />
+                    <div className="flex shrink-0 items-center gap-1">
+                      {isLeader && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-stone-950">
+                          <Crown className="h-2.5 w-2.5 fill-stone-950 text-stone-950" />
+                          #1
+                        </span>
+                      )}
+                      <span className="font-mono text-[11px] font-extrabold text-white">
+                        {count}/{major.quota}
+                      </span>
                     </div>
                   </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: isFull ? "#facc15" : major.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
 
-                  {/* AI Petugas Otomatis (Gemini API) */}
-                  <div className="space-y-2 rounded-xl border border-amber-400/30 bg-slate-950/75 p-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                        <Bot className="h-3.5 w-3.5" />
-                        AI Petugas Jawab Komen (Gemini)
-                      </h3>
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-200">
-                        <input
-                          type="checkbox"
-                          checked={draftConfig.aiEnabled ?? true}
-                          onChange={(e) =>
-                            setDraftConfig({
-                              ...draftConfig,
-                              aiEnabled: e.target.checked,
-                            })
-                          }
-                          className="h-4 w-4 accent-amber-400"
-                        />
-                        <span>{draftConfig.aiEnabled ? "ON" : "OFF"}</span>
-                      </label>
+          {/* Real-Time Activity Log (ONLY this box scrolls internally) */}
+          <div className="flex min-h-[160px] flex-1 flex-col lg:min-h-0">
+            <h3 className="mb-1.5 shrink-0 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              Log Aktivitas Real-Time ({stats.recentLogs.length})
+            </h3>
+            <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+              {stats.recentLogs.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
+                  Belum ada event masuk. Jalankan Mode Demo atau klik tombol tes di
+                  sebelah kiri.
+                </div>
+              ) : (
+                stats.recentLogs.map((evt) => (
+                  <div
+                    key={evt.id}
+                    className="rounded-xl border border-slate-800/90 bg-slate-950/75 px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-bold text-white">
+                        {evt.nickname}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                          evt.type === "gift"
+                            ? "bg-amber-400 text-stone-950"
+                            : evt.type === "follow"
+                              ? "bg-yellow-400/25 text-amber-300"
+                              : evt.type === "like"
+                                ? "bg-rose-500/20 text-rose-300"
+                                : evt.majorCode && evt.decision === "rejected"
+                                  ? "bg-rose-600 text-white"
+                                  : evt.majorCode
+                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    : "bg-slate-800 text-slate-400"
+                        }`}
+                      >
+                        {evt.type === "gift"
+                          ? `GIFT 🏆 ${evt.majorCode ?? ""} +2`
+                          : evt.type === "follow"
+                            ? `VIP ★ ${evt.majorCode ?? ""}`
+                            : evt.type === "like"
+                              ? `❤️ +${evt.likeCount ?? 1}`
+                              : evt.majorCode && evt.decision === "rejected"
+                                ? evt.rejectionStyle === "cage"
+                                  ? `⛓️ PENJARA ${evt.majorCode}`
+                                  : evt.rejectionStyle === "ufo"
+                                    ? `🛸 UFO ${evt.majorCode}`
+                                    : `🥾 TENDANG ${evt.majorCode}`
+                                : evt.majorCode
+                                  ? `✅ MASUK ${evt.majorCode}`
+                                  : evt.rejectionStyle === "cage"
+                                    ? "💬 TAMU • ⛓️ PENJARA"
+                                    : evt.rejectionStyle === "ufo"
+                                      ? "💬 TAMU • 🛸 UFO"
+                                      : "💬 TAMU • 🥾 KELUAR"}
+                      </span>
                     </div>
-                    <p className="text-[10px] leading-snug text-slate-400">
-                      Petugas otomatis membalas komentar penonton sebelum eksekusi adegan.
-                      Isi Gemini API Key agar balasan makin cerdas (tersimpan lokal, aman
-                      tidak ikut push ke GitHub). Kosongkan untuk memakai balasan lokal.
-                    </p>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
-                        Gemini API Key (Opsional)
-                      </label>
-                      <div className="flex gap-1.5">
-                        <input
-                          type={showApiKey ? "text" : "password"}
-                          value={draftConfig.geminiApiKey ?? ""}
-                          onChange={(e) =>
-                            setDraftConfig({
-                              ...draftConfig,
-                              geminiApiKey: e.target.value,
-                            })
-                          }
-                          placeholder="AIzaSy... (opsional)"
-                          className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowApiKey((v) => !v)}
-                          className="rounded-lg border border-slate-700 bg-slate-800 px-2 text-slate-300 hover:text-white"
-                          title={showApiKey ? "Sembunyikan API Key" : "Tampilkan API Key"}
-                        >
-                          {showApiKey ? (
-                            <EyeOff className="h-3.5 w-3.5" />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                    <div>
-                      <div className="mb-1 flex items-center justify-between">
-                        <label className="text-[11px] font-semibold text-amber-200">
-                          Custom Prompt &amp; Data Sekolah (SMK Abdi Negara Tuban)
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraftConfig({
-                              ...draftConfig,
-                              aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
-                            })
-                          }
-                          className="text-[10px] font-bold text-sky-400 hover:underline"
-                        >
-                          Reset Template
-                        </button>
-                      </div>
-                      <textarea
-                        rows={7}
-                        value={draftConfig.aiSystemPrompt ?? DEFAULT_AI_SYSTEM_PROMPT}
-                        onChange={(e) =>
-                          setDraftConfig({
-                            ...draftConfig,
-                            aiSystemPrompt: e.target.value,
-                          })
-                        }
-                        placeholder="Isi alamat sekolah, biaya, syarat daftar, jadwal gelombang SPMB, kontak WA panitia, keunggulan 5 jurusan..."
-                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] leading-relaxed text-slate-100 focus:border-amber-400 focus:outline-none"
-                      />
-                      <p className="mt-1 text-[10px] text-slate-400">
-                        AI akan menjawab pertanyaan penonton (biaya, syarat, alamat,
-                        jurusan, jadwal) berdasarkan data di atas — aktif di Gemini
-                        maupun mode lokal!
+                    {evt.comment && (
+                      <p className="mt-0.5 break-words text-[11px] text-slate-300">
+                        “{evt.comment}”
+                        {evt.matchedKeyword && (
+                          <span className="ml-1 font-mono text-[10px] text-emerald-400">
+                            [{evt.matchedKeyword}]
+                          </span>
+                        )}
                       </p>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
-                        Pertanyaan Uji Coba AI
-                      </label>
-                      <input
-                        type="text"
-                        value={aiTestQuestion}
-                        onChange={(e) => setAiTestQuestion(e.target.value)}
-                        placeholder="Contoh: Syarat daftar atau jurusan apa saja kak?"
-                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      <select
-                        value={draftConfig.geminiModel || "gemini-flash-lite-latest"}
-                        onChange={(e) =>
-                          setDraftConfig({
-                            ...draftConfig,
-                            geminiModel: e.target.value,
-                          })
-                        }
-                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[11px] text-slate-100 focus:border-amber-400 focus:outline-none"
-                      >
-                        <option value="gemini-flash-lite-latest">gemini-flash-lite-latest (Tercepat ~1,2s)</option>
-                        <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ultra Cepat ~1,1s)</option>
-                        <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Cepat &amp; Cerdas)</option>
-                        <option value="gemini-2.5-flash">gemini-2.5-flash (Standar)</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={handleTestAiConnection}
-                        disabled={testingAi}
-                        className="rounded-lg border border-amber-400/50 bg-amber-400/15 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-50"
-                      >
-                        {testingAi ? "Mengetes..." : "Tes AI"}
-                      </button>
-                    </div>
-                    {aiTestResult && (
-                      <p className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] leading-snug text-slate-200">
-                        {aiTestResult}
+                    )}
+                    {evt.type === "gift" && evt.giftName && (
+                      <p className="mt-0.5 text-[11px] text-amber-200">
+                        Mengirim {evt.giftName} ×{evt.repeatCount ?? 1}
                       </p>
                     )}
                   </div>
-
-                  {/* Custom 3 Officers Editor (Nama, Emoji, Gender Suara, Warna Baju 3D, Peluang & Karakter AI) */}
-                  <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-slate-950/75 p-3">
-                    <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-                      <UserCheck className="h-3.5 w-3.5" />
-                      Kustomisasi 3 Petugas Panitia
-                    </h3>
-                    <p className="text-[10px] leading-snug text-slate-400">
-                      Nama, warna baju 3D, gender suara TTS, peluang terima, dan gaya
-                      bicara AI langsung tersinkron ke papan meja 3D &amp; `/overlay`.
-                    </p>
-                    {(draftConfig.officers && draftConfig.officers.length >= 3
-                      ? draftConfig.officers
-                      : OFFICER_PROFILES
-                    ).map((off, idx) => (
-                      <div
-                        key={off.index}
-                        className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/80 p-2.5"
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="color"
-                            value={off.shirtColor}
-                            onChange={(e) =>
-                              handleUpdateOfficerDraft(idx, {
-                                shirtColor: e.target.value,
-                              })
-                            }
-                            className="h-7 w-8 shrink-0 cursor-pointer rounded border border-slate-700 bg-transparent"
-                            title="Warna baju petugas 3D"
-                          />
-                          <input
-                            type="text"
-                            value={off.emoji}
-                            onChange={(e) =>
-                              handleUpdateOfficerDraft(idx, {
-                                emoji: e.target.value,
-                              })
-                            }
-                            placeholder="😊"
-                            className="w-10 rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-1 text-center text-xs text-white focus:border-emerald-400 focus:outline-none"
-                            title="Emoji petugas"
-                          />
-                          <input
-                            type="text"
-                            value={off.name}
-                            onChange={(e) =>
-                              handleUpdateOfficerDraft(idx, {
-                                name: e.target.value,
-                              })
-                            }
-                            placeholder="Nama petugas..."
-                            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-bold text-white focus:border-emerald-400 focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <select
-                            value={off.gender}
-                            onChange={(e) =>
-                              handleUpdateOfficerDraft(idx, {
-                                gender: e.target.value as OfficerGender,
-                              })
-                            }
-                            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-semibold text-slate-200 focus:border-emerald-400 focus:outline-none"
-                          >
-                            <option value="female">👩 Suara Cewek</option>
-                            <option value="male">👨 Suara Cowok</option>
-                            <option value="neutral">🧑 Suara Netral</option>
-                          </select>
-                          <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1">
-                            <span className="text-[10px] text-slate-400">Terima</span>
-                            <input
-                              type="number"
-                              min={10}
-                              max={100}
-                              value={Math.round(off.baseAcceptRate * 100)}
-                              onChange={(e) => {
-                                const pct = Math.max(
-                                  10,
-                                  Math.min(100, Number(e.target.value) || 50)
-                                );
-                                handleUpdateOfficerDraft(idx, {
-                                  baseAcceptRate: pct / 100,
-                                });
-                              }}
-                              className="w-full bg-transparent text-right font-mono text-xs font-bold text-emerald-300 focus:outline-none"
-                            />
-                            <span className="text-[10px] text-slate-400">%</span>
-                          </div>
-                        </div>
-
-                        <input
-                          type="text"
-                          value={off.personality}
-                          onChange={(e) =>
-                            handleUpdateOfficerDraft(idx, {
-                              personality: e.target.value,
-                            })
-                          }
-                          placeholder="Karakter / gaya bicara AI petugas..."
-                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 focus:border-emerald-400 focus:outline-none"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* 5 Majors Editor */}
-                  <div className="space-y-2.5">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                      5 Jurusan, Warna, Kuota &amp; Kata Kunci
-                    </h3>
-                    {draftConfig.majors.slice(0, 5).map((major, idx) => (
-                      <div
-                        key={major.id}
-                        className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5"
-                      >
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="color"
-                            value={major.color}
-                            onChange={(e) =>
-                              handleUpdateMajorDraft(idx, { color: e.target.value })
-                            }
-                            className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent"
-                            title="Warna seragam & karpet"
-                          />
-                          <input
-                            type="text"
-                            value={major.code}
-                            onChange={(e) =>
-                              handleUpdateMajorDraft(idx, {
-                                code: e.target.value.toUpperCase(),
-                              })
-                            }
-                            placeholder="Kode"
-                            className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-extrabold uppercase text-white focus:border-amber-400 focus:outline-none"
-                          />
-                          <input
-                            type="number"
-                            min={1}
-                            max={9999}
-                            value={major.quota}
-                            onChange={(e) =>
-                              handleUpdateMajorDraft(idx, {
-                                quota: Math.max(1, Number(e.target.value) || 50),
-                              })
-                            }
-                            className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
-                            title="Kuota jurusan"
-                          />
-                        </div>
-                        <input
-                          type="text"
-                          value={major.name}
-                          onChange={(e) =>
-                            handleUpdateMajorDraft(idx, { name: e.target.value })
-                          }
-                          placeholder="Nama lengkap jurusan"
-                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-white focus:border-amber-400 focus:outline-none"
-                        />
-                        <input
-                          type="text"
-                          value={keywordInputs[major.id] ?? major.keywords.join(", ")}
-                          onChange={(e) =>
-                            setKeywordInputs((prev) => ({
-                              ...prev,
-                              [major.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Kata kunci pisah koma: bd, bisnis, 1"
-                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-sky-300 focus:border-amber-400 focus:outline-none"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  {saveNotice && (
-                    <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300">
-                      {saveNotice}
-                    </div>
-                  )}
-
-                  <div className="sticky bottom-0 flex gap-2 bg-slate-900/95 pt-2">
-                    <button
-                      type="submit"
-                      disabled={savingConfig}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-stone-950 shadow transition hover:bg-amber-300 disabled:opacity-50"
-                    >
-                      <Save className="h-4 w-4" />
-                      <span>{savingConfig ? "Menyimpan..." : "Simpan & Sinkron"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleResetDefaults}
-                      disabled={savingConfig}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-slate-700"
-                      title="Kembalikan default SMK Abdi Negara Tuban"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </>
+                ))
               )}
-            </form>
-          )}
+            </div>
+          </div>
         </aside>
       </div>
+
+      {/* Settings Modal (4 Tabs: Sekolah & QR, AI & Prompt, 3 Petugas, 5 Jurusan) */}
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        draftConfig={draftConfig}
+        setDraftConfig={setDraftConfig}
+        keywordInputs={keywordInputs}
+        setKeywordInputs={setKeywordInputs}
+        savingConfig={savingConfig}
+        saveNotice={saveNotice}
+        onSaveConfig={handleSaveConfig}
+        onResetDefaults={handleResetDefaults}
+        onUpdateOfficerDraft={handleUpdateOfficerDraft}
+        onUpdateMajorDraft={handleUpdateMajorDraft}
+        aiTestQuestion={aiTestQuestion}
+        setAiTestQuestion={setAiTestQuestion}
+        testingAi={testingAi}
+        aiTestResult={aiTestResult}
+        onTestAiConnection={handleTestAiConnection}
+      />
+
+      {/* Audio & TTS Modal */}
+      <AudioModal
+        open={audioOpen}
+        onClose={() => setAudioOpen(false)}
+        schoolName={config.schoolName}
+        bgmEnabled={bgmEnabled}
+        setBgmEnabled={setBgmEnabled}
+        bgmVolume={bgmVolume}
+        setBgmVolume={setBgmVolume}
+        sfxEnabled={sfxEnabled}
+        setSfxEnabled={setSfxEnabled}
+        ttsEnabled={ttsEnabled}
+        setTtsEnabled={setTtsEnabled}
+        ttsEngineMode={ttsEngineMode}
+        setTtsEngineMode={setTtsEngineMode}
+        ttsAutoGender={ttsAutoGender}
+        setTtsAutoGender={setTtsAutoGender}
+        ttsRate={ttsRate}
+        setTtsRate={setTtsRate}
+        readUnmatched={readUnmatched}
+        setReadUnmatched={setReadUnmatched}
+        ttsFemaleVoiceURI={ttsFemaleVoiceURI}
+        setTtsFemaleVoiceURI={setTtsFemaleVoiceURI}
+        ttsMaleVoiceURI={ttsMaleVoiceURI}
+        setTtsMaleVoiceURI={setTtsMaleVoiceURI}
+        voices={voices}
+        onUnlockAudio={handleUnlockAudio}
+      />
 
       {/* Setup TikFinity & OBS Modal */}
       <SetupModal

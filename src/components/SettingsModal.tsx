@@ -1,0 +1,614 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Bot,
+  Eye,
+  EyeOff,
+  Globe,
+  GraduationCap,
+  RotateCcw,
+  Save,
+  Settings2,
+  UserCheck,
+  X,
+} from "lucide-react";
+import { DEFAULT_AI_SYSTEM_PROMPT, OFFICER_PROFILES } from "@/lib/defaults";
+import type {
+  MajorConfig,
+  OfficerGender,
+  OfficerProfile,
+  SchoolConfig,
+} from "@/lib/types";
+
+type SettingsTab = "school" | "ai" | "officers" | "majors";
+
+interface SettingsModalProps {
+  open: boolean;
+  onClose: () => void;
+  draftConfig: SchoolConfig | null;
+  setDraftConfig: React.Dispatch<React.SetStateAction<SchoolConfig | null>>;
+  keywordInputs: Record<string, string>;
+  setKeywordInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  savingConfig: boolean;
+  saveNotice: string | null;
+  onSaveConfig: (e: React.FormEvent) => void;
+  onResetDefaults: () => void;
+  onUpdateOfficerDraft: (idx: number, patch: Partial<OfficerProfile>) => void;
+  onUpdateMajorDraft: (idx: number, patch: Partial<MajorConfig>) => void;
+  aiTestQuestion: string;
+  setAiTestQuestion: (v: string) => void;
+  testingAi: boolean;
+  aiTestResult: string | null;
+  onTestAiConnection: () => void;
+}
+
+export function SettingsModal({
+  open,
+  onClose,
+  draftConfig,
+  setDraftConfig,
+  keywordInputs,
+  setKeywordInputs,
+  savingConfig,
+  saveNotice,
+  onSaveConfig,
+  onResetDefaults,
+  onUpdateOfficerDraft,
+  onUpdateMajorDraft,
+  aiTestQuestion,
+  setAiTestQuestion,
+  testingAi,
+  aiTestResult,
+  onTestAiConnection,
+}: SettingsModalProps) {
+  const [tab, setTab] = useState<SettingsTab>("school");
+  const [showApiKey, setShowApiKey] = useState(false);
+
+  if (!open || !draftConfig) return null;
+
+  const officers =
+    draftConfig.officers && draftConfig.officers.length >= 3
+      ? draftConfig.officers
+      : OFFICER_PROFILES;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <form
+        onSubmit={onSaveConfig}
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
+      >
+        {/* Modal Header */}
+        <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/80 px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-400 text-stone-950">
+              <Settings2 className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-black text-white">
+                Pengaturan Sekolah, AI, Petugas &amp; Jurusan
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Perubahan tersimpan lokal &amp; langsung tersinkron real-time ke{" "}
+                <code className="font-mono text-sky-300">/overlay</code>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 transition hover:text-white"
+            aria-label="Tutup pengaturan"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* 4 Clean Horizontal Tabs */}
+        <div className="grid grid-cols-4 gap-1.5 border-b border-slate-800 bg-slate-950/40 px-5 py-2.5">
+          {(
+            [
+              { id: "school", label: "Sekolah & QR", icon: Globe },
+              { id: "ai", label: "AI & Prompt", icon: Bot },
+              { id: "officers", label: "3 Petugas", icon: UserCheck },
+              { id: "majors", label: "5 Jurusan", icon: GraduationCap },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+                  active
+                    ? "bg-amber-400 text-stone-950 shadow"
+                    : "border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:text-white"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tab Body */}
+        <div className="flex-1 overflow-y-auto p-5">
+          {tab === "school" && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                  Identitas Sekolah &amp; Papan 3D
+                </h3>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                    Nama Sekolah (Papan 3D &amp; Meja)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftConfig.schoolName}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, schoolName: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                    Judul Papan 3D
+                  </label>
+                  <input
+                    type="text"
+                    value={draftConfig.boardTitle}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, boardTitle: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                    Handle TikTok
+                  </label>
+                  <input
+                    type="text"
+                    value={draftConfig.tiktokHandle}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, tiktokHandle: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-sky-300">
+                    <Globe className="h-3 w-3" />
+                    <span>Link Website Daftar Asli (Badge, QR &amp; Kartu Pelajar)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={draftConfig.schoolWebsite ?? ""}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, schoolWebsite: e.target.value })
+                    }
+                    placeholder="spmb.smkabdinegaratuban.sch.id"
+                    className="w-full rounded-lg border border-sky-500/40 bg-slate-900 px-3 py-2 font-mono text-xs text-sky-200 focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                  QR Code &amp; Auto-Promo Daftar Asli
+                </h3>
+                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-emerald-500/30 bg-slate-900/70 px-3 py-2.5 text-xs font-bold text-emerald-200">
+                  <span>📱 Tampilkan QR Code Daftar Asli di Overlay</span>
+                  <input
+                    type="checkbox"
+                    checked={draftConfig.showQrCode ?? true}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, showQrCode: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-emerald-400"
+                  />
+                </label>
+
+                <div className="flex items-center justify-between rounded-lg border border-amber-400/30 bg-slate-900/70 px-3 py-2.5">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-amber-200">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.autoPromoEnabled ?? true}
+                      onChange={(e) =>
+                        setDraftConfig({
+                          ...draftConfig,
+                          autoPromoEnabled: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 accent-amber-400"
+                    />
+                    <span>⏱️ Auto-Promo Suara &amp; QR tiap</span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={draftConfig.autoPromoIntervalMinutes ?? 4}
+                      onChange={(e) =>
+                        setDraftConfig({
+                          ...draftConfig,
+                          autoPromoIntervalMinutes: Math.max(
+                            1,
+                            Math.min(30, Number(e.target.value) || 4)
+                          ),
+                        })
+                      }
+                      className="w-14 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-center font-mono text-xs font-bold text-amber-300"
+                    />
+                    <span className="text-[11px] text-slate-400">menit</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-300">
+                    Teks Auto-Promo Suara &amp; Banner
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={draftConfig.autoPromoText ?? ""}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, autoPromoText: e.target.value })
+                    }
+                    placeholder="Gunakan {schoolName} dan {website}..."
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs leading-relaxed text-slate-100 focus:border-emerald-400 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    Gunakan <code className="text-emerald-300">{`{schoolName}`}</code> dan{" "}
+                    <code className="text-emerald-300">{`{website}`}</code> agar otomatis
+                    mengikuti nama &amp; link website di sebelah kiri.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "ai" && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-[320px_1fr]">
+              <div className="space-y-3 rounded-xl border border-amber-400/30 bg-slate-950/75 p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                    Koneksi Gemini AI
+                  </h3>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.aiEnabled ?? true}
+                      onChange={(e) =>
+                        setDraftConfig({ ...draftConfig, aiEnabled: e.target.checked })
+                      }
+                      className="h-4 w-4 accent-amber-400"
+                    />
+                    <span>{draftConfig.aiEnabled ? "ON" : "OFF"}</span>
+                  </label>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                    Gemini API Key (Opsional, Tersimpan Lokal)
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type={showApiKey ? "text" : "password"}
+                      value={draftConfig.geminiApiKey ?? ""}
+                      onChange={(e) =>
+                        setDraftConfig({ ...draftConfig, geminiApiKey: e.target.value })
+                      }
+                      placeholder="AIzaSy... / AQ..."
+                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKey((v) => !v)}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-slate-300 hover:text-white"
+                    >
+                      {showApiKey ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                    Model Gemini
+                  </label>
+                  <select
+                    value={draftConfig.geminiModel || "gemini-flash-lite-latest"}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, geminiModel: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
+                  >
+                    <option value="gemini-flash-lite-latest">
+                      gemini-flash-lite-latest (Tercepat ~1,2s)
+                    </option>
+                    <option value="gemini-3.1-flash-lite">
+                      gemini-3.1-flash-lite (Ultra Cepat ~1,1s)
+                    </option>
+                    <option value="gemini-3.5-flash-lite">
+                      gemini-3.5-flash-lite (Cepat &amp; Cerdas)
+                    </option>
+                    <option value="gemini-2.5-flash">gemini-2.5-flash (Standar)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                    Pertanyaan Uji Coba AI
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={aiTestQuestion}
+                      onChange={(e) => setAiTestQuestion(e.target.value)}
+                      placeholder="Contoh: Jurusan apa saja kak?"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={onTestAiConnection}
+                      disabled={testingAi}
+                      className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-400/20 px-3 py-1.5 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/30 disabled:opacity-50"
+                    >
+                      {testingAi ? "Tes..." : "Tes AI"}
+                    </button>
+                  </div>
+                </div>
+
+                {aiTestResult && (
+                  <p className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] leading-relaxed text-slate-200">
+                    {aiTestResult}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col rounded-xl border border-slate-800 bg-slate-950/75 p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="text-xs font-extrabold uppercase tracking-wider text-amber-200">
+                    Custom Prompt &amp; Data Sekolah
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftConfig({
+                        ...draftConfig,
+                        aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+                      })
+                    }
+                    className="text-[11px] font-bold text-sky-400 hover:underline"
+                  >
+                    Reset Template SMK Abdi Negara
+                  </button>
+                </div>
+                <textarea
+                  rows={12}
+                  value={draftConfig.aiSystemPrompt ?? DEFAULT_AI_SYSTEM_PROMPT}
+                  onChange={(e) =>
+                    setDraftConfig({ ...draftConfig, aiSystemPrompt: e.target.value })
+                  }
+                  placeholder="Isi alamat, biaya, syarat daftar, jadwal gelombang, kontak WA, keunggulan jurusan..."
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs leading-relaxed text-slate-100 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {tab === "officers" && (
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+              {officers.map((off, idx) => (
+                <div
+                  key={off.index}
+                  className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-slate-950/75 p-3.5"
+                >
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
+                    Petugas #{idx + 1}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={off.shirtColor}
+                      onChange={(e) =>
+                        onUpdateOfficerDraft(idx, { shirtColor: e.target.value })
+                      }
+                      className="h-8 w-9 shrink-0 cursor-pointer rounded border border-slate-700 bg-transparent"
+                      title="Warna baju 3D"
+                    />
+                    <input
+                      type="text"
+                      value={off.emoji}
+                      onChange={(e) =>
+                        onUpdateOfficerDraft(idx, { emoji: e.target.value })
+                      }
+                      className="w-11 rounded-lg border border-slate-700 bg-slate-900 px-1.5 py-1.5 text-center text-sm text-white focus:border-emerald-400 focus:outline-none"
+                      title="Emoji petugas"
+                    />
+                    <input
+                      type="text"
+                      value={off.name}
+                      onChange={(e) =>
+                        onUpdateOfficerDraft(idx, { name: e.target.value })
+                      }
+                      placeholder="Nama petugas..."
+                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white focus:border-emerald-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-semibold text-slate-400">
+                        Suara TTS
+                      </label>
+                      <select
+                        value={off.gender}
+                        onChange={(e) =>
+                          onUpdateOfficerDraft(idx, {
+                            gender: e.target.value as OfficerGender,
+                          })
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 focus:border-emerald-400 focus:outline-none"
+                      >
+                        <option value="female">👩 Cewek</option>
+                        <option value="male">👨 Cowok</option>
+                        <option value="neutral">🧑 Netral</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-semibold text-slate-400">
+                        Peluang Terima (%)
+                      </label>
+                      <input
+                        type="number"
+                        min={10}
+                        max={100}
+                        value={Math.round(off.baseAcceptRate * 100)}
+                        onChange={(e) => {
+                          const pct = Math.max(
+                            10,
+                            Math.min(100, Number(e.target.value) || 50)
+                          );
+                          onUpdateOfficerDraft(idx, { baseAcceptRate: pct / 100 });
+                        }}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-right font-mono text-xs font-bold text-emerald-300 focus:border-emerald-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold text-slate-400">
+                      Karakter / Gaya Bicara AI
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={off.personality}
+                      onChange={(e) =>
+                        onUpdateOfficerDraft(idx, { personality: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-200 focus:border-emerald-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === "majors" && (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {draftConfig.majors.slice(0, 5).map((major, idx) => (
+                <div
+                  key={major.id}
+                  className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/75 p-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={major.color}
+                      onChange={(e) =>
+                        onUpdateMajorDraft(idx, { color: e.target.value })
+                      }
+                      className="h-7 w-9 shrink-0 cursor-pointer rounded border border-slate-700 bg-transparent"
+                      title="Warna seragam"
+                    />
+                    <input
+                      type="text"
+                      value={major.code}
+                      onChange={(e) =>
+                        onUpdateMajorDraft(idx, { code: e.target.value.toUpperCase() })
+                      }
+                      className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs font-bold uppercase text-white focus:border-amber-400 focus:outline-none"
+                      placeholder="KODE"
+                    />
+                    <div className="ml-auto flex items-center gap-1">
+                      <span className="text-[10px] text-slate-400">Kuota</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={9999}
+                        value={major.quota}
+                        onChange={(e) =>
+                          onUpdateMajorDraft(idx, {
+                            quota: Math.max(1, Number(e.target.value) || 50),
+                          })
+                        }
+                        className="w-16 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-right font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={major.name}
+                    onChange={(e) => onUpdateMajorDraft(idx, { name: e.target.value })}
+                    placeholder="Nama lengkap jurusan"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={keywordInputs[major.id] ?? major.keywords.join(", ")}
+                    onChange={(e) =>
+                      setKeywordInputs((prev) => ({
+                        ...prev,
+                        [major.id]: e.target.value,
+                      }))
+                    }
+                    placeholder="Kata kunci koma: bd, bisnis, digital, 1"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-emerald-300 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Sticky Footer Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-950/90 px-5 py-3">
+          <div className="min-w-0 flex-1">
+            {saveNotice ? (
+              <p className="text-xs font-bold text-emerald-300">✅ {saveNotice}</p>
+            ) : (
+              <p className="text-[11px] text-slate-400">
+                Klik <strong>Simpan &amp; Sinkron</strong> untuk langsung memperbarui{" "}
+                <code className="font-mono text-sky-300">/</code> dan{" "}
+                <code className="font-mono text-sky-300">/overlay</code>.
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onResetDefaults}
+              disabled={savingConfig}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 transition hover:bg-slate-700 hover:text-white disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Default</span>
+            </button>
+            <button
+              type="submit"
+              disabled={savingConfig}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-stone-950 shadow transition hover:bg-amber-300 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>{savingConfig ? "Menyimpan..." : "Simpan & Sinkron"}</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}

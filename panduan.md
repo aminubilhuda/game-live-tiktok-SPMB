@@ -79,12 +79,13 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - **Semua Komentar Memunculkan Karakter 3D:** Komentar yang menyebut 5 jurusan dinilai Terima/Tolak oleh petugas, sedangkan komentar bebas/lucu (misal *seblak*, *dokter*, *gantiin Pak Galak*) tetap memunculkan karakter `TAMU` maju ke loket, dibalas kocak/bijak sesuai karakter petugas, lalu **diantar keluar** lewat tendangan / penjara besi / UFO!
   - Default **ON** di halaman `/` (Studio Control) dan **OFF** di `/overlay` agar suara tidak menggema/dobel di satu komputer (bisa diaktifkan di `/overlay` via `?audio=1` atau `?bgm=1`).
 
-### Panel Kanan (Statistik & Kustomisasi)
-- **Tab Statistik & Log:** Memantau jumlah siswa **Masuk**, **Tendang**, **Likes**, **VIP ★**, **Gift 🏆**, progres kuota 5 jurusan, tombol **Reset Sesi**, dan log komentar real-time.
-- **Tab Kustomisasi:**
-  - Mengubah **Nama Sekolah**, **Judul Papan 3D**, **Link Website Sekolah** (langsung tampil sebagai badge resmi `🌐` di bagian atas layar `/overlay` dan di **Kartu Pelajar SPMB**), **Handle TikTok**, serta kode, nama, warna, kuota, dan kata kunci untuk 5 jurusan.
-  - **AI Petugas Jawab Komen (Gemini) + Custom Prompt Data Sekolah:** Aktifkan agar setiap pendaftar yang maju ke loket langsung dijawab komentarnya secara otomatis oleh petugas (tampil di balon dialog komik + dibacakan TTS Cewek/Cowok sesuai petugas) **sebelum** masuk ke adegan keputusan berikutnya. Anda bisa mengedit **Custom Prompt & Data Sekolah** (alamat, biaya, syarat, jadwal SPMB, keunggulan 5 jurusan **SMK Abdi Negara Tuban**), memasukkan **Gemini API Key** (gratis dari [aistudio.google.com](https://aistudio.google.com/apikey)), lalu mengetik **Pertanyaan Uji Coba AI** dan klik **`Tes AI`**.
-  - **Kustomisasi 3 Petugas Panitia:** Bebas ubah **Nama Petugas** (langsung berubah di papan meja 3D, HUD, dan panggilan AI), **Emoji**, **Suara Gender (`Cewek/Cowok/Netral`)**, **Warna Baju 3D**, **Peluang Terima (%)**, dan **Karakter / Gaya Bicara AI** untuk ketiga petugas!
+### Panel Kanan & Modal Pengaturan (1 Layar Tanpa Scroll)
+- **Statistik & Log Real-Time:** Memantau jumlah siswa **Masuk**, **Tendang**, **Likes**, **VIP ★**, **Gift 🏆**, progres kuota 5 jurusan, tombol **Reset**, dan log komentar real-time yang menggulir rapi di dalam kotak tanpa perlu scroll seluruh halaman.
+- **Modal `⚙️ Pengaturan` (4 Tab: `Sekolah & QR`, `AI & Prompt`, `3 Petugas`, `5 Jurusan`) & Modal `🎛️ Audio & TTS`:** Klik tombol **`Pengaturan`** atau **`Audio & TTS`** di bar atas Studio untuk membuka jendela pop-up yang rapi:
+  - **Sekolah & QR:** Mengubah **Nama Sekolah**, **Judul Papan 3D**, **Link Website Daftar Asli** (tampil di badge `🎓 DAFTAR ASLI`, QR Code, dan Kartu Pelajar SPMB), **Handle TikTok**, toggle **QR Code**, serta jadwal & teks **Auto-Promo**.
+  - **AI & Prompt:** Aktifkan **Gemini AI** (default `gemini-flash-lite-latest` super cepat), edit **Custom Prompt & Data Sekolah** (alamat, biaya, syarat, jadwal SPMB, keunggulan 5 jurusan **SMK Abdi Negara Tuban**), dan uji langsung lewat tombol **`Tes AI`**.
+  - **3 Petugas:** Bebas ubah **Nama Petugas** (langsung berubah di papan meja 3D, HUD, dan panggilan AI), **Emoji**, **Suara Gender (`Cewek/Cowok/Netral`)**, **Warna Baju 3D**, **Peluang Terima (%)**, dan **Karakter / Gaya Bicara AI** untuk ketiga petugas!
+  - **5 Jurusan:** Ubah kode, nama, warna, kuota, dan kata kunci deteksi komentar untuk 5 jurusan.
   - **Foto Profil User 3D & Ekspresi Petugas Dinamis:** Foto profil TikTok penonton otomatis tampil bulat di atas kepala karakter 3D, di kartu pendaftar, dan di Kartu Pelajar SPMB (melalui proxy lokal `/api/avatar`), sementara petugas 3D otomatis berganti 6 ekspresi wajah + balon emosi komik (`💢`, `🧐`, `✨`, `😱`, `😆`).
   - Klik **Simpan & Sinkron** — perubahan langsung tersimpan aman di file lokal `data/spmb-config.json` (tidak ikut ter-push ke GitHub) dan otomatis sinkron ke `/overlay`.
 
