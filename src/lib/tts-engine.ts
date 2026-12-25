@@ -103,11 +103,23 @@ class IndonesianTtsEngine {
     return idVoice;
   }
 
-  public enqueueText(text: string, priority = 1): void {
+  public enqueueText(text: string, priority = 1, interrupt = false): void {
     if (!this.enabled) return;
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean) return;
+
+    if (interrupt) {
+      this.queue = [{ text: clean, priority }];
+      this.speaking = false;
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+      setTimeout(() => this.pump(), 40);
+      return;
+    }
 
     // Smart queue management:
     // Priority >= 2 (Follow/Gift) jumps ahead of standard comments and trims backlog
@@ -129,20 +141,25 @@ class IndonesianTtsEngine {
     }
   }
 
-  public speakEvent(event: SpmbEvent): void {
-    if (!this.enabled) return;
-
-    const cleanName = (event.nickname || event.uniqueId)
+  private cleanDisplayName(event: SpmbEvent): string {
+    return (event.nickname || event.uniqueId)
       .replace(/[@_]+/g, " ")
       .slice(0, 26)
       .trim();
+  }
+
+  /** Called right when a 3D character actually steps onto the stage (synced 1:1 with visual!) */
+  public speakApplicantIntro(event: SpmbEvent): void {
+    if (!this.enabled) return;
+    const cleanName = this.cleanDisplayName(event);
 
     if (event.type === "gift") {
       const giftLabel = event.giftName || "hadiah";
       const majorLabel = event.majorName || event.majorCode || "SPMB";
       this.enqueueText(
         `Luar biasa! Terima kasih Kak ${cleanName} atas ${giftLabel}, masuk Jalur Beasiswa VIP jurusan ${majorLabel}, bonus dua poin!`,
-        3
+        3,
+        true
       );
       return;
     }
@@ -151,31 +168,58 @@ class IndonesianTtsEngine {
       const majorLabel = event.majorName || event.majorCode || "SPMB";
       this.enqueueText(
         `Selamat datang Kak ${cleanName} di Jalur Prestasi VIP jurusan ${majorLabel}!`,
-        2
+        2,
+        true
       );
       return;
     }
 
-    if (event.type === "comment" && event.comment) {
-      const snippet = event.comment.slice(0, 90);
-      if (event.majorId && event.majorName) {
-        if (event.decision === "rejected") {
-          const officerClean = (event.officerName || "petugas")
-            .replace(/[^\p{L}\p{N}\s]/gu, "")
-            .trim();
-          this.enqueueText(
-            `Waduh! Kak ${cleanName} ditolak ${officerClean} dan ditendang keluar! Komen lagi atau Follow biar masuk VIP!`,
-            2
-          );
-        } else {
-          this.enqueueText(
-            `Kak ${cleanName} daftar ${event.majorName}. ${snippet}`,
-            1
-          );
-        }
-      } else if (this.readUnmatchedComments) {
-        this.enqueueText(`Kak ${cleanName} bilang: ${snippet}`, 1);
-      }
+    if (event.type === "comment" && event.majorId) {
+      const majorLabel = event.majorName || event.majorCode || "SPMB";
+      const snippet = (event.comment || "").slice(0, 80);
+      const line = snippet
+        ? `Kak ${cleanName} daftar ${majorLabel}. ${snippet}`
+        : `Kak ${cleanName} mendaftar ke jurusan ${majorLabel}.`;
+      this.enqueueText(line, 2, true);
+    }
+  }
+
+  /** Called right when the active 3D character transforms into Putih Abu-Abu! */
+  public speakApplicantAccepted(event: SpmbEvent): void {
+    if (!this.enabled || event.isVip) return;
+    const cleanName = this.cleanDisplayName(event);
+    this.enqueueText(`Selamat Kak ${cleanName}, diterima! Resmi seragam Putih Abu-Abu!`, 2, true);
+  }
+
+  /** Called right when the Officer slams the red button & kicks the active 3D character! */
+  public speakApplicantRejected(event: SpmbEvent): void {
+    if (!this.enabled) return;
+    const cleanName = this.cleanDisplayName(event);
+    const officerClean = (event.officerName || "petugas")
+      .replace(/[^\p{L}\p{N}\s]/gu, "")
+      .trim();
+    this.enqueueText(
+      `Waduh! Kak ${cleanName} ditolak ${officerClean} dan ditendang keluar!`,
+      3,
+      true
+    );
+  }
+
+  /** For general chat comments that do not match any major (no 3D character spawned) */
+  public speakUnmatchedComment(event: SpmbEvent): void {
+    if (!this.enabled || !this.readUnmatchedComments) return;
+    if (event.type !== "comment" || event.majorId || !event.comment) return;
+    // Do not interrupt an active character's speech
+    if (this.speaking) return;
+    const cleanName = this.cleanDisplayName(event);
+    this.enqueueText(`Kak ${cleanName} bilang: ${event.comment.slice(0, 80)}`, 1, false);
+  }
+
+  public speakEvent(event: SpmbEvent): void {
+    if (event.majorId) {
+      this.speakApplicantIntro(event);
+    } else {
+      this.speakUnmatchedComment(event);
     }
   }
 

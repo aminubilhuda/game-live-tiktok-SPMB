@@ -193,8 +193,9 @@ export default function StudioControlPage() {
       else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
 
-    if (ttsRef.current) {
-      ttsEngine.speakEvent(event);
+    if (ttsRef.current && !event.majorId) {
+      // Only read unmatched general comments immediately; major/VIP applicants are spoken in 1:1 sync when they appear on 3D stage!
+      ttsEngine.speakUnmatchedComment(event);
     }
   }, []);
 
@@ -258,20 +259,26 @@ export default function StudioControlPage() {
     return () => clearInterval(timer);
   }, [demoMode, postSimulatedEvent]);
 
+  const handleApplicantAppear = useCallback((event: SpmbEvent) => {
+    if (ttsRef.current) {
+      ttsEngine.speakApplicantIntro(event);
+    }
+  }, []);
+
   const handleStamp = useCallback((isVip: boolean) => {
     if (!sfxRef.current) return;
     if (isVip) audioEngine.playFollowArpeggio();
     else audioEngine.playStampChime();
   }, []);
 
-  const handleTransform = useCallback(() => {
-    if (!sfxRef.current) return;
-    audioEngine.playUniformTransform();
+  const handleTransform = useCallback((event: SpmbEvent) => {
+    if (sfxRef.current) audioEngine.playUniformTransform();
+    if (ttsRef.current) ttsEngine.speakApplicantAccepted(event);
   }, []);
 
-  const handleReject = useCallback(() => {
-    if (!sfxRef.current) return;
-    audioEngine.playRejectBuzzer();
+  const handleReject = useCallback((event: SpmbEvent) => {
+    if (sfxRef.current) audioEngine.playRejectBuzzer();
+    if (ttsRef.current) ttsEngine.speakApplicantRejected(event);
   }, []);
 
   const handleKick = useCallback(() => {
@@ -915,6 +922,7 @@ export default function StudioControlPage() {
                 ref={sceneRef}
                 config={config}
                 stats={stats}
+                onApplicantAppear={handleApplicantAppear}
                 onStamp={handleStamp}
                 onTransform={handleTransform}
                 onReject={handleReject}

@@ -84,8 +84,8 @@ export default function OverlayPage() {
       else if (event.type === "follow") audioEngine.playFollowArpeggio();
       else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
-    if (audioFlagsRef.current.tts) {
-      ttsEngine.speakEvent(event);
+    if (audioFlagsRef.current.tts && !event.majorId) {
+      ttsEngine.speakUnmatchedComment(event);
     }
   }, []);
 
@@ -101,20 +101,26 @@ export default function OverlayPage() {
     onReset: handleReset,
   });
 
+  const handleApplicantAppear = useCallback((event: SpmbEvent) => {
+    if (audioFlagsRef.current.tts) {
+      ttsEngine.speakApplicantIntro(event);
+    }
+  }, []);
+
   const handleStamp = useCallback((isVip: boolean) => {
     if (!audioFlagsRef.current.sfx) return;
     if (isVip) audioEngine.playFollowArpeggio();
     else audioEngine.playStampChime();
   }, []);
 
-  const handleTransform = useCallback(() => {
-    if (!audioFlagsRef.current.sfx) return;
-    audioEngine.playUniformTransform();
+  const handleTransform = useCallback((event: SpmbEvent) => {
+    if (audioFlagsRef.current.sfx) audioEngine.playUniformTransform();
+    if (audioFlagsRef.current.tts) ttsEngine.speakApplicantAccepted(event);
   }, []);
 
-  const handleReject = useCallback(() => {
-    if (!audioFlagsRef.current.sfx) return;
-    audioEngine.playRejectBuzzer();
+  const handleReject = useCallback((event: SpmbEvent) => {
+    if (audioFlagsRef.current.sfx) audioEngine.playRejectBuzzer();
+    if (audioFlagsRef.current.tts) ttsEngine.speakApplicantRejected(event);
   }, []);
 
   const handleKick = useCallback(() => {
@@ -129,6 +135,7 @@ export default function OverlayPage() {
         ref={sceneRef}
         config={config}
         stats={stats}
+        onApplicantAppear={handleApplicantAppear}
         onStamp={handleStamp}
         onTransform={handleTransform}
         onReject={handleReject}

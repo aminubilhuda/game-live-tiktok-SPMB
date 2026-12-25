@@ -57,8 +57,9 @@ export interface SpmbSceneHandle {
 interface SpmbScene3DProps {
   config: SchoolConfig;
   stats: SessionStats;
+  onApplicantAppear?: (event: SpmbEvent) => void;
   onStamp?: (isVip: boolean) => void;
-  onTransform?: (isVip: boolean) => void;
+  onTransform?: (event: SpmbEvent) => void;
   onReject?: (event: SpmbEvent) => void;
   onKick?: () => void;
   onStageChange?: (snapshot: StageStatusSnapshot) => void;
@@ -222,6 +223,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     {
       config,
       stats,
+      onApplicantAppear,
       onStamp,
       onTransform,
       onReject,
@@ -235,6 +237,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     const runtimeRef = useRef<SceneRuntime | null>(null);
     const configRef = useRef(config);
     const statsRef = useRef(stats);
+    const onApplicantAppearRef = useRef(onApplicantAppear);
     const onStampRef = useRef(onStamp);
     const onTransformRef = useRef(onTransform);
     const onRejectRef = useRef(onReject);
@@ -250,12 +253,20 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     }, [stats]);
 
     useEffect(() => {
+      onApplicantAppearRef.current = onApplicantAppear;
       onStampRef.current = onStamp;
       onTransformRef.current = onTransform;
       onRejectRef.current = onReject;
       onKickRef.current = onKick;
       onStageChangeRef.current = onStageChange;
-    }, [onStamp, onTransform, onReject, onKick, onStageChange]);
+    }, [
+      onApplicantAppear,
+      onStamp,
+      onTransform,
+      onReject,
+      onKick,
+      onStageChange,
+    ]);
 
     useImperativeHandle(ref, () => ({
       triggerEvent: (event: SpmbEvent) => {
@@ -961,6 +972,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         }
 
         emitStageSnapshot(event, "approaching");
+        onApplicantAppearRef.current?.(event);
       };
 
       const runtime: SceneRuntime = {
@@ -1456,7 +1468,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 runtime.acceptedPassEvent = act.event;
                 runtime.acceptedPassTimer = 2.6;
                 emitStageSnapshot(act.event, "accepted");
-                onTransformRef.current?.(act.isVip);
+                onTransformRef.current?.(act.event);
               }
               const post = act.timer - transformAt;
               act.parts.bodyGroup.position.y =
