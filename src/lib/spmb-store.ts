@@ -5,6 +5,7 @@ import {
   computeOfficerAcceptRate,
   getOfficerForLane,
 } from "./defaults";
+import { checkProfanity, sanitizeLiveNickname } from "./profanity-filter";
 import type {
   IncomingTikTokPayload,
   MajorConfig,
@@ -219,10 +220,14 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
         ? raw.onlyMajorComments
         : fallback.onlyMajorComments,
     blockedWords: Array.isArray(raw.blockedWords)
-      ? raw.blockedWords
-          .map((w) => String(w).trim().toLowerCase())
-          .filter(Boolean)
-          .slice(0, 120)
+      ? Array.from(
+          new Set(
+            raw.blockedWords
+              .map((w) => String(w).trim().toLowerCase())
+              .map((w) => (w === "slot" ? "slot gacor" : w))
+              .filter(Boolean)
+          )
+        ).slice(0, 120)
       : [...fallback.blockedWords],
     officers,
     majors,
@@ -728,22 +733,34 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     };
   };
 
-  // === SERVER-SIDE ANTI-SPAM & COMMENT FILTER (for live & custom comments) ===
-  // Note: Follow, Gift, Like, and explicit studio force-test buttons bypass cooldown so operator tests always work!
-  const isForcedStudioTest = Boolean(raw.forceDecision || raw.forceRejectionStyle);
-  if (type === "comment" && config.spamProtectionEnabled && !isForcedStudioTest) {
-    const now = Date.now();
-    const lowComment = commentText.toLowerCase();
+  // === SERVER-SIDE ANTI-SPAM & SMART PROFANITY FILTER ===
+  // 1. Always sanitize dirty troll nicknames on Follow / Gift so TTS & 3D nametags stay clean!
+  const safeNickname =
+    type === "follow" || type === "gift"
+      ? sanitizeLiveNickname(nicknameRaw, config.blockedWords)
+      : nicknameRaw;
 
-    // 1. Blacklist / Profanity / Judol / Link Spam Check (always checked first!)
-    if (commentText && config.blockedWords.length > 0) {
-      for (const word of config.blockedWords) {
-        if (!word) continue;
-        if (lowComment.includes(word)) {
-          return blockSpam(`Kata terlarang (@${nicknameRaw})`);
-        }
+  // 2. For comments: ALWAYS block dirty/vulgar words in EITHER comment OR username/nickname
+  // (catches "apantat", "p4nt4t", "p.a.n.t.a.t", "k0nt0l", "ajg", "bgst", etc.)
+  // Note: explicit studio force-test buttons bypass cooldown so operator tests always work.
+  const isForcedStudioTest = Boolean(raw.forceDecision || raw.forceRejectionStyle);
+  if (type === "comment" && !isForcedStudioTest) {
+    // Profanity filter runs ALWAYS (even if cooldown is 0) whenever spam protection is enabled,
+    // and checks comment + nickname + uniqueId so dirty words NEVER show in 3D or get read by TTS!
+    if (config.spamProtectionEnabled) {
+      const commentCheck = checkProfanity(commentText, config.blockedWords);
+      if (commentCheck.flagged) {
+        return blockSpam(`Kata kotor/diblokir (@${nicknameRaw})`);
+      }
+      const nameCheck = checkProfanity(`${nicknameRaw} ${uniqueIdRaw}`, config.blockedWords);
+      if (nameCheck.flagged) {
+        return blockSpam(`Nama akun tidak pantas`);
       }
     }
+  }
+
+  if (type === "comment" && config.spamProtectionEnabled && !isForcedStudioTest) {
+    const now = Date.now();
 
     // Pre-detect if this comment mentions a valid major
     const detectedMajor = explicitMajorId
@@ -998,7 +1015,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     id: `evt_${Date.now()}_${store.eventSeq++}`,
     type,
     uniqueId: uniqueIdRaw,
-    nickname: nicknameRaw,
+    nickname: safeNickname,
     avatarUrl,
     comment: commentText || undefined,
     majorId: selectedMajor?.id ?? null,

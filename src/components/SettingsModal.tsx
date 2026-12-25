@@ -738,8 +738,13 @@ export function SettingsModal({
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Komentar yang mengandung kata di bawah (kasar, judol/slot, link spam)
-                  langsung dibuang diam-diam — tidak tampil di 3D dan tidak dibacakan TTS.
+                  Sudah dilengkapi <strong>Filter Pintar Bawaan</strong> (otomatis
+                  mendeteksi kata kotor yang digabung/disamarkan seperti{" "}
+                  <code className="text-rose-300">apantat</code>,{" "}
+                  <code className="text-rose-300">p4nt4t</code>,{" "}
+                  <code className="text-rose-300">p.a.n.t.a.t</code>, singkatan kasar,
+                  hingga username kotor — langsung di-skip tanpa tampil 3D &amp; tanpa
+                  dibaca TTS). Tambahkan kata khusus lainnya di bawah ini:
                 </p>
                 <textarea
                   rows={10}

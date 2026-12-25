@@ -1,6 +1,7 @@
 "use client";
 
 import { audioEngine } from "./audio-engine";
+import { checkProfanity } from "./profanity-filter";
 import type { SpmbEvent } from "./types";
 
 export type TtsGender = "female" | "male" | "neutral";
@@ -361,8 +362,10 @@ class IndonesianTtsEngine {
       return null;
     }
     const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
-    const viewerParts = viewerLine
-      ? splitIntoCleanSpeechChunks(viewerLine, maxChunkLen)
+    const safeViewerLine =
+      viewerLine && !checkProfanity(viewerLine).flagged ? viewerLine : null;
+    const viewerParts = safeViewerLine
+      ? splitIntoCleanSpeechChunks(safeViewerLine, maxChunkLen)
       : [];
     const replyParts = officerReply
       ? splitIntoCleanSpeechChunks(officerReply, maxChunkLen)
@@ -569,7 +572,10 @@ class IndonesianTtsEngine {
     options?: SpeakConversationOptions
   ): Promise<void> {
     const cleanReply = officerReply.replace(/\s+/g, " ").trim();
-    const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
+    const rawViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
+    // Second safety net: NEVER read a viewer line out loud if it contains profanity!
+    const cleanViewer =
+      rawViewer && !checkProfanity(rawViewer).flagged ? rawViewer : "";
     if (!cleanReply && !cleanViewer) return;
 
     if (!this.enabled || typeof window === "undefined") {
