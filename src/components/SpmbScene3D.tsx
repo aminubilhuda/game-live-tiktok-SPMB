@@ -1,0 +1,1704 @@
+"use client";
+
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+} from "react";
+import * as THREE from "three";
+import {
+  getOfficerForLane,
+  OFFICER_PROFILES,
+} from "@/lib/defaults";
+import {
+  createChibiStudentMesh,
+  createDeskFrontTexture,
+  createHeartGeometry,
+  createHeroOfficerMesh,
+  createNametagTexture,
+  createPowBurstTexture,
+  createSchoolBoardTexture,
+  createStarGeometry,
+  createTogaCapMesh,
+  createToonGradientMap,
+  createToonTreeMesh,
+  createTrophyMesh,
+  type ChibiStudentParts,
+  type HeroOfficerParts,
+} from "@/lib/three-helpers";
+import type {
+  RegistrationDecision,
+  SchoolConfig,
+  SessionStats,
+  SpmbEvent,
+} from "@/lib/types";
+
+export type StageApplicantStatus =
+  | "idle"
+  | "approaching"
+  | "reviewing"
+  | "accepted"
+  | "rejected";
+
+export interface StageStatusSnapshot {
+  applicant: SpmbEvent | null;
+  status: StageApplicantStatus;
+  queueCount: number;
+  acceptedPassEvent: SpmbEvent | null;
+  acceptedPassNumber: number;
+}
+
+export interface SpmbSceneHandle {
+  triggerEvent: (event: SpmbEvent) => void;
+  clearEntities: () => void;
+}
+
+interface SpmbScene3DProps {
+  config: SchoolConfig;
+  stats: SessionStats;
+  onStamp?: (isVip: boolean) => void;
+  onTransform?: (isVip: boolean) => void;
+  onReject?: (event: SpmbEvent) => void;
+  onKick?: () => void;
+  onStageChange?: (snapshot: StageStatusSnapshot) => void;
+  className?: string;
+}
+
+// === CLEAN REFERENCE-STYLE STREET STAGE COORDINATES ===
+// Desk sits at (0, 0, 0), Officer stands behind at (0.1, 0, -0.9) facing +Z (toward student & camera).
+// Students walk down the sidewalk from z = +8.5 toward front spot (-0.75, 0, +1.55).
+// Accepted students transform into Putih Abu-Abu and hang out in the crowd behind the officer (z = -2.6..-5.8)!
+const OFFICER_HOME = new THREE.Vector3(0.12, 0, -0.92);
+const STUDENT_DESK_POS = new THREE.Vector3(-0.78, 0, 1.55);
+const STUDENT_SPAWN_Z = 8.4;
+const MAX_PENDING_QUEUE = 12;
+const MAX_CROWD_SIZE = 14;
+
+const CROWD_SLOTS: Array<[number, number]> = [
+  [-1.35, -2.55],
+  [1.45, -2.6],
+  [-0.25, -3.15],
+  [0.75, -3.2],
+  [-2.15, -3.35],
+  [2.25, -3.4],
+  [-1.1, -4.1],
+  [0.15, -4.2],
+  [1.35, -4.15],
+  [-2.35, -4.65],
+  [2.45, -4.7],
+  [-0.65, -5.1],
+  [0.85, -5.15],
+  [-1.75, -5.5],
+];
+
+interface ActiveApplicant {
+  id: string;
+  event: SpmbEvent;
+  parts: ChibiStudentParts;
+  isVip: boolean;
+  decision: RegistrationDecision;
+  officerIndex: number;
+  phase:
+    | "approaching"
+    | "vip_showcase"
+    | "reviewing"
+    | "accepted_transform"
+    | "walking_to_crowd"
+    | "reject_button"
+    | "kicked_sky";
+  timer: number;
+  walkPhase: number;
+  transformed: boolean;
+  kickVx: number;
+  kickVy: number;
+  kickVz: number;
+  crowdSlotIdx: number;
+  texturesToDispose: THREE.Texture[];
+}
+
+interface CrowdMember {
+  parts: ChibiStudentParts;
+  slotX: number;
+  slotZ: number;
+  bobPhase: number;
+  texturesToDispose: THREE.Texture[];
+}
+
+interface FloatingParticle {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  rotSpeed: number;
+  age: number;
+  maxAge: number;
+  gravity?: number;
+}
+
+interface BouncingRainItem {
+  obj: THREE.Object3D;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  age: number;
+  maxAge: number;
+}
+
+interface PowBurstEffect {
+  sprite: THREE.Sprite;
+  age: number;
+  maxAge: number;
+}
+
+interface TransformPillarEffect {
+  group: THREE.Group;
+  pillarMat: THREE.MeshBasicMaterial;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  age: number;
+  maxAge: number;
+}
+
+interface SceneRuntime {
+  scene: THREE.Scene;
+  toonMap: THREE.DataTexture;
+  schoolBoardMesh: THREE.Mesh;
+  lastSchoolKey: string;
+  deskFrontMesh: THREE.Mesh;
+  redButtonMesh: THREE.Mesh;
+  redButtonPress: number;
+  officer: HeroOfficerParts;
+  activeOfficerIdx: number;
+  officerState:
+    | "idle"
+    | "inspecting"
+    | "cheering"
+    | "dancing"
+    | "slam_button"
+    | "leaping_kick"
+    | "kicking"
+    | "returning";
+  officerTimer: number;
+  officerSwapHop: number;
+  lastDeskKey: string;
+  pendingEvents: SpmbEvent[];
+  active: ActiveApplicant | null;
+  crowd: CrowdMember[];
+  passCounter: number;
+  acceptedPassEvent: SpmbEvent | null;
+  acceptedPassTimer: number;
+  cameraShake: number;
+  curCamPos: THREE.Vector3;
+  curLookAt: THREE.Vector3;
+  curFov: number;
+  flagGeo: THREE.PlaneGeometry;
+  flagOrigZ: Float32Array;
+  clouds: THREE.Group[];
+  particles: FloatingParticle[];
+  rainItems: BouncingRainItem[];
+  powEffects: PowBurstEffect[];
+  transformPillars: TransformPillarEffect[];
+  heartGeo: THREE.ExtrudeGeometry;
+  starGeo: THREE.ExtrudeGeometry;
+  powTex: THREE.CanvasTexture;
+  kickTex: THREE.CanvasTexture;
+  entitySeed: number;
+  clearEntities: () => void;
+  enqueueEvent: (event: SpmbEvent, cfg: SchoolConfig) => void;
+  refreshDeskAndOfficer: (officerIndex: number, cfg: SchoolConfig) => void;
+}
+
+function disposeTextures(textures: THREE.Texture[]) {
+  for (const t of textures) t.dispose();
+  textures.length = 0;
+}
+
+export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
+  function SpmbScene3D(
+    {
+      config,
+      stats,
+      onStamp,
+      onTransform,
+      onReject,
+      onKick,
+      onStageChange,
+      className,
+    },
+    ref
+  ) {
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const runtimeRef = useRef<SceneRuntime | null>(null);
+    const configRef = useRef(config);
+    const statsRef = useRef(stats);
+    const onStampRef = useRef(onStamp);
+    const onTransformRef = useRef(onTransform);
+    const onRejectRef = useRef(onReject);
+    const onKickRef = useRef(onKick);
+    const onStageChangeRef = useRef(onStageChange);
+
+    useEffect(() => {
+      configRef.current = config;
+    }, [config]);
+
+    useEffect(() => {
+      statsRef.current = stats;
+    }, [stats]);
+
+    useEffect(() => {
+      onStampRef.current = onStamp;
+      onTransformRef.current = onTransform;
+      onRejectRef.current = onReject;
+      onKickRef.current = onKick;
+      onStageChangeRef.current = onStageChange;
+    }, [onStamp, onTransform, onReject, onKick, onStageChange]);
+
+    useImperativeHandle(ref, () => ({
+      triggerEvent: (event: SpmbEvent) => {
+        runtimeRef.current?.enqueueEvent(event, configRef.current);
+      },
+      clearEntities: () => {
+        runtimeRef.current?.clearEntities();
+      },
+    }));
+
+    // Sync dynamic school signboard & desk plaque when config changes
+    useEffect(() => {
+      const rt = runtimeRef.current;
+      if (!rt) return;
+
+      const schoolKey = `${config.schoolName}||${config.boardTitle}`;
+      if (schoolKey !== rt.lastSchoolKey) {
+        const mat = rt.schoolBoardMesh.material as THREE.MeshBasicMaterial;
+        mat.map?.dispose();
+        mat.map = createSchoolBoardTexture(config.schoolName, config.boardTitle);
+        mat.needsUpdate = true;
+        rt.lastSchoolKey = schoolKey;
+      }
+
+      rt.refreshDeskAndOfficer(rt.activeOfficerIdx, config);
+    }, [config, stats.officerMode]);
+
+    useEffect(() => {
+      const container = containerRef.current;
+      if (!container) return;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x87cefa);
+      scene.fog = new THREE.Fog(0xbae6fd, 28, 65);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: "high-performance",
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.domElement.style.display = "block";
+      renderer.domElement.style.width = "100%";
+      renderer.domElement.style.height = "100%";
+      container.innerHTML = "";
+      container.appendChild(renderer.domElement);
+
+      // Reference-style vertical 1080×1920 camera (comfortably zoomed out so street, officer, crowd & action breathe!)
+      const IDLE_FOV = 48;
+      const BASE_ASPECT = 1080 / 1920;
+      let fovScale = 1;
+      const camera = new THREE.PerspectiveCamera(IDLE_FOV, BASE_ASPECT, 0.2, 120);
+      const idleCamPos = new THREE.Vector3(-3.25, 2.75, 5.95);
+      const idleLookAt = new THREE.Vector3(0.18, 1.35, -0.85);
+      camera.position.copy(idleCamPos);
+      camera.lookAt(idleLookAt);
+
+      const updateViewportSize = () => {
+        const w = Math.max(1, container.clientWidth);
+        const h = Math.max(1, container.clientHeight);
+        renderer.setSize(w, h, false);
+        const aspect = w / h;
+        camera.aspect = aspect;
+        fovScale = aspect < BASE_ASPECT ? Math.min(1.35, BASE_ASPECT / aspect) : 1;
+        camera.updateProjectionMatrix();
+      };
+      updateViewportSize();
+
+      const resizeObserver = new ResizeObserver(updateViewportSize);
+      resizeObserver.observe(container);
+
+      const toonMap = createToonGradientMap();
+
+      // === SUNNY TOON DAYLIGHT ===
+      const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x86efac, 1.25);
+      scene.add(hemi);
+
+      const sun = new THREE.DirectionalLight(0xfffbeb, 1.45);
+      sun.position.set(10, 18, 12);
+      sun.castShadow = true;
+      sun.shadow.mapSize.width = 1024;
+      sun.shadow.mapSize.height = 1024;
+      sun.shadow.camera.near = 1;
+      sun.shadow.camera.far = 45;
+      const d = 14;
+      sun.shadow.camera.left = -d;
+      sun.shadow.camera.right = d;
+      sun.shadow.camera.top = d;
+      sun.shadow.camera.bottom = -d;
+      sun.shadow.bias = -0.0005;
+      scene.add(sun);
+
+      const fill = new THREE.DirectionalLight(0xbae6fd, 0.5);
+      fill.position.set(-10, 8, 8);
+      scene.add(fill);
+
+      // Drifting Fluffy Clouds
+      const clouds: THREE.Group[] = [];
+      const cloudMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonMap });
+      for (const [cx, cy, cz] of [
+        [-8, 12.5, -18],
+        [1, 14.2, -22],
+        [9, 13.0, -16],
+        [-2, 16.5, -10],
+      ] as Array<[number, number, number]>) {
+        const cg = new THREE.Group();
+        const p1 = new THREE.Mesh(new THREE.SphereGeometry(1.4, 10, 8), cloudMat);
+        const p2 = new THREE.Mesh(new THREE.SphereGeometry(1.05, 10, 8), cloudMat);
+        p2.position.set(1.15, -0.18, 0);
+        const p3 = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8), cloudMat);
+        p3.position.set(-1.1, -0.22, 0.1);
+        cg.add(p1, p2, p3);
+        cg.position.set(cx, cy, cz);
+        scene.add(cg);
+        clouds.push(cg);
+      }
+
+      // === CLEAN SUNNY SCHOOL STREET & SIDEWALK (ZERO CLUTTER!) ===
+      const grass = new THREE.Mesh(
+        new THREE.PlaneGeometry(90, 90),
+        new THREE.MeshToonMaterial({ color: 0x65c466, gradientMap: toonMap })
+      );
+      grass.rotation.x = -Math.PI / 2;
+      grass.position.y = -0.08;
+      grass.receiveShadow = true;
+      scene.add(grass);
+
+      // Clean paved school plaza & walkway
+      const plaza = new THREE.Mesh(
+        new THREE.BoxGeometry(9.6, 0.14, 24),
+        new THREE.MeshToonMaterial({ color: 0xe2e8f0, gradientMap: toonMap })
+      );
+      plaza.position.set(0, -0.04, 1.5);
+      plaza.receiveShadow = true;
+      scene.add(plaza);
+
+      // Crisp clean sidewalk strip leading up to desk
+      const sidewalk = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 0.18, 14),
+        new THREE.MeshToonMaterial({ color: 0xf1f5f9, gradientMap: toonMap })
+      );
+      sidewalk.position.set(-0.78, -0.01, 6.2);
+      sidewalk.receiveShadow = true;
+      scene.add(sidewalk);
+
+      // Subtle dashed street center line on right road
+      const road = new THREE.Mesh(
+        new THREE.BoxGeometry(5.2, 0.1, 26),
+        new THREE.MeshToonMaterial({ color: 0x64748b, gradientMap: toonMap })
+      );
+      road.position.set(-5.8, -0.06, 2);
+      road.receiveShadow = true;
+      scene.add(road);
+
+      const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      for (let sz = -8; sz <= 12; sz += 2.6) {
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 1.15), stripeMat);
+        dash.position.set(-5.8, 0.0, sz);
+        scene.add(dash);
+      }
+
+      // === TALL PASTEL SCHOOL BUILDINGS (GREAT SKY-TILT BACKDROP LIKE THE VIDEO!) ===
+      const buildingSpecs: Array<{
+        x: number;
+        z: number;
+        w: number;
+        h: number;
+        d: number;
+        wall: number;
+        win: number;
+      }> = [
+        // Tall pink/coral campus building on right (iconic skyline when camera tilts up on kick!)
+        { x: 6.4, z: -2.2, w: 5.0, h: 14.5, d: 6.2, wall: 0xf5b7b1, win: 0x93c5fd },
+        // Warm cream classroom building behind plaza
+        { x: 0.4, z: -12.6, w: 13.5, h: 7.4, d: 4.5, wall: 0xfef3c7, win: 0x7dd3fc },
+        // Mint pastel lab building on far left
+        { x: -9.5, z: -8.5, w: 5.2, h: 10.2, d: 5.6, wall: 0xb9f6ca, win: 0x60a5fa },
+      ];
+
+      for (const b of buildingSpecs) {
+        const bMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(b.w, b.h, b.d),
+          new THREE.MeshToonMaterial({ color: b.wall, gradientMap: toonMap })
+        );
+        bMesh.position.set(b.x, b.h / 2, b.z);
+        bMesh.receiveShadow = true;
+        scene.add(bMesh);
+
+        // Clean grid of windows on front-facing side
+        const wMat = new THREE.MeshToonMaterial({ color: b.win, gradientMap: toonMap });
+        const cols = Math.max(2, Math.floor(b.w / 1.5));
+        const rows = Math.max(2, Math.floor(b.h / 1.8));
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const wx = b.x - ((cols - 1) * 1.15) / 2 + c * 1.15;
+            const wy = 1.6 + r * 1.65;
+            if (wy > b.h - 0.9) continue;
+            const win = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.88, 0.1), wMat);
+            win.position.set(wx, wy, b.z + b.d / 2 + 0.02);
+            scene.add(win);
+          }
+        }
+      }
+
+      // Clean School Signboard mounted neatly on the back classroom building (ZERO overlap!)
+      const initialConfig = configRef.current;
+      const schoolBoardTex = createSchoolBoardTexture(
+        initialConfig.schoolName,
+        initialConfig.boardTitle
+      );
+      const schoolBoardMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(7.2, 1.6, 0.18),
+        new THREE.MeshBasicMaterial({ map: schoolBoardTex })
+      );
+      schoolBoardMesh.position.set(0.4, 6.2, -10.25);
+      scene.add(schoolBoardMesh);
+
+      // Waving Indonesian Flag (Merah Putih) standing cleanly in the courtyard background
+      const poleX = -4.2;
+      const poleZ = -8.8;
+      const whiteMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonMap });
+      const goldMat = new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: toonMap });
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 7.2, 10), whiteMat);
+      pole.position.set(poleX, 3.6, poleZ);
+      const poleTip = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), goldMat);
+      poleTip.position.set(poleX, 7.25, poleZ);
+      scene.add(pole, poleTip);
+
+      const flagCanvas = document.createElement("canvas");
+      flagCanvas.width = 256;
+      flagCanvas.height = 160;
+      const fctx = flagCanvas.getContext("2d")!;
+      fctx.fillStyle = "#dc2626";
+      fctx.fillRect(0, 0, 256, 80);
+      fctx.fillStyle = "#ffffff";
+      fctx.fillRect(0, 80, 256, 80);
+      const flagTex = new THREE.CanvasTexture(flagCanvas);
+      flagTex.colorSpace = THREE.SRGBColorSpace;
+
+      const flagGeo = new THREE.PlaneGeometry(1.65, 1.05, 14, 4);
+      const flagOrigZ = new Float32Array(flagGeo.attributes.position.count);
+      for (let i = 0; i < flagGeo.attributes.position.count; i++) {
+        flagOrigZ[i] = flagGeo.attributes.position.getZ(i);
+      }
+      const flagMesh = new THREE.Mesh(
+        flagGeo,
+        new THREE.MeshToonMaterial({
+          map: flagTex,
+          side: THREE.DoubleSide,
+          gradientMap: toonMap,
+        })
+      );
+      flagMesh.position.set(poleX + 0.85, 6.55, poleZ);
+      scene.add(flagMesh);
+
+      // Clean Toon Trees & Streetlamps lining the sidewalk (spaced generously so zero clutter)
+      for (const [tx, tz, ts] of [
+        [-4.2, -2.5, 1.15],
+        [4.2, 2.8, 1.1],
+        [4.0, -6.8, 1.25],
+        [-3.4, 6.8, 1.05],
+      ] as Array<[number, number, number]>) {
+        const tree = createToonTreeMesh(toonMap, ts);
+        tree.position.set(tx, 0, tz);
+        scene.add(tree);
+      }
+
+      // === CLEAN WOODEN OFFICER VERIFICATION DESK (EXACT REFERENCE STYLE!) ===
+      const deskGroup = new THREE.Group();
+      deskGroup.position.set(0.12, 0, 0);
+      scene.add(deskGroup);
+
+      const woodMat = new THREE.MeshToonMaterial({ color: 0xa16207, gradientMap: toonMap });
+      const woodTopMat = new THREE.MeshToonMaterial({ color: 0x713f12, gradientMap: toonMap });
+
+      const deskBody = new THREE.Mesh(new THREE.BoxGeometry(2.55, 1.02, 0.96), woodMat);
+      deskBody.position.y = 0.51;
+      deskBody.castShadow = true;
+      deskBody.receiveShadow = true;
+      deskGroup.add(deskBody);
+
+      const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.13, 1.14), woodTopMat);
+      deskTop.position.y = 1.06;
+      deskTop.castShadow = true;
+      deskGroup.add(deskTop);
+
+      // Clean Gold-Framed Plaque on Desk Front ("★ BU RAMAH ★ / SMK ABDI NEGARA")
+      const initProfile = OFFICER_PROFILES[0];
+      const deskFrontTex = createDeskFrontTexture(
+        initProfile.name,
+        initialConfig.schoolName
+      );
+      const deskFrontMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.72, 0.64),
+        new THREE.MeshBasicMaterial({ map: deskFrontTex })
+      );
+      deskFrontMesh.position.set(0, 0.54, 0.495);
+      deskGroup.add(deskFrontMesh);
+
+      // Iconic BIG RED REJECT BUTTON on Desk Left Corner (just like Officer Diki's!)
+      const btnBase = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.08, 0.38),
+        new THREE.MeshToonMaterial({ color: 0x334155, gradientMap: toonMap })
+      );
+      btnBase.position.set(-0.92, 1.16, 0.22);
+      deskGroup.add(btnBase);
+
+      const redButtonMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.16, 0.12, 14),
+        new THREE.MeshToonMaterial({
+          color: 0xef4444,
+          emissive: 0xb91c1c,
+          emissiveIntensity: 0.35,
+          gradientMap: toonMap,
+        })
+      );
+      redButtonMesh.position.set(-0.92, 1.24, 0.22);
+      deskGroup.add(redButtonMesh);
+
+      // Clean Stylized Laptop on Desk Right Corner
+      const lapMat = new THREE.MeshToonMaterial({ color: 0x334155, gradientMap: toonMap });
+      const lapBase = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.36), lapMat);
+      lapBase.position.set(0.75, 1.14, -0.05);
+      deskGroup.add(lapBase);
+
+      const lapLid = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.04), lapMat);
+      lapLid.position.set(0.75, 1.3, 0.12);
+      lapLid.rotation.x = -0.25;
+      deskGroup.add(lapLid);
+
+      // === HERO PANITIA OFFICER STANDING BEHIND DESK ===
+      const officer = createHeroOfficerMesh(
+        toonMap,
+        initProfile.name,
+        initProfile.emoji,
+        80
+      );
+      officer.root.position.copy(OFFICER_HOME);
+      officer.root.rotation.y = 0; // Facing +Z straight at approaching student & camera!
+      officer.applyPersonality(0);
+      scene.add(officer.root);
+
+      // Reusable Particle Geometries & Comic Bursts
+      const heartGeo = createHeartGeometry();
+      const starGeo = createStarGeometry(0.22, 0.1);
+      const powTex = createPowBurstTexture("POW!");
+      const kickTex = createPowBurstTexture("KICK!");
+
+      const pendingEvents: SpmbEvent[] = [];
+      const crowd: CrowdMember[] = [];
+      const particles: FloatingParticle[] = [];
+      const rainItems: BouncingRainItem[] = [];
+      const powEffects: PowBurstEffect[] = [];
+      const transformPillars: TransformPillarEffect[] = [];
+
+      const emitStageSnapshot = (
+        applicant: SpmbEvent | null,
+        status: StageApplicantStatus
+      ) => {
+        const rt = runtimeRef.current;
+        if (!rt) return;
+        onStageChangeRef.current?.({
+          applicant,
+          status,
+          queueCount: rt.pendingEvents.length,
+          acceptedPassEvent: rt.acceptedPassEvent,
+          acceptedPassNumber: rt.passCounter,
+        });
+      };
+
+      const refreshDeskAndOfficer = (officerIndex: number, cfg: SchoolConfig) => {
+        const rt = runtimeRef.current;
+        if (!rt) return;
+        const profile = OFFICER_PROFILES[officerIndex] ?? OFFICER_PROFILES[1];
+        const key = `${profile.index}_${cfg.schoolName}`;
+        if (key === rt.lastDeskKey) return;
+        rt.lastDeskKey = key;
+
+        if (rt.activeOfficerIdx !== profile.index) {
+          rt.activeOfficerIdx = profile.index;
+          rt.officerSwapHop = 1.0;
+        }
+        rt.officer.applyPersonality(profile.index);
+
+        const dMat = rt.deskFrontMesh.material as THREE.MeshBasicMaterial;
+        dMat.map?.dispose();
+        dMat.map = createDeskFrontTexture(profile.name, cfg.schoolName);
+        dMat.needsUpdate = true;
+      };
+
+      const spawnTransformPillar = (x: number, z: number, isVip: boolean) => {
+        const group = new THREE.Group();
+        group.position.set(x, 0.05, z);
+
+        const pillarMat = new THREE.MeshBasicMaterial({
+          color: isVip ? 0xfef08a : 0x6ee7b7,
+          transparent: true,
+          opacity: 0.55,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const pillar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.58, 0.85, 4.6, 18, 1, true),
+          pillarMat
+        );
+        pillar.position.y = 2.3;
+        group.add(pillar);
+
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: isVip ? 0xfacc15 : 0xffffff,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.86, 24), ringMat);
+        ringMesh.rotation.x = -Math.PI / 2;
+        ringMesh.position.y = 0.08;
+        group.add(ringMesh);
+
+        scene.add(group);
+        transformPillars.push({
+          group,
+          pillarMat,
+          ringMesh,
+          ringMat,
+          age: 0,
+          maxAge: 1.25,
+        });
+      };
+
+      const spawnSparkles = (x: number, y: number, z: number, isVip: boolean) => {
+        const colors = isVip
+          ? [0xfacc15, 0xfef08a, 0xffffff, 0xf59e0b]
+          : [0xffffff, 0x34d399, 0xfacc15, 0x94a3b8];
+        for (let k = 0; k < 16; k++) {
+          const color = colors[k % colors.length];
+          const mesh = new THREE.Mesh(
+            starGeo,
+            new THREE.MeshToonMaterial({
+              color,
+              emissive: color,
+              emissiveIntensity: 0.55,
+              gradientMap: toonMap,
+            })
+          );
+          mesh.position.set(x, y, z);
+          mesh.scale.setScalar(0.85);
+          scene.add(mesh);
+          const angle = (k / 16) * Math.PI * 2;
+          particles.push({
+            mesh,
+            vx: Math.cos(angle) * (2.5 + Math.random() * 1.8),
+            vy: 1.9 + Math.random() * 2.4,
+            vz: Math.sin(angle) * (2.2 + Math.random() * 1.5),
+            rotSpeed: (Math.random() - 0.5) * 11,
+            age: 0,
+            maxAge: 0.95 + Math.random() * 0.3,
+          });
+        }
+      };
+
+      const spawnPowAndPapers = (x: number, y: number, z: number) => {
+        const sprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: Math.random() < 0.5 ? kickTex : powTex,
+            transparent: true,
+            depthTest: false,
+          })
+        );
+        sprite.position.set(x + 0.15, y, z + 0.25);
+        sprite.scale.set(0.4, 0.4, 1);
+        sprite.renderOrder = 14;
+        scene.add(sprite);
+        powEffects.push({ sprite, age: 0, maxAge: 0.95 });
+
+        const sparkColors = [0xfacc15, 0xef4444, 0xf97316, 0xffffff];
+        for (let k = 0; k < 12; k++) {
+          const color = sparkColors[k % sparkColors.length];
+          const mesh = new THREE.Mesh(
+            starGeo,
+            new THREE.MeshToonMaterial({
+              color,
+              emissive: color,
+              emissiveIntensity: 0.55,
+              gradientMap: toonMap,
+            })
+          );
+          mesh.position.set(x, y, z);
+          mesh.scale.setScalar(0.9);
+          scene.add(mesh);
+          const angle = (k / 12) * Math.PI * 2;
+          particles.push({
+            mesh,
+            vx: Math.cos(angle) * (3.2 + Math.random() * 2.0),
+            vy: 2.4 + Math.random() * 3.0,
+            vz: Math.sin(angle) * 2.4,
+            rotSpeed: (Math.random() - 0.5) * 14,
+            age: 0,
+            maxAge: 0.9 + Math.random() * 0.3,
+          });
+        }
+
+        // Flying papers bursting out of folder
+        for (let p = 0; p < 7; p++) {
+          const sheet = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.02, 0.36),
+            new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonMap })
+          );
+          sheet.position.set(x, y + 0.1, z);
+          scene.add(sheet);
+          particles.push({
+            mesh: sheet,
+            vx: (Math.random() - 0.5) * 5.0,
+            vy: 3.4 + Math.random() * 3.2,
+            vz: (Math.random() - 0.5) * 4.5,
+            rotSpeed: (Math.random() - 0.5) * 12,
+            age: 0,
+            maxAge: 1.6,
+            gravity: 6.5,
+          });
+        }
+      };
+
+      const spawnLikeBurst = (count: number) => {
+        const spawnNum = Math.min(16, Math.max(5, Math.ceil(count * 1.1)));
+        const colors = [0xf43f5e, 0xec4899, 0xfb7185, 0xfacc15, 0x38bdf8];
+        for (let i = 0; i < spawnNum; i++) {
+          if (particles.length > 80) {
+            const old = particles.shift();
+            if (old) scene.remove(old.mesh);
+          }
+          const isHeart = Math.random() < 0.68;
+          const color = colors[Math.floor(Math.random() * colors.length)];
+          const mesh = new THREE.Mesh(
+            isHeart ? heartGeo : starGeo,
+            new THREE.MeshToonMaterial({
+              color,
+              emissive: color,
+              emissiveIntensity: 0.28,
+              gradientMap: toonMap,
+            })
+          );
+          mesh.position.set(
+            (Math.random() - 0.5) * 4.4,
+            0.9 + Math.random() * 1.3,
+            (Math.random() - 0.5) * 3.8
+          );
+          mesh.scale.setScalar(0.75 + Math.random() * 0.45);
+          scene.add(mesh);
+          particles.push({
+            mesh,
+            vx: (Math.random() - 0.5) * 0.5,
+            vy: 1.7 + Math.random() * 1.2,
+            vz: (Math.random() - 0.5) * 0.35,
+            rotSpeed: (Math.random() - 0.5) * 4.5,
+            age: 0,
+            maxAge: 2.1 + Math.random() * 0.9,
+          });
+        }
+      };
+
+      const spawnGiftOrRoseRain = (isRose: boolean, intensity = 26) => {
+        const confettiColors = [0xfacc15, 0xef4444, 0x3b82f6, 0x10b981, 0xa855f7, 0xf43f5e];
+        for (let i = 0; i < intensity; i++) {
+          if (rainItems.length > 85) {
+            const old = rainItems.shift();
+            if (old) scene.remove(old.obj);
+          }
+          let obj: THREE.Object3D;
+          const r = Math.random();
+          if (isRose && r < 0.65) {
+            obj = new THREE.Mesh(
+              heartGeo,
+              new THREE.MeshToonMaterial({
+                color: 0xe11d48,
+                emissive: 0xbe123c,
+                emissiveIntensity: 0.35,
+                gradientMap: toonMap,
+              })
+            );
+            obj.scale.setScalar(0.95 + Math.random() * 0.4);
+          } else if (r < 0.32) {
+            obj = createTrophyMesh(toonMap);
+            obj.scale.setScalar(0.9 + Math.random() * 0.35);
+          } else if (r < 0.52) {
+            obj = createTogaCapMesh(toonMap, Math.random() < 0.7);
+            obj.scale.setScalar(0.85 + Math.random() * 0.3);
+          } else if (r < 0.74) {
+            obj = new THREE.Mesh(
+              starGeo,
+              new THREE.MeshToonMaterial({
+                color: 0xfacc15,
+                emissive: 0xca8a04,
+                emissiveIntensity: 0.35,
+                gradientMap: toonMap,
+              })
+            );
+            obj.scale.setScalar(0.95 + Math.random() * 0.35);
+          } else {
+            const c = confettiColors[Math.floor(Math.random() * confettiColors.length)];
+            obj = new THREE.Mesh(
+              new THREE.BoxGeometry(0.24, 0.04, 0.14),
+              new THREE.MeshToonMaterial({ color: c, gradientMap: toonMap })
+            );
+          }
+
+          obj.position.set(
+            (Math.random() - 0.5) * 4.8,
+            5.5 + Math.random() * 3.8,
+            (Math.random() - 0.5) * 4.2
+          );
+          scene.add(obj);
+          rainItems.push({
+            obj,
+            vx: (Math.random() - 0.5) * 1.3,
+            vy: -(1.2 + Math.random() * 1.9),
+            vz: (Math.random() - 0.5) * 1.1,
+            rx: (Math.random() - 0.5) * 6,
+            ry: (Math.random() - 0.5) * 6,
+            rz: (Math.random() - 0.5) * 6,
+            age: 0,
+            maxAge: 4.2 + Math.random() * 1.4,
+          });
+        }
+      };
+
+      const startNextApplicant = (event: SpmbEvent, cfg: SchoolConfig) => {
+        const rt = runtimeRef.current;
+        if (!rt || !event.majorId) return;
+
+        const majorIndex = cfg.majors.findIndex((m) => m.id === event.majorId);
+        if (majorIndex < 0) return;
+        const major = cfg.majors[majorIndex];
+        const isVip = event.isVip;
+
+        const seed = rt.entitySeed++;
+        const parts = createChibiStudentMesh(major.color, isVip, toonMap, seed);
+        parts.root.position.set(STUDENT_DESK_POS.x, 0, isVip ? 5.2 : STUDENT_SPAWN_Z);
+        parts.root.rotation.y = Math.PI; // Walking toward desk (-Z)
+
+        const texturesToDispose: THREE.Texture[] = [];
+        const nameTex = createNametagTexture(
+          event.nickname || event.uniqueId,
+          major.code,
+          major.color,
+          isVip
+        );
+        texturesToDispose.push(nameTex);
+        const nameSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: nameTex,
+            transparent: true,
+            depthTest: false,
+          })
+        );
+        nameSprite.scale.set(1.22, 0.32, 1);
+        nameSprite.position.set(0, 1.96, 0);
+        nameSprite.renderOrder = 6;
+        parts.root.add(nameSprite);
+
+        scene.add(parts.root);
+
+        const resolvedDecision: RegistrationDecision = isVip
+          ? "accepted"
+          : event.decision ?? "accepted";
+        const assignedOfficerIdx =
+          typeof event.officerIndex === "number"
+            ? event.officerIndex
+            : getOfficerForLane(majorIndex).index;
+
+        refreshDeskAndOfficer(assignedOfficerIdx, cfg);
+
+        const nextSlotIdx = rt.crowd.length % CROWD_SLOTS.length;
+
+        rt.active = {
+          id: event.id,
+          event,
+          parts,
+          isVip,
+          decision: resolvedDecision,
+          officerIndex: assignedOfficerIdx,
+          phase: isVip ? "vip_showcase" : "approaching",
+          timer: 0,
+          walkPhase: 0,
+          transformed: false,
+          kickVx: 0,
+          kickVy: 0,
+          kickVz: 0,
+          crowdSlotIdx: nextSlotIdx,
+          texturesToDispose,
+        };
+
+        if (isVip) {
+          parts.root.position.set(0.0, 0, 2.2);
+          parts.root.rotation.y = 0; // Face camera proudly during VIP close-up!
+          spawnGiftOrRoseRain(event.type === "follow", event.type === "gift" ? 30 : 16);
+        }
+
+        emitStageSnapshot(event, "approaching");
+      };
+
+      const runtime: SceneRuntime = {
+        scene,
+        toonMap,
+        schoolBoardMesh,
+        lastSchoolKey: `${initialConfig.schoolName}||${initialConfig.boardTitle}`,
+        deskFrontMesh,
+        redButtonMesh,
+        redButtonPress: 0,
+        officer,
+        activeOfficerIdx: 0,
+        officerState: "idle",
+        officerTimer: 0,
+        officerSwapHop: 0,
+        lastDeskKey: `0_${initialConfig.schoolName}`,
+        pendingEvents,
+        active: null,
+        crowd,
+        passCounter: 0,
+        acceptedPassEvent: null,
+        acceptedPassTimer: 0,
+        cameraShake: 0,
+        curCamPos: idleCamPos.clone(),
+        curLookAt: idleLookAt.clone(),
+        curFov: IDLE_FOV,
+        flagGeo,
+        flagOrigZ,
+        clouds,
+        particles,
+        rainItems,
+        powEffects,
+        transformPillars,
+        heartGeo,
+        starGeo,
+        powTex,
+        kickTex,
+        entitySeed: 1,
+        refreshDeskAndOfficer,
+        clearEntities: () => {
+          pendingEvents.length = 0;
+          if (runtime.active) {
+            scene.remove(runtime.active.parts.root);
+            disposeTextures(runtime.active.texturesToDispose);
+            runtime.active = null;
+          }
+          while (crowd.length > 0) {
+            const c = crowd.pop();
+            if (c) {
+              scene.remove(c.parts.root);
+              disposeTextures(c.texturesToDispose);
+            }
+          }
+          while (particles.length > 0) {
+            const p = particles.pop();
+            if (p) scene.remove(p.mesh);
+          }
+          while (rainItems.length > 0) {
+            const r = rainItems.pop();
+            if (r) scene.remove(r.obj);
+          }
+          while (powEffects.length > 0) {
+            const pe = powEffects.pop();
+            if (pe) scene.remove(pe.sprite);
+          }
+          while (transformPillars.length > 0) {
+            const tp = transformPillars.pop();
+            if (tp) {
+              scene.remove(tp.group);
+              tp.pillarMat.dispose();
+              tp.ringMat.dispose();
+            }
+          }
+          runtime.passCounter = 0;
+          runtime.acceptedPassEvent = null;
+          runtime.acceptedPassTimer = 0;
+          runtime.officerState = "idle";
+          runtime.officerTimer = 0;
+          runtime.officer.root.position.copy(OFFICER_HOME);
+          runtime.officer.root.rotation.set(0, 0, 0);
+          runtime.cameraShake = 0;
+          emitStageSnapshot(null, "idle");
+        },
+        enqueueEvent: (event: SpmbEvent, cfg: SchoolConfig) => {
+          if (event.type === "like") {
+            spawnLikeBurst(event.likeCount ?? 5);
+            return;
+          }
+          if (!event.majorId) return;
+
+          if (event.isVip) {
+            // VIP jumps right to the front of pending queue!
+            pendingEvents.unshift(event);
+          } else {
+            if (pendingEvents.length >= MAX_PENDING_QUEUE) {
+              pendingEvents.shift();
+            }
+            pendingEvents.push(event);
+          }
+
+          if (!runtime.active) {
+            const next = pendingEvents.shift();
+            if (next) startNextApplicant(next, cfg);
+          } else {
+            // Update queue badge count immediately
+            emitStageSnapshot(
+              runtime.active.event,
+              runtime.active.phase === "approaching" ||
+                runtime.active.phase === "vip_showcase"
+                ? "approaching"
+                : runtime.active.phase === "reviewing"
+                  ? "reviewing"
+                  : runtime.active.phase === "accepted_transform" ||
+                      runtime.active.phase === "walking_to_crowd"
+                    ? "accepted"
+                    : "rejected"
+            );
+          }
+
+          if (event.quotaReachedMajorId) {
+            spawnGiftOrRoseRain(false, 22);
+          }
+        },
+      };
+
+      runtimeRef.current = runtime;
+
+      // === MAIN 60 FPS CINEMATIC ANIMATION LOOP ===
+      let animId = 0;
+      let prevTime = performance.now();
+      let elapsed = 0;
+
+      const animate = (now: number) => {
+        animId = requestAnimationFrame(animate);
+        const rawDt = Math.min(0.05, (now - prevTime) / 1000);
+        prevTime = now;
+
+        // Clear Kartu Pelajar popup timer
+        if (runtime.acceptedPassTimer > 0) {
+          runtime.acceptedPassTimer -= rawDt;
+          if (runtime.acceptedPassTimer <= 0 && runtime.acceptedPassEvent) {
+            runtime.acceptedPassEvent = null;
+            emitStageSnapshot(
+              runtime.active?.event ?? null,
+              runtime.active ? "approaching" : "idle"
+            );
+          }
+        }
+
+        // Start next queued applicant if stage is free
+        if (!runtime.active && runtime.pendingEvents.length > 0) {
+          const next = runtime.pendingEvents.shift();
+          if (next) startNextApplicant(next, configRef.current);
+        }
+
+        const act = runtime.active;
+        let simDt = rawDt;
+
+        // === DYNAMIC CINEMATIC CAMERA TARGETS (MATCHING VIDEO REFERENCE!) ===
+        const desiredCamPos = new THREE.Vector3(
+          idleCamPos.x + Math.sin(elapsed * 0.5) * 0.1,
+          idleCamPos.y + Math.sin(elapsed * 0.8) * 0.05,
+          idleCamPos.z
+        );
+        const desiredLookAt = idleLookAt.clone();
+        let desiredFov = IDLE_FOV;
+        let dutchRoll = 0;
+        let camSpeed = 4.8;
+
+        if (act) {
+          if (act.phase === "approaching") {
+            // Shot 2: Wider front-3/4 follow camera showing student walking down the street toward the desk!
+            const sp = act.parts.root.position;
+            desiredCamPos.set(sp.x - 2.65, 2.35, sp.z + 4.85);
+            desiredLookAt.set(sp.x + 0.1, 1.22, sp.z - 0.5);
+            desiredFov = 48;
+            camSpeed = 5.5;
+          } else if (act.phase === "vip_showcase") {
+            // Shot 5: Comfortable hero medium-close shot on VIP student + Golden Toga + Aura + raining roses/trophies!
+            const sp = act.parts.root.position;
+            desiredCamPos.set(sp.x - 0.4, 1.88, sp.z + 4.25);
+            desiredLookAt.set(sp.x, 1.24, sp.z);
+            desiredFov = 44;
+            camSpeed = 7.0;
+          } else if (
+            act.phase === "reviewing" ||
+            act.phase === "accepted_transform" ||
+            act.phase === "walking_to_crowd"
+          ) {
+            // Shot 3: Wide Over-the-Student's-Shoulder facing Officer, desk & full Putih Abu-Abu crowd!
+            desiredCamPos.set(-3.05, 2.6, 5.15);
+            desiredLookAt.set(0.12, 1.35, -0.65);
+            desiredFov = 48;
+            camSpeed = 5.2;
+          } else if (act.phase === "reject_button") {
+            // Wider dramatic 2-shot showing Officer slamming red button & leaping over desk + full panicked Student!
+            desiredCamPos.set(-3.3, 2.35, 4.95);
+            desiredLookAt.set(-0.18, 1.3, 0.35);
+            desiredFov = 46;
+            dutchRoll = 0.03;
+            camSpeed = 7.5;
+          } else if (act.phase === "kicked_sky") {
+            // Shot 4: Unclipped Slow-Mo Kick Impact -> Wide Tilt Upward Past Tall Building into Blue Sky!
+            if (act.timer < 0.34) {
+              simDt = rawDt * 0.24; // Anime hit-stop slow motion!
+              desiredCamPos.set(-3.4, 2.15, 5.1);
+              desiredLookAt.set(-0.15, 1.4, 0.85);
+              desiredFov = 45;
+              dutchRoll = 0.07;
+              camSpeed = 11;
+            } else {
+              // Tilt up cleanly into the sky watching them spin away past the pink building!
+              const sp = act.parts.root.position;
+              desiredCamPos.set(-2.2, 2.1, 5.8);
+              desiredLookAt.set(
+                THREE.MathUtils.lerp(0.8, sp.x, 0.72),
+                THREE.MathUtils.clamp(sp.y * 0.85 + 1.2, 2.2, 16.5),
+                THREE.MathUtils.lerp(-1.5, sp.z, 0.55)
+              );
+              desiredFov = 48;
+              camSpeed = 7.2;
+            }
+          }
+        }
+
+        const dt = simDt;
+        elapsed += dt;
+
+        // Smooth camera interpolation + screen shake
+        const alpha = Math.min(1, rawDt * camSpeed);
+        runtime.curCamPos.lerp(desiredCamPos, alpha);
+        runtime.curLookAt.lerp(desiredLookAt, alpha);
+        runtime.curFov = THREE.MathUtils.lerp(
+          runtime.curFov,
+          desiredFov * fovScale,
+          alpha
+        );
+
+        let shakeX = 0;
+        let shakeY = 0;
+        if (runtime.cameraShake > 0.005) {
+          shakeX = (Math.random() - 0.5) * runtime.cameraShake;
+          shakeY = (Math.random() - 0.5) * runtime.cameraShake;
+          runtime.cameraShake = Math.max(0, runtime.cameraShake - rawDt * 1.5);
+        } else {
+          runtime.cameraShake = 0;
+        }
+
+        camera.position.set(
+          runtime.curCamPos.x + shakeX,
+          runtime.curCamPos.y + shakeY,
+          runtime.curCamPos.z
+        );
+        camera.lookAt(
+          runtime.curLookAt.x + shakeX * 0.3,
+          runtime.curLookAt.y + shakeY * 0.3,
+          runtime.curLookAt.z
+        );
+        if (Math.abs(dutchRoll) > 0.001) camera.rotateZ(dutchRoll);
+        if (Math.abs(camera.fov - runtime.curFov) > 0.05) {
+          camera.fov = runtime.curFov;
+          camera.updateProjectionMatrix();
+        }
+
+        // Clouds & Waving Flag
+        for (let i = 0; i < clouds.length; i++) {
+          clouds[i].position.x += dt * (0.24 + i * 0.04);
+          if (clouds[i].position.x > 16) clouds[i].position.x = -16;
+        }
+        const posAttr = flagGeo.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+          const vx = posAttr.getX(i);
+          const factor = Math.max(0, (vx + 0.825) / 1.65);
+          posAttr.setZ(i, flagOrigZ[i] + Math.sin(elapsed * 5.0 - vx * 3.5) * 0.16 * factor);
+        }
+        posAttr.needsUpdate = true;
+
+        // Animate Red Button Press
+        if (runtime.redButtonPress > 0) {
+          runtime.redButtonPress = Math.max(0, runtime.redButtonPress - dt * 3.5);
+        }
+        redButtonMesh.position.y = 1.24 - runtime.redButtonPress * 0.07;
+
+        // Animate Accepted Putih Abu-Abu Crowd behind Officer (joyful idle bounce!)
+        for (const c of crowd) {
+          c.bobPhase += dt * 3.4;
+          const excitement =
+            runtime.officerState === "dancing" || runtime.officerState === "cheering"
+              ? 0.24
+              : 0.055;
+          c.parts.bodyGroup.position.y = Math.abs(Math.sin(c.bobPhase)) * excitement;
+          c.parts.leftArm.rotation.z =
+            excitement > 0.1 ? 2.25 + Math.sin(c.bobPhase * 2) * 0.25 : 0.2;
+          c.parts.rightArm.rotation.z =
+            excitement > 0.1 ? -2.25 - Math.sin(c.bobPhase * 2) * 0.25 : -0.2;
+        }
+
+        // === HERO OFFICER ANIMATION ===
+        const off = runtime.officer;
+        if (runtime.officerSwapHop > 0) {
+          runtime.officerSwapHop = Math.max(0, runtime.officerSwapHop - dt * 3.8);
+        }
+        const swapY = Math.sin(runtime.officerSwapHop * Math.PI) * 0.4;
+        runtime.officerTimer += dt;
+        const oState = runtime.officerState;
+
+        if (oState === "idle") {
+          off.root.position.lerp(OFFICER_HOME, Math.min(1, dt * 9));
+          off.root.position.y = swapY;
+          off.root.rotation.set(0, 0, 0);
+          off.bodyGroup.rotation.set(0, 0, 0);
+          off.bodyGroup.position.y = Math.abs(Math.sin(elapsed * 2.5)) * 0.04;
+          off.head.rotation.y = Math.sin(elapsed * 1.2) * 0.18;
+          off.head.rotation.x = Math.sin(elapsed * 1.8) * 0.05;
+          off.leftArm.rotation.set(-0.45 + Math.sin(elapsed * 3.2) * 0.1, 0, 0.15);
+          off.rightArm.rotation.set(-0.45 + Math.cos(elapsed * 3.2) * 0.1, 0, -0.15);
+          off.leftLeg.rotation.set(0, 0, 0);
+          off.rightLeg.rotation.set(0, 0, 0);
+        } else if (oState === "inspecting") {
+          off.root.position.set(OFFICER_HOME.x, swapY, OFFICER_HOME.z);
+          off.root.rotation.set(0, -0.2, 0);
+          off.bodyGroup.rotation.x = 0.15;
+          off.head.rotation.y = Math.sin(runtime.officerTimer * 7) * 0.26;
+          off.leftArm.rotation.set(-0.85 + Math.sin(elapsed * 14) * 0.18, 0, 0.1);
+          off.rightArm.rotation.set(-0.85 + Math.cos(elapsed * 14) * 0.18, 0, -0.1);
+        } else if (oState === "cheering") {
+          off.root.position.set(OFFICER_HOME.x, Math.abs(Math.sin(elapsed * 9)) * 0.2, OFFICER_HOME.z);
+          off.bodyGroup.rotation.set(0, 0, 0);
+          off.head.rotation.y = Math.sin(elapsed * 5) * 0.14;
+          off.leftArm.rotation.set(-0.2, 0, 2.35);
+          off.rightArm.rotation.set(-0.2, 0, -2.35);
+        } else if (oState === "dancing") {
+          // Hilarious Gift Dance behind the desk (just like Officer Diki!)
+          const beat = elapsed * 11;
+          off.root.position.set(
+            OFFICER_HOME.x + Math.sin(beat * 0.5) * 0.25,
+            Math.abs(Math.sin(beat)) * 0.28,
+            OFFICER_HOME.z
+          );
+          off.bodyGroup.rotation.z = Math.sin(beat * 0.5) * 0.22;
+          off.head.rotation.z = -Math.sin(beat * 0.5) * 0.25;
+          off.leftArm.rotation.set(-0.4, 0, 2.1 + Math.sin(beat) * 0.55);
+          off.rightArm.rotation.set(-0.4, 0, -2.1 + Math.sin(beat) * 0.55);
+        } else if (oState === "slam_button") {
+          // Officer slams the BIG RED BUTTON on the left corner of the desk!
+          off.root.position.set(OFFICER_HOME.x - 0.35, 0, OFFICER_HOME.z + 0.15);
+          off.root.rotation.y = -0.35;
+          off.bodyGroup.rotation.x = 0.22;
+          off.leftArm.rotation.set(
+            runtime.officerTimer < 0.16 ? -2.2 : -0.85,
+            0,
+            0.15
+          );
+          off.rightArm.rotation.set(-0.4, 0, -0.3);
+        } else if (oState === "leaping_kick") {
+          // Vaults over the wooden desk straight toward the panicked student!
+          const prog = Math.min(1, runtime.officerTimer / 0.42);
+          off.root.position.x = THREE.MathUtils.lerp(OFFICER_HOME.x, STUDENT_DESK_POS.x + 0.35, prog);
+          off.root.position.z = THREE.MathUtils.lerp(OFFICER_HOME.z, STUDENT_DESK_POS.z - 0.72, prog);
+          off.root.position.y = Math.sin(prog * Math.PI) * 2.05;
+          off.root.rotation.y = -0.35;
+          off.leftArm.rotation.set(-1.5, 0, 0);
+          off.rightArm.rotation.set(-1.5, 0, 0);
+          off.rightLeg.rotation.x = 0.9 * prog;
+        } else if (oState === "kicking") {
+          // Huge flying kick pose!
+          off.root.position.y = Math.sin(Math.min(1, runtime.officerTimer / 0.25) * Math.PI) * 0.5;
+          off.bodyGroup.rotation.x = -0.32;
+          off.rightLeg.rotation.x = -1.85;
+          off.leftLeg.rotation.x = 0.4;
+          off.leftArm.rotation.set(-1.1, 0, 0.35);
+          off.rightArm.rotation.set(0.85, 0, -0.35);
+          if (runtime.officerTimer >= 0.48) {
+            runtime.officerState = "returning";
+            runtime.officerTimer = 0;
+          }
+        } else if (oState === "returning") {
+          const prog = Math.min(1, runtime.officerTimer / 0.45);
+          off.root.position.x = THREE.MathUtils.lerp(STUDENT_DESK_POS.x + 0.35, OFFICER_HOME.x, prog);
+          off.root.position.z = THREE.MathUtils.lerp(STUDENT_DESK_POS.z - 0.72, OFFICER_HOME.z, prog);
+          off.root.position.y = Math.sin(prog * Math.PI) * 1.85;
+          off.root.rotation.y = THREE.MathUtils.lerp(-0.35, 0, prog);
+          off.bodyGroup.rotation.x = THREE.MathUtils.lerp(-0.32, 0, prog);
+          off.rightLeg.rotation.x = THREE.MathUtils.lerp(-1.85, 0, prog);
+          off.leftLeg.rotation.x = THREE.MathUtils.lerp(0.4, 0, prog);
+          if (prog >= 1) {
+            runtime.officerState = "idle";
+            runtime.officerTimer = 0;
+            off.root.position.copy(OFFICER_HOME);
+            off.root.rotation.set(0, 0, 0);
+          }
+        }
+
+        // === ACTIVE APPLICANT STATE MACHINE ===
+        if (act) {
+          act.timer += dt;
+
+          if (act.phase === "approaching") {
+            // Walk smoothly along the clean sidewalk toward the desk
+            const speed = 4.6;
+            const dz = act.parts.root.position.z - STUDENT_DESK_POS.z;
+            if (dz > 0.12) {
+              act.parts.root.position.z -= Math.min(dz, speed * dt);
+              act.walkPhase += dt * 11.5;
+              const swing = Math.sin(act.walkPhase) * 0.55;
+              act.parts.leftLeg.rotation.x = swing;
+              act.parts.rightLeg.rotation.x = -swing;
+              act.parts.leftArm.rotation.x = -swing * 0.7;
+              act.parts.rightArm.rotation.x = -0.35 + swing * 0.35;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.13;
+            } else {
+              // Arrived at desk -> transition to Over-the-Shoulder Reviewing!
+              act.parts.root.position.copy(STUDENT_DESK_POS);
+              act.parts.leftLeg.rotation.x = 0;
+              act.parts.rightLeg.rotation.x = 0;
+              act.phase = "reviewing";
+              act.timer = 0;
+              runtime.officerState = "inspecting";
+              runtime.officerTimer = 0;
+              emitStageSnapshot(act.event, "reviewing");
+            }
+          } else if (act.phase === "vip_showcase") {
+            // Brief charismatic close-up on VIP student wearing Golden Toga + Sunglasses!
+            act.parts.root.rotation.y = Math.sin(act.timer * 4.5) * 0.2;
+            act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 8)) * 0.25;
+            act.parts.leftArm.rotation.set(0, 0, 2.35);
+            act.parts.rightArm.rotation.set(0, 0, -2.35);
+            if (act.parts.auraRing) {
+              act.parts.auraRing.rotation.z = elapsed * 3.5;
+            }
+            if (act.timer >= 1.15) {
+              act.parts.root.position.copy(STUDENT_DESK_POS);
+              act.parts.root.rotation.y = Math.PI - 0.35;
+              act.phase = "accepted_transform";
+              act.timer = 0;
+              runtime.officerState = act.event.type === "gift" ? "dancing" : "cheering";
+              runtime.officerTimer = 0;
+              spawnTransformPillar(STUDENT_DESK_POS.x, STUDENT_DESK_POS.z, true);
+              onStampRef.current?.(true);
+            }
+          } else if (act.phase === "reviewing") {
+            // Face-off over-the-shoulder with Officer inspecting their folder!
+            act.parts.root.rotation.y = THREE.MathUtils.lerp(
+              act.parts.root.rotation.y,
+              Math.PI - 0.38,
+              Math.min(1, dt * 8)
+            );
+            act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
+            act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
+
+            if (act.timer >= 0.85) {
+              if (act.decision === "rejected") {
+                // REJECTED -> Officer slams BIG RED BUTTON then leaps & kicks!
+                act.phase = "reject_button";
+                act.timer = 0;
+                act.parts.setExpression("panic");
+                runtime.officerState = "slam_button";
+                runtime.officerTimer = 0;
+                runtime.redButtonPress = 1.0;
+                onRejectRef.current?.(act.event);
+                emitStageSnapshot(act.event, "rejected");
+              } else {
+                // ACCEPTED -> Instant Putih Abu-Abu Transform + Kartu Pelajar Pass!
+                act.phase = "accepted_transform";
+                act.timer = 0;
+                runtime.officerState = "cheering";
+                runtime.officerTimer = 0;
+                spawnTransformPillar(STUDENT_DESK_POS.x, STUDENT_DESK_POS.z, false);
+                onStampRef.current?.(false);
+              }
+            }
+          } else if (act.phase === "accepted_transform") {
+            const transformAt = 0.45;
+            if (act.timer < transformAt) {
+              const p = act.timer / transformAt;
+              act.parts.bodyGroup.position.y = Math.sin(p * Math.PI * 0.5) * 0.88;
+              act.parts.root.rotation.y = Math.PI - 0.38 + p * Math.PI * 2;
+              act.parts.leftArm.rotation.set(0, 0, 2.4);
+              act.parts.rightArm.rotation.set(0, 0, -2.4);
+            } else {
+              if (!act.transformed) {
+                act.transformed = true;
+                act.parts.transformToPutihAbuAbu();
+                act.parts.root.rotation.y = Math.PI - 0.45; // Shows off Putih Abu-Abu cleanly!
+                spawnSparkles(
+                  act.parts.root.position.x,
+                  1.2,
+                  act.parts.root.position.z,
+                  act.isVip
+                );
+                // Show crisp Kartu Pelajar SPMB popup card (just like City Pass!)
+                runtime.passCounter += 1;
+                runtime.acceptedPassEvent = act.event;
+                runtime.acceptedPassTimer = 2.6;
+                emitStageSnapshot(act.event, "accepted");
+                onTransformRef.current?.(act.isVip);
+              }
+              const post = act.timer - transformAt;
+              act.parts.bodyGroup.position.y =
+                post < 0.2
+                  ? 0.88 * (1 - post / 0.2)
+                  : Math.abs(Math.sin((post - 0.2) * 9.5)) * 0.36;
+              act.parts.leftArm.rotation.set(0, 0, 2.35);
+              act.parts.rightArm.rotation.set(0, 0, -2.35);
+            }
+
+            if (act.timer >= 1.55) {
+              act.phase = "walking_to_crowd";
+              act.timer = 0;
+            }
+          } else if (act.phase === "walking_to_crowd") {
+            // Newly accepted Putih Abu-Abu student walks around desk & joins the cheering crowd behind Officer!
+            const [sx, sz] = CROWD_SLOTS[act.crowdSlotIdx % CROWD_SLOTS.length];
+            const pos = act.parts.root.position;
+            let gx = sx;
+            let gz = sz;
+            // First step around left side of desk so they don't clip through the wooden desk!
+            if (pos.z > -0.6 && pos.x > -1.8) {
+              gx = -2.15;
+              gz = -0.9;
+            }
+            const dx = gx - pos.x;
+            const dz = gz - pos.z;
+            const dist = Math.hypot(dx, dz);
+
+            if (dist > 0.14 && act.timer < 2.6) {
+              const step = Math.min(dist, 5.2 * dt);
+              pos.x += (dx / dist) * step;
+              pos.z += (dz / dist) * step;
+              act.parts.root.rotation.y = Math.atan2(dx, dz);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 12)) * 0.24;
+            } else {
+              // Settled into Putih Abu-Abu crowd behind Officer!
+              pos.set(sx, 0, sz);
+              act.parts.root.rotation.y = 0; // Face forward watching future applicants!
+              act.parts.bodyGroup.position.y = 0;
+
+              if (crowd.length >= MAX_CROWD_SIZE) {
+                const oldest = crowd.shift();
+                if (oldest) {
+                  scene.remove(oldest.parts.root);
+                  disposeTextures(oldest.texturesToDispose);
+                }
+              }
+              crowd.push({
+                parts: act.parts,
+                slotX: sx,
+                slotZ: sz,
+                bobPhase: Math.random() * Math.PI * 2,
+                texturesToDispose: act.texturesToDispose,
+              });
+
+              runtime.active = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) {
+                emitStageSnapshot(null, "idle");
+              }
+            }
+          } else if (act.phase === "reject_button") {
+            // Student panics (O_O) while Officer slams red button then leaps over desk!
+            act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 38) * 0.18;
+            act.parts.leftArm.rotation.set(0, 0, 2.6);
+            act.parts.rightArm.rotation.set(0, 0, -2.6);
+
+            if (act.timer >= 0.3 && runtime.officerState === "slam_button") {
+              runtime.officerState = "leaping_kick";
+              runtime.officerTimer = 0;
+            }
+
+            if (act.timer >= 0.72) {
+              // === BOOM! KICK IMPACT -> SKY LAUNCH! ===
+              act.phase = "kicked_sky";
+              act.timer = 0;
+              act.parts.folderMesh.visible = false;
+              runtime.officerState = "kicking";
+              runtime.officerTimer = 0;
+
+              // Launch high past the tall pastel building into the blue sky!
+              act.kickVx = 3.2 + Math.random() * 1.4;
+              act.kickVy = 15.8 + Math.random() * 2.0;
+              act.kickVz = -3.8 - Math.random() * 1.5;
+
+              spawnPowAndPapers(
+                act.parts.root.position.x,
+                1.3,
+                act.parts.root.position.z
+              );
+              runtime.cameraShake = 0.65;
+              onKickRef.current?.();
+            }
+          } else if (act.phase === "kicked_sky") {
+            // Rocket high into the blue sky spinning wildly until turning into a tiny speck!
+            act.kickVy -= 6.5 * dt; // Lighter gravity so they soar high into the sky!
+            act.parts.root.position.x += act.kickVx * dt;
+            act.parts.root.position.y += act.kickVy * dt;
+            act.parts.root.position.z += act.kickVz * dt;
+
+            act.parts.bodyGroup.rotation.x += 14 * dt;
+            act.parts.bodyGroup.rotation.y += 17 * dt;
+            act.parts.bodyGroup.rotation.z += 12 * dt;
+
+            if (act.timer > 0.75) {
+              const shrink = Math.max(0.06, 1 - (act.timer - 0.75) / 1.15);
+              act.parts.root.scale.setScalar(shrink);
+            }
+
+            if (act.timer >= 1.9) {
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              if (runtime.pendingEvents.length === 0) {
+                emitStageSnapshot(null, "idle");
+              }
+            }
+          }
+        }
+
+        // Update Magic Pillars
+        for (let i = transformPillars.length - 1; i >= 0; i--) {
+          const tp = transformPillars[i];
+          tp.age += dt;
+          const t = tp.age / tp.maxAge;
+          tp.group.rotation.y += dt * 4.5;
+          tp.ringMesh.scale.setScalar(0.7 + t * 2.4);
+          tp.ringMat.opacity = Math.max(0, (1 - t) * 0.9);
+          tp.pillarMat.opacity =
+            t < 0.35
+              ? (t / 0.35) * 0.55
+              : Math.max(0, (1 - (t - 0.35) / 0.65) * 0.55);
+          if (tp.age >= tp.maxAge) {
+            scene.remove(tp.group);
+            tp.pillarMat.dispose();
+            tp.ringMat.dispose();
+            transformPillars.splice(i, 1);
+          }
+        }
+
+        // Update Comic POW!/KICK!
+        for (let i = powEffects.length - 1; i >= 0; i--) {
+          const pe = powEffects[i];
+          pe.age += dt;
+          const t = pe.age / pe.maxAge;
+          const sc =
+            t < 0.18
+              ? THREE.MathUtils.lerp(0.4, 1.65, t / 0.18)
+              : 1.65 + Math.sin(pe.age * 30) * 0.1;
+          pe.sprite.scale.set(sc, sc, 1);
+          pe.sprite.position.y += dt * 0.45;
+          (pe.sprite.material as THREE.SpriteMaterial).opacity =
+            t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.45) : 1;
+          if (pe.age >= pe.maxAge) {
+            scene.remove(pe.sprite);
+            (pe.sprite.material as THREE.SpriteMaterial).dispose();
+            powEffects.splice(i, 1);
+          }
+        }
+
+        // Update Floating Particles & Papers
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.age += dt;
+          if (p.gravity) p.vy -= p.gravity * dt;
+          p.mesh.position.x += (p.vx + Math.sin(elapsed * 4 + i) * 0.2) * dt;
+          p.mesh.position.y += p.vy * dt;
+          p.mesh.position.z += p.vz * dt;
+          p.mesh.rotation.y += p.rotSpeed * dt;
+          p.mesh.rotation.x += p.rotSpeed * 0.4 * dt;
+
+          const remain = 1 - p.age / p.maxAge;
+          if (remain < 0.28) {
+            p.mesh.scale.setScalar(Math.max(0.01, remain / 0.28));
+          }
+          if (p.age >= p.maxAge) {
+            scene.remove(p.mesh);
+            (p.mesh.material as THREE.Material).dispose();
+            particles.splice(i, 1);
+          }
+        }
+
+        // Update Gift Trophy / Rose / Confetti Rain
+        for (let i = rainItems.length - 1; i >= 0; i--) {
+          const item = rainItems[i];
+          item.age += dt;
+          item.vy -= 13.0 * dt;
+          item.obj.position.x += item.vx * dt;
+          item.obj.position.y += item.vy * dt;
+          item.obj.position.z += item.vz * dt;
+          item.obj.rotation.x += item.rx * dt;
+          item.obj.rotation.y += item.ry * dt;
+          item.obj.rotation.z += item.rz * dt;
+
+          if (item.obj.position.y <= 0.16 && item.vy < 0) {
+            item.obj.position.y = 0.16;
+            item.vy = -item.vy * 0.52;
+            item.vx *= 0.82;
+            item.vz *= 0.82;
+            if (Math.abs(item.vy) < 0.65) {
+              item.vy = 0;
+              item.rx = 0;
+              item.rz = 0;
+            }
+          }
+          const remain = item.maxAge - item.age;
+          if (remain < 0.65) {
+            item.obj.scale.setScalar(Math.max(0.01, remain / 0.65));
+          }
+          if (item.age >= item.maxAge) {
+            scene.remove(item.obj);
+            rainItems.splice(i, 1);
+          }
+        }
+
+        renderer.render(scene, camera);
+      };
+
+      animId = requestAnimationFrame(animate);
+
+      return () => {
+        cancelAnimationFrame(animId);
+        resizeObserver.disconnect();
+        runtime.clearEntities();
+        runtimeRef.current = null;
+        heartGeo.dispose();
+        starGeo.dispose();
+        toonMap.dispose();
+        flagTex.dispose();
+        powTex.dispose();
+        kickTex.dispose();
+        renderer.dispose();
+      };
+    }, []);
+
+    return (
+      <div
+        ref={containerRef}
+        className={className ?? "h-full w-full overflow-hidden"}
+      />
+    );
+  }
+);

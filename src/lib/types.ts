@@ -1,0 +1,100 @@
+export interface MajorConfig {
+  id: string;
+  code: string;
+  name: string;
+  color: string;
+  keywords: string[];
+  quota: number;
+}
+
+export interface SchoolConfig {
+  schoolName: string;
+  boardTitle: string;
+  tiktokHandle: string;
+  majors: MajorConfig[];
+}
+
+export type TikTokEventType = "comment" | "like" | "follow" | "gift";
+
+export type VipLaneType = "prestasi" | "beasiswa" | null;
+
+export type OfficerMode = "normal" | "galak" | "baik";
+
+export type RegistrationDecision = "accepted" | "rejected" | null;
+
+export interface OfficerProfile {
+  index: number;
+  name: string;
+  emoji: string;
+  baseAcceptRate: number; // 0..1
+  laneIndices: number[];
+}
+
+export interface SpmbEvent {
+  id: string;
+  type: TikTokEventType;
+  uniqueId: string;
+  nickname: string;
+  comment?: string;
+  majorId: string | null;
+  majorCode?: string | null;
+  majorName?: string | null;
+  majorColor?: string | null;
+  matchedKeyword?: string | null;
+  isVip: boolean;
+  vipType: VipLaneType;
+  decision: RegistrationDecision;
+  officerIndex?: number | null;
+  officerName?: string | null;
+  pointsAwarded: number;
+  likeCount?: number;
+  giftName?: string;
+  repeatCount?: number;
+  diamonds?: number;
+  quotaReachedMajorId?: string | null;
+  timestamp: number;
+}
+
+export interface SessionStats {
+  totalRegistered: number;
+  totalRejected: number;
+  totalComments: number;
+  totalLikes: number;
+  totalFollows: number;
+  totalGifts: number;
+  spiritMeter: number; // 0 - 100
+  spiritLevel: number; // increments every 100 spirit
+  officerMode: OfficerMode;
+  majorCounts: Record<string, number>;
+  leaderMajorId: string | null;
+  recentLogs: SpmbEvent[];
+}
+
+export interface SseSnapshot {
+  config: SchoolConfig;
+  stats: SessionStats;
+  serverTime: number;
+}
+
+export type SsePayload =
+  | { kind: "snapshot"; data: SseSnapshot }
+  | { kind: "event"; data: { event: SpmbEvent; stats: SessionStats } }
+  | { kind: "config"; data: { config: SchoolConfig; stats: SessionStats } }
+  | { kind: "reset"; data: { stats: SessionStats } };
+
+export interface IncomingTikTokPayload {
+  type?: string;
+  event?: string;
+  uniqueId?: string;
+  nickname?: string;
+  user?: string;
+  comment?: string;
+  text?: string;
+  likeCount?: number | string;
+  giftName?: string;
+  repeatCount?: number | string;
+  diamonds?: number | string;
+  majorId?: string;
+  forceDecision?: "accepted" | "rejected";
+  source?: string;
+}

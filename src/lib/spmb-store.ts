@@ -1,0 +1,553 @@
+import fs from "node:fs";
+import path from "node:path";
+import {
+  cloneDefaultConfig,
+  computeOfficerAcceptRate,
+  getOfficerForLane,
+} from "./defaults";
+import type {
+  IncomingTikTokPayload,
+  MajorConfig,
+  OfficerMode,
+  RegistrationDecision,
+  SchoolConfig,
+  SessionStats,
+  SpmbEvent,
+  SsePayload,
+  SseSnapshot,
+  TikTokEventType,
+} from "./types";
+
+const CONFIG_DIR = path.join(process.cwd(), "data");
+const CONFIG_FILE = path.join(CONFIG_DIR, "spmb-config.json");
+const MAX_LOGS = 80;
+
+type Listener = (payload: SsePayload) => void;
+
+interface StoreState {
+  config: SchoolConfig;
+  stats: SessionStats;
+  userLastMajor: Map<string, string>;
+  listeners: Set<Listener>;
+  eventSeq: number;
+}
+
+declare global {
+  var __spmbStoreState: StoreState | undefined;
+}
+
+function createInitialStats(
+  config: SchoolConfig,
+  officerMode: OfficerMode = "normal"
+): SessionStats {
+  const majorCounts: Record<string, number> = {};
+  for (const major of config.majors) {
+    majorCounts[major.id] = 0;
+  }
+  return {
+    totalRegistered: 0,
+    totalRejected: 0,
+    totalComments: 0,
+    totalLikes: 0,
+    totalFollows: 0,
+    totalGifts: 0,
+    spiritMeter: 0,
+    spiritLevel: 1,
+    officerMode,
+    majorCounts,
+    leaderMajorId: null,
+    recentLogs: [],
+  };
+}
+
+function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolConfig {
+  const fallback = cloneDefaultConfig();
+  if (!raw || typeof raw !== "object") return fallback;
+
+  const majors: MajorConfig[] =
+    Array.isArray(raw.majors) && raw.majors.length > 0
+      ? raw.majors.slice(0, 5).map((m, idx) => {
+          const def = fallback.majors[idx] ?? fallback.majors[0];
+          const cleanCode = String(m?.code ?? def.code)
+            .trim()
+            .toUpperCase()
+            .slice(0, 12);
+          const cleanKeywords = Array.isArray(m?.keywords)
+            ? m.keywords
+                .map((k) => String(k).trim().toLowerCase())
+                .filter(Boolean)
+            : def.keywords;
+          const cleanQuota = Math.max(
+            1,
+            Math.min(9999, Number.parseInt(String(m?.quota ?? def.quota), 10) || def.quota)
+          );
+          const cleanColor =
+            typeof m?.color === "string" && /^#[0-9a-fA-F]{6}$/.test(m.color.trim())
+              ? m.color.trim()
+              : def.color;
+
+          return {
+            id: String(m?.id || def.id).trim().toLowerCase() || def.id,
+            code: cleanCode || def.code,
+            name: String(m?.name ?? def.name).trim().slice(0, 80) || def.name,
+            color: cleanColor,
+            keywords: cleanKeywords.length > 0 ? cleanKeywords : [...def.keywords],
+            quota: cleanQuota,
+          };
+        })
+      : fallback.majors;
+
+  // Ensure exactly 5 majors (fill missing from defaults)
+  while (majors.length < 5) {
+    const def = fallback.majors[majors.length];
+    majors.push({ ...def, keywords: [...def.keywords] });
+  }
+
+  return {
+    schoolName:
+      String(raw.schoolName ?? fallback.schoolName).trim().slice(0, 80) ||
+      fallback.schoolName,
+    boardTitle:
+      String(raw.boardTitle ?? fallback.boardTitle).trim().slice(0, 80) ||
+      fallback.boardTitle,
+    tiktokHandle:
+      String(raw.tiktokHandle ?? fallback.tiktokHandle)
+        .trim()
+        .replace(/^@+/, "")
+        .slice(0, 40) || fallback.tiktokHandle,
+    majors,
+  };
+}
+
+function loadConfigFromDisk(): SchoolConfig {
+  try {
+    if (fs.existsSync(CONFIG_FILE)) {
+      const text = fs.readFileSync(CONFIG_FILE, "utf8");
+      const parsed = JSON.parse(text) as Partial<SchoolConfig>;
+      return sanitizeConfig(parsed);
+    }
+  } catch (err) {
+    console.warn("[SPMB Store] Failed to load config from disk, using defaults:", err);
+  }
+  return cloneDefaultConfig();
+}
+
+function saveConfigToDisk(config: SchoolConfig): void {
+  try {
+    if (!fs.existsSync(CONFIG_DIR)) {
+      fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    }
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), "utf8");
+  } catch (err) {
+    console.warn("[SPMB Store] Failed to save config to disk:", err);
+  }
+}
+
+function getStore(): StoreState {
+  if (!globalThis.__spmbStoreState) {
+    const config = loadConfigFromDisk();
+    globalThis.__spmbStoreState = {
+      config,
+      stats: createInitialStats(config),
+      userLastMajor: new Map(),
+      listeners: new Set(),
+      eventSeq: 1,
+    };
+  }
+  return globalThis.__spmbStoreState;
+}
+
+function broadcast(payload: SsePayload): void {
+  const store = getStore();
+  for (const listener of store.listeners) {
+    try {
+      listener(payload);
+    } catch {
+      store.listeners.delete(listener);
+    }
+  }
+}
+
+/**
+ * Strips unresolved TikFinity template placeholders like "{comment}" or "{giftName}".
+ */
+function cleanField(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const str = String(value).trim();
+  if (/^\{[a-zA-Z0-9_]+\}$/.test(str)) return "";
+  return str;
+}
+
+function cleanPositiveInt(value: unknown, fallback: number): number {
+  const cleaned = cleanField(value);
+  if (!cleaned) return fallback;
+  const parsed = Number.parseInt(cleaned, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return parsed;
+}
+
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function detectMajorFromComment(
+  comment: string,
+  majors: MajorConfig[]
+): { major: MajorConfig; keyword: string } | null {
+  const normalized = comment
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!normalized) return null;
+
+  // Build candidate pairs sorted by keyword length descending so specific terms win
+  const candidates: Array<{ major: MajorConfig; keyword: string }> = [];
+  for (const major of majors) {
+    const kwSet = new Set<string>([
+      major.code.toLowerCase(),
+      ...major.keywords.map((k) => k.toLowerCase().trim()).filter(Boolean),
+    ]);
+    for (const keyword of kwSet) {
+      candidates.push({ major, keyword });
+    }
+  }
+
+  candidates.sort((a, b) => b.keyword.length - a.keyword.length);
+
+  for (const candidate of candidates) {
+    const kw = candidate.keyword;
+    if (!kw) continue;
+    // Match whole word/token boundary so "1" doesn't match "2026" and "ak" doesn't match "kakak"
+    const pattern = new RegExp(`(?:^|\\s)${escapeRegex(kw)}(?:\\s|$)`, "i");
+    if (pattern.test(normalized)) {
+      return candidate;
+    }
+  }
+
+  // Secondary relaxed check for longer descriptive keywords (>= 5 chars) inside compound words (e.g. "perhotelannya", "farmasinya")
+  for (const candidate of candidates) {
+    if (candidate.keyword.length >= 5 && normalized.includes(candidate.keyword)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+function recomputeLeader(stats: SessionStats, majors: MajorConfig[]): string | null {
+  let leaderId: string | null = stats.leaderMajorId;
+  let maxCount = leaderId ? stats.majorCounts[leaderId] ?? 0 : 0;
+
+  // Verify existing leader still exists in config
+  if (leaderId && !majors.some((m) => m.id === leaderId)) {
+    leaderId = null;
+    maxCount = 0;
+  }
+
+  for (const major of majors) {
+    const count = stats.majorCounts[major.id] ?? 0;
+    if (count > maxCount) {
+      maxCount = count;
+      leaderId = major.id;
+    }
+  }
+
+  return maxCount > 0 ? leaderId : null;
+}
+
+function addSpirit(stats: SessionStats, delta: number): void {
+  let total = stats.spiritMeter + delta;
+  while (total >= 100) {
+    total -= 100;
+    stats.spiritLevel += 1;
+  }
+  stats.spiritMeter = Math.max(0, Math.min(99, Math.round(total)));
+}
+
+function inferEventType(raw: IncomingTikTokPayload): TikTokEventType {
+  const explicit = cleanField(raw.type || raw.event).toLowerCase();
+  if (explicit === "comment" || explicit === "chat") return "comment";
+  if (explicit === "like" || explicit === "likes") return "like";
+  if (explicit === "follow" || explicit === "follower" || explicit === "social") {
+    return "follow";
+  }
+  if (explicit === "gift" || explicit === "gifts") return "gift";
+
+  if (cleanField(raw.giftName) || cleanField(raw.diamonds)) return "gift";
+  if (cleanField(raw.comment) || cleanField(raw.text)) return "comment";
+  if (cleanField(raw.likeCount)) return "like";
+  return "comment";
+}
+
+function resolveMajorForVip(
+  store: StoreState,
+  uniqueId: string,
+  explicitMajorId?: string
+): MajorConfig {
+  const { majors } = store.config;
+  if (explicitMajorId) {
+    const found = majors.find(
+      (m) =>
+        m.id.toLowerCase() === explicitMajorId.toLowerCase() ||
+        m.code.toLowerCase() === explicitMajorId.toLowerCase()
+    );
+    if (found) return found;
+  }
+
+  const key = uniqueId.toLowerCase();
+  const rememberedId = store.userLastMajor.get(key);
+  if (rememberedId) {
+    const remembered = majors.find((m) => m.id === rememberedId);
+    if (remembered) return remembered;
+  }
+
+  // Fallback: random major
+  const idx = Math.floor(Math.random() * majors.length);
+  return majors[idx];
+}
+
+export function getSnapshot(): SseSnapshot {
+  const store = getStore();
+  return {
+    config: store.config,
+    stats: {
+      ...store.stats,
+      majorCounts: { ...store.stats.majorCounts },
+      recentLogs: [...store.stats.recentLogs],
+    },
+    serverTime: Date.now(),
+  };
+}
+
+export function updateSchoolConfig(partial: Partial<SchoolConfig>): SchoolConfig {
+  const store = getStore();
+  const nextConfig = sanitizeConfig(partial);
+  store.config = nextConfig;
+  saveConfigToDisk(nextConfig);
+
+  // Preserve counts for matching major IDs, initialize new IDs to 0
+  const nextCounts: Record<string, number> = {};
+  for (const m of nextConfig.majors) {
+    nextCounts[m.id] = store.stats.majorCounts[m.id] ?? 0;
+  }
+  store.stats.majorCounts = nextCounts;
+  store.stats.leaderMajorId = recomputeLeader(store.stats, nextConfig.majors);
+
+  const snapshot = getSnapshot();
+  broadcast({
+    kind: "config",
+    data: { config: snapshot.config, stats: snapshot.stats },
+  });
+
+  return nextConfig;
+}
+
+export function resetToDefaultConfig(): SchoolConfig {
+  return updateSchoolConfig(cloneDefaultConfig());
+}
+
+export function resetSessionStats(): SessionStats {
+  const store = getStore();
+  store.stats = createInitialStats(store.config, store.stats.officerMode);
+  store.userLastMajor.clear();
+  const snapshot = getSnapshot();
+  broadcast({
+    kind: "reset",
+    data: { stats: snapshot.stats },
+  });
+  return snapshot.stats;
+}
+
+export function setOfficerMode(mode: OfficerMode): SessionStats {
+  const store = getStore();
+  const validMode: OfficerMode =
+    mode === "galak" || mode === "baik" ? mode : "normal";
+  store.stats.officerMode = validMode;
+  const snapshot = getSnapshot();
+  broadcast({
+    kind: "config",
+    data: { config: snapshot.config, stats: snapshot.stats },
+  });
+  return snapshot.stats;
+}
+
+export function subscribeSse(listener: Listener): () => void {
+  const store = getStore();
+  store.listeners.add(listener);
+  return () => {
+    store.listeners.delete(listener);
+  };
+}
+
+export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
+  event: SpmbEvent;
+  stats: SessionStats;
+} {
+  const store = getStore();
+  const { config, stats } = store;
+
+  const type = inferEventType(raw);
+  const uniqueIdRaw = cleanField(raw.uniqueId || raw.user) || `tamu_${store.eventSeq}`;
+  const nicknameRaw = cleanField(raw.nickname) || uniqueIdRaw;
+  const commentText = cleanField(raw.comment || raw.text);
+  const explicitMajorId = cleanField(raw.majorId);
+
+  let selectedMajor: MajorConfig | null = null;
+  let matchedKeyword: string | null = null;
+  let isVip = false;
+  let vipType: "prestasi" | "beasiswa" | null = null;
+  let decision: RegistrationDecision = null;
+  let officerIndex: number | null = null;
+  let officerName: string | null = null;
+  let pointsAwarded = 0;
+  let likeCount: number | undefined;
+  let giftName: string | undefined;
+  let repeatCount: number | undefined;
+  let diamonds: number | undefined;
+  let quotaReachedMajorId: string | null = null;
+
+  if (type === "comment") {
+    stats.totalComments += 1;
+
+    if (explicitMajorId) {
+      selectedMajor =
+        config.majors.find(
+          (m) =>
+            m.id.toLowerCase() === explicitMajorId.toLowerCase() ||
+            m.code.toLowerCase() === explicitMajorId.toLowerCase()
+        ) ?? null;
+      if (selectedMajor) matchedKeyword = selectedMajor.code.toLowerCase();
+    } else if (commentText) {
+      const detected = detectMajorFromComment(commentText, config.majors);
+      if (detected) {
+        selectedMajor = detected.major;
+        matchedKeyword = detected.keyword;
+      }
+    }
+
+    if (selectedMajor) {
+      const laneIdx = Math.max(
+        0,
+        config.majors.findIndex((m) => m.id === selectedMajor!.id)
+      );
+      const officer = getOfficerForLane(laneIdx);
+      officerIndex = officer.index;
+      officerName = `${officer.name} ${officer.emoji}`;
+
+      // Save user's preferred major even if rejected so they can come back via VIP!
+      store.userLastMajor.set(uniqueIdRaw.toLowerCase(), selectedMajor.id);
+
+      const forced = raw.forceDecision;
+      if (forced === "accepted" || forced === "rejected") {
+        decision = forced;
+      } else {
+        const acceptRate = computeOfficerAcceptRate(
+          officer,
+          stats.officerMode,
+          stats.spiritMeter
+        );
+        decision = Math.random() < acceptRate ? "accepted" : "rejected";
+      }
+
+      if (decision === "accepted") {
+        const prev = stats.majorCounts[selectedMajor.id] ?? 0;
+        const next = prev + 1;
+        stats.majorCounts[selectedMajor.id] = next;
+        stats.totalRegistered += 1;
+        pointsAwarded = 1;
+        addSpirit(stats, 3);
+        if (prev < selectedMajor.quota && next >= selectedMajor.quota) {
+          quotaReachedMajorId = selectedMajor.id;
+        }
+      } else {
+        // Rejected & kicked! Does NOT increase major count or totalRegistered
+        stats.totalRejected += 1;
+        pointsAwarded = 0;
+      }
+    }
+  } else if (type === "like") {
+    likeCount = Math.min(500, cleanPositiveInt(raw.likeCount, 5));
+    stats.totalLikes += likeCount;
+    addSpirit(stats, Math.max(2, Math.min(25, Math.ceil(likeCount * 1.4))));
+  } else if (type === "follow") {
+    isVip = true;
+    vipType = "prestasi";
+    decision = "accepted";
+    selectedMajor = resolveMajorForVip(store, uniqueIdRaw, explicitMajorId);
+    const prev = stats.majorCounts[selectedMajor.id] ?? 0;
+    const next = prev + 1;
+    stats.majorCounts[selectedMajor.id] = next;
+    stats.totalFollows += 1;
+    stats.totalRegistered += 1;
+    pointsAwarded = 1;
+    store.userLastMajor.set(uniqueIdRaw.toLowerCase(), selectedMajor.id);
+    addSpirit(stats, 12);
+    if (prev < selectedMajor.quota && next >= selectedMajor.quota) {
+      quotaReachedMajorId = selectedMajor.id;
+    }
+  } else if (type === "gift") {
+    isVip = true;
+    vipType = "beasiswa";
+    decision = "accepted";
+    giftName = cleanField(raw.giftName) || "Mawar Emas";
+    repeatCount = Math.min(999, cleanPositiveInt(raw.repeatCount, 1));
+    diamonds = Math.min(100000, cleanPositiveInt(raw.diamonds, 1));
+    selectedMajor = resolveMajorForVip(store, uniqueIdRaw, explicitMajorId);
+    const prev = stats.majorCounts[selectedMajor.id] ?? 0;
+    const bonusPoints = 2;
+    const next = prev + bonusPoints;
+    stats.majorCounts[selectedMajor.id] = next;
+    stats.totalGifts += repeatCount;
+    stats.totalRegistered += bonusPoints;
+    pointsAwarded = bonusPoints;
+    store.userLastMajor.set(uniqueIdRaw.toLowerCase(), selectedMajor.id);
+    addSpirit(stats, Math.min(35, 18 + Math.floor(diamonds / 5)));
+    if (prev < selectedMajor.quota && next >= selectedMajor.quota) {
+      quotaReachedMajorId = selectedMajor.id;
+    }
+  }
+
+  stats.leaderMajorId = recomputeLeader(stats, config.majors);
+
+  const event: SpmbEvent = {
+    id: `evt_${Date.now()}_${store.eventSeq++}`,
+    type,
+    uniqueId: uniqueIdRaw,
+    nickname: nicknameRaw,
+    comment: commentText || undefined,
+    majorId: selectedMajor?.id ?? null,
+    majorCode: selectedMajor?.code ?? null,
+    majorName: selectedMajor?.name ?? null,
+    majorColor: selectedMajor?.color ?? null,
+    matchedKeyword,
+    isVip,
+    vipType,
+    decision,
+    officerIndex,
+    officerName,
+    pointsAwarded,
+    likeCount,
+    giftName,
+    repeatCount,
+    diamonds,
+    quotaReachedMajorId,
+    timestamp: Date.now(),
+  };
+
+  stats.recentLogs = [event, ...stats.recentLogs].slice(0, MAX_LOGS);
+
+  const snapshotStats: SessionStats = {
+    ...stats,
+    majorCounts: { ...stats.majorCounts },
+    recentLogs: [...stats.recentLogs],
+  };
+
+  broadcast({
+    kind: "event",
+    data: { event, stats: snapshotStats },
+  });
+
+  return { event, stats: snapshotStats };
+}

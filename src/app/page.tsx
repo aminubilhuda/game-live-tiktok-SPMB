@@ -1,69 +1,1257 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  Crown,
+  ExternalLink,
+  Flame,
+  Gift,
+  Heart,
+  MessageSquare,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Send,
+  Settings2,
+  Sliders,
+  Sparkles,
+  Square,
+  Tv,
+  UserPlus,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { OverlayHud } from "@/components/OverlayHud";
+import { SetupModal } from "@/components/SetupModal";
+import {
+  SpmbScene3D,
+  type SpmbSceneHandle,
+  type StageStatusSnapshot,
+} from "@/components/SpmbScene3D";
+import { audioEngine } from "@/lib/audio-engine";
+import { computeOfficerAcceptRate, OFFICER_PROFILES } from "@/lib/defaults";
+import { generateDemoPayload } from "@/lib/demo-data";
+import { buildOverlayUrl } from "@/lib/host";
+import { useTikFinityWebSocket } from "@/lib/tikfinity-ws";
+import { ttsEngine, type TtsVoiceInfo } from "@/lib/tts-engine";
+import type {
+  MajorConfig,
+  OfficerMode,
+  SchoolConfig,
+  SpmbEvent,
+} from "@/lib/types";
+import { useSpmbStream } from "@/lib/use-spmb-stream";
+
+type DemoMode = "off" | "santai" | "ramai" | "viral";
+type RightTab = "stats" | "customize";
+
+const DEMO_INTERVAL_MS: Record<Exclude<DemoMode, "off">, number> = {
+  santai: 2400,
+  ramai: 1050,
+  viral: 450,
+};
+
+const INITIAL_STAGE: StageStatusSnapshot = {
+  applicant: null,
+  status: "idle",
+  queueCount: 0,
+  acceptedPassEvent: null,
+  acceptedPassNumber: 0,
+};
+
+export default function StudioControlPage() {
+  const sceneRef = useRef<SpmbSceneHandle | null>(null);
+  const [stage, setStage] = useState<StageStatusSnapshot>(INITIAL_STAGE);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [rightTab, setRightTab] = useState<RightTab>("stats");
+  const [demoMode, setDemoMode] = useState<DemoMode>("off");
+
+  // Audio & TTS Controls (Default ON in Studio Control `/` per preference)
+  const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [ttsEnabled, setTtsEnabled] = useState(true);
+  const [ttsRate, setTtsRate] = useState(1.05);
+  const [ttsVoiceURI, setTtsVoiceURI] = useState("");
+  const [readUnmatched, setReadUnmatched] = useState(true);
+  const [voices, setVoices] = useState<TtsVoiceInfo[]>([]);
+
+  // Custom comment test form
+  const [customUser, setCustomUser] = useState("Rani Tuban");
+  const [customComment, setCustomComment] = useState("Daftar RPL kak!");
+  const [sending, setSending] = useState(false);
+
+  // Live HUD banners in preview
+  const [vipBannerEvent, setVipBannerEvent] = useState<SpmbEvent | null>(null);
+  const [quotaBannerMajorName, setQuotaBannerMajorName] = useState<string | null>(
+    null
+  );
+  const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Customization draft form
+  const [draftConfig, setDraftConfig] = useState<SchoolConfig | null>(null);
+  const [keywordInputs, setKeywordInputs] = useState<Record<string, string>>({});
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  const sfxRef = useRef(sfxEnabled);
+  const ttsRef = useRef(ttsEnabled);
+
+  useEffect(() => {
+    sfxRef.current = sfxEnabled;
+    audioEngine.setEnabled(sfxEnabled);
+  }, [sfxEnabled]);
+
+  useEffect(() => {
+    ttsRef.current = ttsEnabled;
+    ttsEngine.setEnabled(ttsEnabled);
+  }, [ttsEnabled]);
+
+  useEffect(() => {
+    ttsEngine.setRate(ttsRate);
+  }, [ttsRate]);
+
+  useEffect(() => {
+    ttsEngine.setVoiceURI(ttsVoiceURI);
+  }, [ttsVoiceURI]);
+
+  useEffect(() => {
+    ttsEngine.setReadUnmatchedComments(readUnmatched);
+  }, [readUnmatched]);
+
+  // Populate Web Speech API voices
+  useEffect(() => {
+    const loadVoices = () => {
+      const list = ttsEngine.listVoices();
+      setVoices(list);
+      if (list.length > 0 && !ttsVoiceURI) {
+        const preferred =
+          list.find((v) => v.lang.toLowerCase().startsWith("id")) ?? list[0];
+        if (preferred) {
+          setTtsVoiceURI(preferred.voiceURI);
+        }
+      }
+    };
+    loadVoices();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.addEventListener("voiceschanged", loadVoices);
+      return () => {
+        window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
+      };
+    }
+  }, [ttsVoiceURI]);
+
+  // Unlock Web Audio on first click anywhere in studio
+  useEffect(() => {
+    const unlock = () => audioEngine.unlock();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  const handleIncomingEvent = useCallback((event: SpmbEvent) => {
+    sceneRef.current?.triggerEvent(event);
+
+    if (event.type === "follow" || event.type === "gift") {
+      setVipBannerEvent(event);
+      if (vipTimerRef.current) clearTimeout(vipTimerRef.current);
+      vipTimerRef.current = setTimeout(() => setVipBannerEvent(null), 5200);
+    }
+
+    if (event.quotaReachedMajorId && event.majorName) {
+      setQuotaBannerMajorName(event.majorName);
+      if (quotaTimerRef.current) clearTimeout(quotaTimerRef.current);
+      quotaTimerRef.current = setTimeout(
+        () => setQuotaBannerMajorName(null),
+        5000
+      );
+      if (sfxRef.current) audioEngine.playQuotaCelebration();
+    }
+
+    if (sfxRef.current) {
+      if (event.type === "comment" && event.majorId) audioEngine.playCommentPop();
+      else if (event.type === "like") audioEngine.playLikeSparkle();
+      else if (event.type === "follow") audioEngine.playFollowArpeggio();
+      else if (event.type === "gift") audioEngine.playGiftFanfare();
+    }
+
+    if (ttsRef.current) {
+      ttsEngine.speakEvent(event);
+    }
+  }, []);
+
+  const handleReset = useCallback(() => {
+    sceneRef.current?.clearEntities();
+    setStage(INITIAL_STAGE);
+    setVipBannerEvent(null);
+    setQuotaBannerMajorName(null);
+  }, []);
+
+  const { config, stats, connected } = useSpmbStream({
+    onEvent: handleIncomingEvent,
+    onReset: handleReset,
+  });
+
+  const openCustomizeTab = () => {
+    setDraftConfig({
+      ...config,
+      majors: config.majors.map((m) => ({ ...m, keywords: [...m.keywords] })),
+    });
+    const kwMap: Record<string, string> = {};
+    for (const m of config.majors) {
+      kwMap[m.id] = m.keywords.join(", ");
+    }
+    setKeywordInputs(kwMap);
+    setRightTab("customize");
+  };
+
+  const tikFinity = useTikFinityWebSocket();
+
+  const postSimulatedEvent = useCallback(
+    async (payload: Record<string, unknown>) => {
+      audioEngine.unlock();
+      try {
+        await fetch("/api/tiktok/event", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        // Ignore transient network error
+      }
+    },
+    []
+  );
+
+  // Auto-Demo Loop (Santai / Ramai / Viral)
+  const majorsRef = useRef(config.majors);
+  useEffect(() => {
+    majorsRef.current = config.majors;
+  }, [config.majors]);
+
+  useEffect(() => {
+    if (demoMode === "off") return;
+    const interval = DEMO_INTERVAL_MS[demoMode];
+    // Fire one immediately so operator sees instant action
+    void postSimulatedEvent(generateDemoPayload(majorsRef.current));
+    const timer = setInterval(() => {
+      void postSimulatedEvent(generateDemoPayload(majorsRef.current));
+    }, interval);
+    return () => clearInterval(timer);
+  }, [demoMode, postSimulatedEvent]);
+
+  const handleStamp = useCallback((isVip: boolean) => {
+    if (!sfxRef.current) return;
+    if (isVip) audioEngine.playFollowArpeggio();
+    else audioEngine.playStampChime();
+  }, []);
+
+  const handleTransform = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playUniformTransform();
+  }, []);
+
+  const handleReject = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playRejectBuzzer();
+  }, []);
+
+  const handleKick = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playCartoonKick();
+  }, []);
+
+  const handleSetOfficerMode = async (mode: OfficerMode) => {
+    audioEngine.unlock();
+    await fetch("/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "set_officer_mode", officerMode: mode }),
+    });
+  };
+
+  const handleQuickTest = async (
+    type: "comment" | "like" | "follow" | "gift",
+    majorId?: string,
+    forceDecision?: "accepted" | "rejected"
+  ) => {
+    const payload = generateDemoPayload(config.majors, type, majorId);
+    await postSimulatedEvent(
+      forceDecision ? { ...payload, forceDecision } : payload
+    );
+  };
+
+  const handleCustomCommentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customComment.trim() || sending) return;
+    setSending(true);
+    await postSimulatedEvent({
+      type: "comment",
+      uniqueId: customUser.trim().toLowerCase().replace(/\s+/g, "_") || "siswa_baru",
+      nickname: customUser.trim() || "Siswa Baru",
+      comment: customComment.trim(),
+    });
+    setSending(false);
+  };
+
+  const handleResetSession = async () => {
+    await fetch("/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reset_session" }),
+    });
+  };
+
+  const handleUpdateMajorDraft = (
+    idx: number,
+    patch: Partial<MajorConfig>
+  ) => {
+    setDraftConfig((prev) => {
+      if (!prev) return prev;
+      const majors = prev.majors.map((m, i) =>
+        i === idx ? { ...m, ...patch } : m
+      );
+      return { ...prev, majors };
+    });
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draftConfig || savingConfig) return;
+    setSavingConfig(true);
+    setSaveNotice(null);
+
+    const prepared: SchoolConfig = {
+      ...draftConfig,
+      majors: draftConfig.majors.map((m) => ({
+        ...m,
+        keywords: (keywordInputs[m.id] ?? m.keywords.join(", "))
+          .split(",")
+          .map((k) => k.trim().toLowerCase())
+          .filter(Boolean),
+      })),
+    };
+
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_config", config: prepared }),
+      });
+      if (res.ok) {
+        setSaveNotice("Tersimpan & langsung tersinkron ke /overlay!");
+        setTimeout(() => setSaveNotice(null), 3000);
+      }
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleResetDefaults = async () => {
+    setSavingConfig(true);
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_defaults" }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { config?: SchoolConfig };
+        if (data.config) {
+          setDraftConfig({
+            ...data.config,
+            majors: data.config.majors.map((m) => ({
+              ...m,
+              keywords: [...m.keywords],
+            })),
+          });
+          const kwMap: Record<string, string> = {};
+          for (const m of data.config.majors) {
+            kwMap[m.id] = m.keywords.join(", ");
+          }
+          setKeywordInputs(kwMap);
+        }
+      }
+      setSaveNotice("Konfigurasi dikembalikan ke default SMK Abdi Negara Tuban.");
+      setTimeout(() => setSaveNotice(null), 3000);
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const overlayUrl = buildOverlayUrl();
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
+      {/* Top Studio Header */}
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-slate-950/90 px-4 py-2.5 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-rose-500 text-stone-950 shadow-lg">
+            <Crown className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-sm font-extrabold tracking-tight text-white sm:text-base">
+              {config.schoolName} — Studio Live SPMB 3D
+            </h1>
+            <p className="text-[11px] text-slate-400">
+              {config.boardTitle} •{" "}
+              <span className="font-mono text-sky-300">@{config.tiktokHandle}</span>
+            </p>
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* SSE Status */}
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+              connected
+                ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
+                : "border-rose-500/30 bg-rose-500/15 text-rose-300"
+            }`}
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+            <span
+              className={`h-2 w-2 rounded-full ${
+                connected ? "animate-pulse bg-emerald-400" : "bg-rose-400"
+              }`}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            {connected ? "SSE Aktif" : "SSE Putus"}
+          </span>
+
+          {/* TikFinity WS Indicator */}
+          <button
+            type="button"
+            onClick={() => setSetupOpen(true)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+              tikFinity.status === "connected"
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+            }`}
           >
-            Documentation
+            <span
+              className={`h-2 w-2 rounded-full ${
+                tikFinity.status === "connected"
+                  ? "bg-emerald-400"
+                  : tikFinity.status === "connecting"
+                    ? "animate-pulse bg-amber-400"
+                    : "bg-slate-500"
+              }`}
+            />
+            <span>
+              TikFinity WS:{" "}
+              {tikFinity.status === "connected"
+                ? `Live (${tikFinity.forwardedCount})`
+                : "Off"}
+            </span>
+          </button>
+
+          {/* Open Clean Overlay */}
+          <a
+            href={overlayUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-300 transition hover:bg-sky-500/25"
+          >
+            <span>Buka /overlay</span>
+            <ExternalLink className="h-3.5 w-3.5" />
           </a>
+
+          {/* Setup Modal Button */}
+          <button
+            type="button"
+            onClick={() => setSetupOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-extrabold text-stone-950 shadow-md transition hover:bg-amber-300"
+          >
+            <Tv className="h-3.5 w-3.5" />
+            <span>Setup TikFinity &amp; OBS</span>
+          </button>
         </div>
-      </main>
+      </header>
+
+      {/* Main 3-Column Studio Workspace */}
+      <div className="mx-auto grid w-full max-w-[1680px] flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[330px_minmax(0,1fr)_370px]">
+        {/* === LEFT COLUMN: Simulator, Quick Tests, Custom Comment, Audio & TTS === */}
+        <aside className="flex flex-col gap-3.5">
+          {/* Auto Demo Simulator */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-200">
+                <Play className="h-3.5 w-3.5 text-amber-400" />
+                Mode Demo Otomatis
+              </h2>
+              {demoMode !== "off" && (
+                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                  Berjalan: {demoMode}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: "off", label: "Stop", icon: Square },
+                  { id: "santai", label: "Santai", icon: Play },
+                  { id: "ramai", label: "Ramai", icon: Flame },
+                  { id: "viral", label: "Viral", icon: Sparkles },
+                ] as const
+              ).map((m) => {
+                const active = demoMode === m.id;
+                const Icon = m.icon;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      audioEngine.unlock();
+                      setDemoMode(m.id);
+                    }}
+                    className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-extrabold transition ${
+                      active
+                        ? m.id === "off"
+                          ? "border-slate-500 bg-slate-700 text-white"
+                          : "border-amber-300 bg-amber-400 text-stone-950 shadow"
+                        : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Quick Event Testers */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
+            <h2 className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-200">
+              Tombol Tes Interaksi Live
+            </h2>
+
+            {/* Per-Major Comment Buttons */}
+            <div className="mb-2.5 grid grid-cols-5 gap-1">
+              {config.majors.slice(0, 5).map((major) => (
+                <button
+                  key={major.id}
+                  type="button"
+                  onClick={() => handleQuickTest("comment", major.id)}
+                  className={`rounded-lg px-0.5 py-2 font-black text-white shadow transition hover:brightness-110 active:scale-95 ${
+                    major.code.length > 4 ? "text-[9px]" : "text-[10px]"
+                  }`}
+                  style={{ backgroundColor: major.color }}
+                  title={`Simulasi komentar daftar ${major.name}`}
+                >
+                  +{major.code}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleQuickTest("comment")}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span>Komen Acak</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickTest("like")}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 transition hover:bg-rose-500/25"
+              >
+                <Heart className="h-3.5 w-3.5" />
+                <span>Burst Like</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickTest("follow")}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/15 px-3 py-2 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/25"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>Follow VIP ★</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickTest("gift")}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-3 py-2 text-xs font-black text-stone-950 shadow transition hover:brightness-105"
+              >
+                <Gift className="h-3.5 w-3.5" />
+                <span>Gift VIP 🏆 +2</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickTest("comment", "bd", "accepted")}
+                className="flex items-center justify-center gap-1 rounded-xl border border-emerald-500/50 bg-emerald-600/20 px-2 py-2 text-[11px] font-extrabold text-emerald-200 transition hover:bg-emerald-600/35"
+              >
+                <span>👔 Tes Diterima</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickTest("comment", "rpl", "rejected")}
+                className="flex items-center justify-center gap-1 rounded-xl border border-rose-500/50 bg-rose-600/20 px-2 py-2 text-[11px] font-extrabold text-rose-200 transition hover:bg-rose-600/35"
+              >
+                <span>🥾 Tes Ditendang</span>
+              </button>
+            </div>
+          </section>
+
+          {/* Officer Personality & Mode Panel */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
+                Mode Petugas Panitia
+              </h2>
+              <span className="text-[10px] font-bold text-amber-300">
+                Like Boost +{Math.round((stats.spiritMeter / 100) * 18)}%
+              </span>
+            </div>
+
+            <div className="mb-2.5 grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: "normal", label: "Normal ⚖️" },
+                  { id: "galak", label: "Galak 😡" },
+                  { id: "baik", label: "Baik 😊" },
+                ] as const
+              ).map((m) => {
+                const active = stats.officerMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => handleSetOfficerMode(m.id)}
+                    className={`rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition ${
+                      active
+                        ? m.id === "galak"
+                          ? "border-rose-400 bg-rose-600 text-white shadow"
+                          : m.id === "baik"
+                            ? "border-emerald-400 bg-emerald-500 text-slate-950 shadow"
+                            : "border-amber-300 bg-amber-400 text-stone-950 shadow"
+                        : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              {OFFICER_PROFILES.map((o) => {
+                const pct = Math.round(
+                  computeOfficerAcceptRate(o, stats.officerMode, stats.spiritMeter) *
+                    100
+                );
+                return (
+                  <div
+                    key={o.index}
+                    className="rounded-xl border border-slate-800 bg-slate-950/70 px-1.5 py-1.5"
+                  >
+                    <p className="truncate text-[10px] font-bold text-slate-200">
+                      {o.emoji} {o.name}
+                    </p>
+                    <p
+                      className={`font-mono text-xs font-black ${
+                        pct >= 75
+                          ? "text-emerald-400"
+                          : pct >= 55
+                            ? "text-amber-300"
+                            : "text-rose-400"
+                      }`}
+                    >
+                      {pct}%
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Custom Comment Tester */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
+            <h2 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-slate-200">
+              Uji Komentar Kustom
+            </h2>
+            <form onSubmit={handleCustomCommentSubmit} className="space-y-2">
+              <input
+                type="text"
+                value={customUser}
+                onChange={(e) => setCustomUser(e.target.value)}
+                placeholder="Nama penonton..."
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+              />
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customComment}
+                  onChange={(e) => setCustomComment(e.target.value)}
+                  placeholder="Contoh: Daftar farmasi kak! / Halo min"
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={sending}
+                  className="inline-flex items-center justify-center rounded-xl bg-sky-500 px-3 text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+                  aria-label="Kirim komentar"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="text-[11px] leading-snug text-slate-400">
+                Komentar tanpa kata kunci jurusan tetap dicatat di log &amp; dibaca TTS
+                tanpa masuk antrean 3D.
+              </p>
+            </form>
+          </section>
+
+          {/* Audio SFX & Indonesian TTS Controls */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-200">
+                <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                Audio SFX &amp; TTS (id-ID)
+              </h2>
+              <span className="text-[10px] font-semibold text-slate-400">
+                Aktif di Studio
+              </span>
+            </div>
+
+            <div className="mb-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.unlock();
+                  setSfxEnabled((v) => !v);
+                }}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  sfxEnabled
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-slate-700 bg-slate-950 text-slate-400"
+                }`}
+              >
+                {sfxEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+                <span>SFX {sfxEnabled ? "ON" : "OFF"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTtsEnabled((v) => !v)}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  ttsEnabled
+                    ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+                    : "border-slate-700 bg-slate-950 text-slate-400"
+                }`}
+              >
+                {ttsEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+                <span>TTS {ttsEnabled ? "ON" : "OFF"}</span>
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                  Suara Bahasa Indonesia (Web Speech)
+                </label>
+                <select
+                  value={ttsVoiceURI}
+                  onChange={(e) => setTtsVoiceURI(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
+                >
+                  {voices.length === 0 && (
+                    <option value="">Default Browser (id-ID)</option>
+                  )}
+                  {voices.map((v) => (
+                    <option key={v.voiceURI} value={v.voiceURI}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-400">Kecepatan Bicara</span>
+                  <span className="font-mono font-bold text-amber-300">
+                    {ttsRate.toFixed(2)}x
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.7}
+                  max={1.5}
+                  step={0.05}
+                  value={ttsRate}
+                  onChange={(e) => setTtsRate(Number(e.target.value))}
+                  className="w-full accent-amber-400"
+                />
+              </div>
+
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-[11px]">
+                <span className="text-slate-300">Baca komen non-jurusan di TTS</span>
+                <input
+                  type="checkbox"
+                  checked={readUnmatched}
+                  onChange={(e) => setReadUnmatched(e.target.checked)}
+                  className="h-4 w-4 accent-amber-400"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.unlock();
+                  if (sfxEnabled) audioEngine.playStampChime();
+                  ttsEngine.enqueueText(
+                    `Halo calon siswa ${config.schoolName}! Ketik kode jurusan pilihanmu di kolom komentar sekarang juga!`,
+                    2
+                  );
+                }}
+                className="w-full rounded-xl border border-slate-700 bg-slate-800/80 py-1.5 text-xs font-bold text-slate-200 transition hover:bg-slate-700"
+              >
+                Tes SFX &amp; Suara TTS
+              </button>
+            </div>
+          </section>
+        </aside>
+
+        {/* === CENTER COLUMN: Interactive 9:16 Live Preview === */}
+        <main className="flex flex-col items-center justify-start">
+          <div className="relative flex w-full max-w-[430px] flex-col items-center">
+            <div className="mb-2 flex w-full items-center justify-between px-1 text-[11px] text-slate-400">
+              <span className="font-bold text-slate-200">
+                Preview Live 9:16 (1080×1920)
+              </span>
+              <span className="font-mono text-[10px] text-slate-400">
+                Zona Aman TikTok LIVE
+              </span>
+            </div>
+
+            {/* 9:16 Phone / TikTok Frame */}
+            <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[2rem] border-4 border-slate-800 bg-sky-300 shadow-[0_20px_70px_rgba(0,0,0,0.65)]">
+              <SpmbScene3D
+                ref={sceneRef}
+                config={config}
+                stats={stats}
+                onStamp={handleStamp}
+                onTransform={handleTransform}
+                onReject={handleReject}
+                onKick={handleKick}
+                onStageChange={setStage}
+                className="h-full w-full"
+              />
+              {/* Embedded minimalist 1080×1920 HUD inside the 9:16 preview container */}
+              <div className="pointer-events-none absolute inset-0">
+                <div className="relative h-full w-full">
+                  <OverlayHud
+                    config={config}
+                    stats={stats}
+                    stage={stage}
+                    vipBannerEvent={vipBannerEvent}
+                    quotaBannerMajorName={quotaBannerMajorName}
+                    embedded
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        {/* === RIGHT COLUMN: Stats + Quota + Real-Time Log | School & Major Customization === */}
+        <aside className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/75">
+          {/* Tabs */}
+          <div className="grid grid-cols-2 border-b border-slate-800 bg-slate-950/60 p-1.5">
+            <button
+              type="button"
+              onClick={() => setRightTab("stats")}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
+                rightTab === "stats"
+                  ? "bg-amber-400 text-stone-950 shadow"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              <span>Statistik &amp; Log</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCustomizeTab}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
+                rightTab === "customize"
+                  ? "bg-amber-400 text-stone-950 shadow"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Sliders className="h-3.5 w-3.5" />
+              <span>Kustomisasi</span>
+            </button>
+          </div>
+
+          {rightTab === "stats" ? (
+            <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-3.5">
+              {/* Summary Counters */}
+              <div className="grid grid-cols-5 gap-1.5">
+                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
+                  <p className="text-[9px] font-bold text-emerald-300">Masuk</p>
+                  <p className="text-sm font-black tabular-nums text-white">
+                    {stats.totalRegistered}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-rose-500/30 bg-rose-950/40 p-1.5 text-center">
+                  <p className="text-[9px] font-bold text-rose-300">Tendang</p>
+                  <p className="text-sm font-black tabular-nums text-rose-200">
+                    {stats.totalRejected ?? 0}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
+                  <p className="text-[9px] font-bold text-pink-300">Likes</p>
+                  <p className="text-sm font-black tabular-nums text-pink-200">
+                    {stats.totalLikes}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
+                  <p className="text-[9px] font-bold text-amber-300">VIP ★</p>
+                  <p className="text-sm font-black tabular-nums text-amber-200">
+                    {stats.totalFollows}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
+                  <p className="text-[9px] font-bold text-yellow-300">Gift 🏆</p>
+                  <p className="text-sm font-black tabular-nums text-yellow-200">
+                    {stats.totalGifts}
+                  </p>
+                </div>
+              </div>
+
+              {/* 5 Major Quota Progress Bars with #1 Crown */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                    Kuota &amp; Peringkat Jurusan
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={handleResetSession}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] font-bold text-rose-300 transition hover:bg-rose-500/20"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Reset Sesi</span>
+                  </button>
+                </div>
+
+                {config.majors.slice(0, 5).map((major) => {
+                  const count = stats.majorCounts[major.id] ?? 0;
+                  const pct = Math.min(
+                    100,
+                    Math.round((count / Math.max(1, major.quota)) * 100)
+                  );
+                  const isLeader = stats.leaderMajorId === major.id && count > 0;
+                  const isFull = count >= major.quota;
+
+                  return (
+                    <div
+                      key={major.id}
+                      className={`rounded-xl border p-2.5 transition ${
+                        isLeader
+                          ? "border-amber-400/70 bg-amber-400/10"
+                          : "border-slate-800 bg-slate-950/70"
+                      }`}
+                    >
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-black text-white"
+                            style={{ backgroundColor: major.color }}
+                          >
+                            {major.code}
+                          </span>
+                          <span className="truncate text-xs font-bold text-slate-100">
+                            {major.name}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {isLeader && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-stone-950">
+                              <Crown className="h-2.5 w-2.5 fill-stone-950 text-stone-950" />
+                              #1
+                            </span>
+                          )}
+                          <span className="font-mono text-xs font-extrabold text-white">
+                            {count}/{major.quota}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${pct}%`,
+                            backgroundColor: isFull ? "#facc15" : major.color,
+                          }}
+                        />
+                      </div>
+                      {isFull && (
+                        <p className="mt-1 text-[10px] font-bold text-amber-300">
+                          🎉 Kuota 100% tercapai! Tetap menerima pendaftar tambahan.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Real-Time Activity Log */}
+              <div className="flex min-h-[220px] flex-1 flex-col">
+                <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                  Log Aktivitas Real-Time ({stats.recentLogs.length})
+                </h3>
+                <div className="flex-1 space-y-1.5 overflow-y-auto pr-1 max-h-[340px]">
+                  {stats.recentLogs.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
+                      Belum ada event masuk. Jalankan Mode Demo atau klik tombol tes di
+                      sebelah kiri.
+                    </div>
+                  ) : (
+                    stats.recentLogs.map((evt) => (
+                      <div
+                        key={evt.id}
+                        className="rounded-xl border border-slate-800/90 bg-slate-950/75 px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-bold text-white">
+                            {evt.nickname}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                              evt.type === "gift"
+                                ? "bg-amber-400 text-stone-950"
+                                : evt.type === "follow"
+                                  ? "bg-yellow-400/25 text-amber-300"
+                                  : evt.type === "like"
+                                    ? "bg-rose-500/20 text-rose-300"
+                                    : evt.majorCode && evt.decision === "rejected"
+                                      ? "bg-rose-600 text-white"
+                                      : evt.majorCode
+                                        ? "bg-emerald-500/20 text-emerald-300"
+                                        : "bg-slate-800 text-slate-400"
+                            }`}
+                          >
+                            {evt.type === "gift"
+                              ? `GIFT 🏆 ${evt.majorCode ?? ""} +2`
+                              : evt.type === "follow"
+                                ? `VIP ★ ${evt.majorCode ?? ""}`
+                                : evt.type === "like"
+                                  ? `❤️ +${evt.likeCount ?? 1}`
+                                  : evt.majorCode && evt.decision === "rejected"
+                                    ? `🥾 DITENDANG ${evt.majorCode}`
+                                    : evt.majorCode
+                                      ? `✅ MASUK ${evt.majorCode}`
+                                      : "KOMEN UMUM"}
+                          </span>
+                        </div>
+                        {evt.comment && (
+                          <p className="mt-0.5 break-words text-[11px] text-slate-300">
+                            “{evt.comment}”
+                            {evt.matchedKeyword && (
+                              <span className="ml-1.5 font-mono text-[10px] text-emerald-400">
+                                [kw: {evt.matchedKeyword}]
+                              </span>
+                            )}
+                          </p>
+                        )}
+                        {evt.type === "gift" && evt.giftName && (
+                          <p className="mt-0.5 text-[11px] text-amber-200">
+                            Mengirim {evt.giftName} ×{evt.repeatCount ?? 1}
+                          </p>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* === CUSTOMIZATION TAB === */
+            <form
+              onSubmit={handleSaveConfig}
+              className="flex flex-1 flex-col gap-3 overflow-y-auto p-3.5"
+            >
+              {draftConfig && (
+                <>
+                  <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                    <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                      <Settings2 className="h-3.5 w-3.5" />
+                      Identitas Sekolah
+                    </h3>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                        Nama Sekolah (Papan 3D)
+                      </label>
+                      <input
+                        type="text"
+                        value={draftConfig.schoolName}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            schoolName: e.target.value,
+                          })
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                        Judul Papan 3D
+                      </label>
+                      <input
+                        type="text"
+                        value={draftConfig.boardTitle}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            boardTitle: e.target.value,
+                          })
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                        Handle TikTok
+                      </label>
+                      <input
+                        type="text"
+                        value={draftConfig.tiktokHandle}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            tiktokHandle: e.target.value,
+                          })
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 5 Majors Editor */}
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                      5 Jurusan, Warna, Kuota &amp; Kata Kunci
+                    </h3>
+                    {draftConfig.majors.slice(0, 5).map((major, idx) => (
+                      <div
+                        key={major.id}
+                        className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={major.color}
+                            onChange={(e) =>
+                              handleUpdateMajorDraft(idx, { color: e.target.value })
+                            }
+                            className="h-7 w-9 cursor-pointer rounded border border-slate-700 bg-transparent"
+                            title="Warna seragam & karpet"
+                          />
+                          <input
+                            type="text"
+                            value={major.code}
+                            onChange={(e) =>
+                              handleUpdateMajorDraft(idx, {
+                                code: e.target.value.toUpperCase(),
+                              })
+                            }
+                            placeholder="Kode"
+                            className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-extrabold uppercase text-white focus:border-amber-400 focus:outline-none"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            max={9999}
+                            value={major.quota}
+                            onChange={(e) =>
+                              handleUpdateMajorDraft(idx, {
+                                quota: Math.max(1, Number(e.target.value) || 50),
+                              })
+                            }
+                            className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                            title="Kuota jurusan"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={major.name}
+                          onChange={(e) =>
+                            handleUpdateMajorDraft(idx, { name: e.target.value })
+                          }
+                          placeholder="Nama lengkap jurusan"
+                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-white focus:border-amber-400 focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={keywordInputs[major.id] ?? major.keywords.join(", ")}
+                          onChange={(e) =>
+                            setKeywordInputs((prev) => ({
+                              ...prev,
+                              [major.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Kata kunci pisah koma: bd, bisnis, 1"
+                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-sky-300 focus:border-amber-400 focus:outline-none"
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  {saveNotice && (
+                    <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300">
+                      {saveNotice}
+                    </div>
+                  )}
+
+                  <div className="sticky bottom-0 flex gap-2 bg-slate-900/95 pt-2">
+                    <button
+                      type="submit"
+                      disabled={savingConfig}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-black text-stone-950 shadow transition hover:bg-amber-300 disabled:opacity-50"
+                    >
+                      <Save className="h-4 w-4" />
+                      <span>{savingConfig ? "Menyimpan..." : "Simpan & Sinkron"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetDefaults}
+                      disabled={savingConfig}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-slate-700"
+                      title="Kembalikan default SMK Abdi Negara Tuban"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
+          )}
+        </aside>
+      </div>
+
+      {/* Setup TikFinity & OBS Modal */}
+      <SetupModal
+        open={setupOpen}
+        onClose={() => setSetupOpen(false)}
+        wsUrl={tikFinity.url}
+        onWsUrlChange={tikFinity.setUrl}
+        wsStatus={tikFinity.status}
+        wsError={tikFinity.lastError}
+        wsForwardedCount={tikFinity.forwardedCount}
+        onWsConnect={tikFinity.connect}
+        onWsDisconnect={tikFinity.disconnect}
+      />
     </div>
   );
 }
