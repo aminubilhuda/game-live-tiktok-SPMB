@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Crown, Flame, Globe, Sparkles, Trophy } from "lucide-react";
 import type { StageStatusSnapshot } from "@/components/SpmbScene3D";
+import { resolveAvatarSrc } from "@/lib/avatar";
 import type { SchoolConfig, SessionStats, SpmbEvent } from "@/lib/types";
 
 interface OverlayHudProps {
@@ -56,6 +57,7 @@ export function OverlayHud({
     : "relative h-dvh w-full max-w-[calc(100dvh*9/16)] overflow-hidden";
 
   const applicant = stage.applicant;
+  const applicantAvatarSrc = resolveAvatarSrc(applicant?.avatarUrl);
   const applicantInitial = applicant
     ? (applicant.nickname || applicant.uniqueId).trim().charAt(0).toUpperCase() || "S"
     : "?";
@@ -67,6 +69,7 @@ export function OverlayHud({
   );
 
   const passEvent = stage.acceptedPassEvent;
+  const passAvatarSrc = resolveAvatarSrc(passEvent?.avatarUrl);
   const passInitial = passEvent
     ? (passEvent.nickname || passEvent.uniqueId).trim().charAt(0).toUpperCase() || "S"
     : "S";
@@ -95,10 +98,21 @@ export function OverlayHud({
           {/* 1. COMPACT TOP APPLICANT PANEL (Clean white-glass card — NO fake LIVE/@username bar!) */}
           <div className="flex items-center gap-[22px] rounded-[26px] border-2 border-slate-200/90 bg-white/95 px-[22px] py-[16px] text-slate-900 shadow-2xl">
             <div
-              className="flex h-[112px] w-[112px] shrink-0 items-center justify-center rounded-[22px] text-[56px] font-black text-white shadow-inner"
+              className="relative flex h-[112px] w-[112px] shrink-0 items-center justify-center overflow-hidden rounded-[22px] text-[56px] font-black text-white shadow-inner"
               style={{ backgroundColor: applicantColor }}
             >
-              {applicantInitial}
+              <span>{applicantInitial}</span>
+              {applicantAvatarSrc && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={applicantAvatarSrc}
+                  alt={applicant?.nickname || "Avatar"}
+                  className="absolute inset-0 h-full w-full object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+              )}
             </div>
 
             <div className="min-w-0 flex-1">
@@ -221,19 +235,19 @@ export function OverlayHud({
 
               {/* LIVE AI OFFICER DIALOGUE BUBBLE (Appears right while Officer AI responds to viewer!) */}
               {stage.aiReply && (
-                <div className="animate-vip-banner mt-[4px] max-w-[630px] rounded-[22px] border-2 border-amber-300/85 bg-slate-950/90 px-[20px] py-[14px] text-white backdrop-blur-md shadow-2xl">
-                  <div className="mb-[4px] flex items-center gap-[8px]">
-                    <Bot className="h-[22px] w-[22px] text-amber-300" />
-                    <span className="text-[17px] font-black uppercase tracking-wider text-amber-300">
+                <div className="animate-vip-banner mt-[4px] max-w-[540px] rounded-[20px] border-2 border-amber-300/85 bg-slate-950/90 px-[16px] py-[10px] text-white backdrop-blur-md shadow-2xl">
+                  <div className="mb-[3px] flex items-center gap-[7px]">
+                    <Bot className="h-[20px] w-[20px] text-amber-300" />
+                    <span className="text-[16px] font-black uppercase tracking-wider text-amber-300">
                       {applicant?.officerName || "Petugas SPMB"}
                     </span>
                     {stage.aiReplySource === "gemini" && (
-                      <span className="rounded-full bg-sky-500/25 px-[8px] py-[1px] text-[13px] font-extrabold text-sky-300">
+                      <span className="rounded-full bg-sky-500/25 px-[8px] py-[1px] text-[12px] font-extrabold text-sky-300">
                         Gemini AI
                       </span>
                     )}
                   </div>
-                  <p className="break-words text-[22px] font-bold leading-snug text-slate-100">
+                  <p className="break-words text-[19px] font-bold leading-snug text-slate-100">
                     “{stage.aiReply}”
                   </p>
                 </div>
@@ -337,10 +351,21 @@ export function OverlayHud({
 
               <div className="relative flex items-center gap-[26px] px-[28px] py-[22px]">
                 <div
-                  className="flex h-[150px] w-[140px] shrink-0 items-center justify-center rounded-[18px] text-[70px] font-black text-white shadow-md"
+                  className="relative flex h-[150px] w-[140px] shrink-0 items-center justify-center overflow-hidden rounded-[18px] text-[70px] font-black text-white shadow-md"
                   style={{ backgroundColor: passEvent.majorColor || "#2563eb" }}
                 >
-                  {passInitial}
+                  <span>{passInitial}</span>
+                  {passAvatarSrc && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={passAvatarSrc}
+                      alt={passEvent.nickname}
+                      className="absolute inset-0 h-full w-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-[7px]">

@@ -3,15 +3,48 @@
 import { audioEngine } from "./audio-engine";
 import type { SpmbEvent } from "./types";
 
+export type TtsGender = "female" | "male" | "neutral";
+
 interface TtsItem {
   text: string;
   priority: number; // higher = more important (gift: 3, follow: 2, quota: 2, comment: 1)
+  gender: TtsGender;
 }
 
 export interface TtsVoiceInfo {
   voiceURI: string;
   name: string;
   lang: string;
+  genderHint: TtsGender;
+}
+
+const MALE_VOICE_RE =
+  /\b(ardi|budi|andika|bagus|dimas|male|laki|pria|man|david|daniel|alex|fred|aaron|reed|rocko|eddy|grandpa|jorge|thomas|mark|guy)\b/i;
+const FEMALE_VOICE_RE =
+  /\b(gadis|damayanti|siti|ayu|sari|female|perempuan|wanita|woman|samantha|victoria|karen|tessa|fiona|shelley|sandy|flo|grandma|aria|jenny|zira|google bahasa indonesia)\b/i;
+
+export function detectVoiceGenderHint(name: string): TtsGender {
+  if (MALE_VOICE_RE.test(name)) return "male";
+  if (FEMALE_VOICE_RE.test(name)) return "female";
+  return "neutral";
+}
+
+/**
+ * Resolves TTS voice gender automatically from the officer's title/name or index:
+ * - "Bu ..." / "Ibu ..." / "Mbak ..." / officerIndex 0 (Bu Ramah) -> "female"
+ * - "Pak ..." / "Bapak ..." / "Mas ..." / "Bang ..." / officerIndex 2 (Pak Galak) -> "male"
+ * - "Kak ..." / officerIndex 1 (Kak Teliti) -> "neutral"
+ */
+export function resolveOfficerGender(
+  officerName?: string | null,
+  officerIndex?: number | null
+): TtsGender {
+  const name = (officerName || "").toLowerCase().trim();
+  if (/(^|\s)(bu|ibu|mbak|teteh|teh|neng)(\s|$)/i.test(name)) return "female";
+  if (/(^|\s)(pak|bapak|mas|bang|om|kang)(\s|$)/i.test(name)) return "male";
+  if (officerIndex === 0) return "female";
+  if (officerIndex === 2) return "male";
+  return "neutral";
 }
 
 class IndonesianTtsEngine {
@@ -19,7 +52,9 @@ class IndonesianTtsEngine {
   private speaking = false;
   private enabled = true;
   private rate = 1.05;
-  private selectedVoiceURI = "";
+  private autoGender = true;
+  private femaleVoiceURI = "";
+  private maleVoiceURI = "";
   private readUnmatchedComments = true;
 
   public setEnabled(enabled: boolean): void {
@@ -33,8 +68,21 @@ class IndonesianTtsEngine {
     this.rate = Math.max(0.65, Math.min(1.6, rate));
   }
 
+  public setAutoGender(value: boolean): void {
+    this.autoGender = value;
+  }
+
+  /** Backward-compatible setter maps to default female/primary voice */
   public setVoiceURI(uri: string): void {
-    this.selectedVoiceURI = uri;
+    this.femaleVoiceURI = uri;
+  }
+
+  public setFemaleVoiceURI(uri: string): void {
+    this.femaleVoiceURI = uri;
+  }
+
+  public setMaleVoiceURI(uri: string): void {
+    this.maleVoiceURI = uri;
   }
 
   public setReadUnmatchedComments(value: boolean): void {
@@ -63,6 +111,7 @@ class IndonesianTtsEngine {
       voiceURI: v.voiceURI,
       name: v.name,
       lang: v.lang,
+      genderHint: detectVoiceGenderHint(v.name),
     }));
 
     // Put Indonesian voices first, then Malay, then everything else
@@ -71,7 +120,7 @@ class IndonesianTtsEngine {
         const l = lang.toLowerCase();
         const n = name.toLowerCase();
         if (l.startsWith("id")) return 0;
-        if (n.includes("indonesia") || n.includes("damayanti")) return 1;
+        if (n.includes("indonesia") || n.includes("damayanti") || n.includes("gadis") || n.includes("ardi")) return 1;
         if (l.startsWith("ms")) return 2;
         return 3;
       };
@@ -81,36 +130,93 @@ class IndonesianTtsEngine {
     return mapped;
   }
 
-  private pickVoice(): SpeechSynthesisVoice | null {
+  private pickVoiceAndTuning(gender: TtsGender): {
+    voice: SpeechSynthesisVoice | null;
+    pitch: number;
+    rate: number;
+  } {
+    const effectiveGender: TtsGender = this.autoGender ? gender : "neutral";
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      return null;
+      return { voice: null, pitch: 1.0, rate: this.rate };
     }
+
     const voices = window.speechSynthesis.getVoices();
-    if (voices.length === 0) return null;
+    const isIdVoice = (v: SpeechSynthesisVoice) => {
+      const l = v.lang.toLowerCase();
+      const n = v.name.toLowerCase();
+      return (
+        l.startsWith("id") ||
+        n.includes("indonesia") ||
+        n.includes("damayanti") ||
+        n.includes("gadis") ||
+        n.includes("ardi")
+      );
+    };
 
-    if (this.selectedVoiceURI) {
-      const exact = voices.find((v) => v.voiceURI === this.selectedVoiceURI);
-      if (exact) return exact;
+    const idVoices = voices.filter(isIdVoice);
+    let chosen: SpeechSynthesisVoice | null = null;
+
+    if (effectiveGender === "male") {
+      if (this.maleVoiceURI) {
+        chosen = voices.find((v) => v.voiceURI === this.maleVoiceURI) ?? null;
+      }
+      if (!chosen) {
+        chosen =
+          idVoices.find((v) => detectVoiceGenderHint(v.name) === "male") ?? null;
+      }
+      if (!chosen && this.femaleVoiceURI) {
+        // Fallback to primary Indonesian voice with deeper pitch shaping so Indonesian stays clear!
+        chosen = voices.find((v) => v.voiceURI === this.femaleVoiceURI) ?? null;
+      }
+      if (!chosen) {
+        chosen = idVoices[0] ?? null;
+      }
+    } else {
+      if (this.femaleVoiceURI) {
+        chosen = voices.find((v) => v.voiceURI === this.femaleVoiceURI) ?? null;
+      }
+      if (!chosen) {
+        chosen =
+          idVoices.find((v) => detectVoiceGenderHint(v.name) === "female") ??
+          idVoices[0] ??
+          null;
+      }
     }
 
-    const idVoice =
-      voices.find((v) => v.lang.toLowerCase() === "id-id") ||
-      voices.find((v) => v.lang.toLowerCase().startsWith("id")) ||
-      voices.find((v) => v.name.toLowerCase().includes("indonesia")) ||
-      voices.find((v) => v.name.toLowerCase().includes("damayanti")) ||
-      null;
+    const chosenHint = chosen ? detectVoiceGenderHint(chosen.name) : "neutral";
 
-    return idVoice;
+    // Shape pitch & rate so Bu Ramah clearly sounds female and Pak Galak clearly sounds male,
+    // even on devices that only have a single Indonesian voice installed (e.g. Damayanti/Google ID)!
+    let pitch = 1.04;
+    let rate = this.rate;
+
+    if (effectiveGender === "female") {
+      pitch = chosenHint === "male" ? 1.32 : 1.16;
+      rate = Math.min(1.6, this.rate * 1.02);
+    } else if (effectiveGender === "male") {
+      pitch = chosenHint === "male" ? 0.92 : 0.68;
+      rate = Math.max(0.68, this.rate * 0.95);
+    } else {
+      pitch = 1.04;
+      rate = this.rate;
+    }
+
+    return { voice: chosen, pitch, rate };
   }
 
-  public enqueueText(text: string, priority = 1, interrupt = false): void {
+  public enqueueText(
+    text: string,
+    priority = 1,
+    interrupt = false,
+    gender: TtsGender = "neutral"
+  ): void {
     if (!this.enabled) return;
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean) return;
 
     if (interrupt) {
-      this.queue = [{ text: clean, priority }];
+      this.queue = [{ text: clean, priority, gender }];
       this.speaking = false;
       try {
         window.speechSynthesis.cancel();
@@ -122,18 +228,15 @@ class IndonesianTtsEngine {
     }
 
     // Smart queue management:
-    // Priority >= 2 (Follow/Gift) jumps ahead of standard comments and trims backlog
     if (priority >= 2) {
-      // Keep at most 2 high-priority items queued so VIP callouts stay fresh
       const highOnly = this.queue.filter((item) => item.priority >= 2).slice(-2);
-      this.queue = [...highOnly, { text: clean, priority }];
+      this.queue = [...highOnly, { text: clean, priority, gender }];
       this.queue.sort((a, b) => b.priority - a.priority);
     } else {
-      // Drop stale regular comments if backlog already has 4 items
       if (this.queue.length >= 4) {
         this.queue = this.queue.filter((item) => item.priority >= 2);
       }
-      this.queue.push({ text: clean, priority });
+      this.queue.push({ text: clean, priority, gender });
     }
 
     if (!this.speaking) {
@@ -148,12 +251,15 @@ class IndonesianTtsEngine {
       .trim();
   }
 
-  /** Speaks an AI officer reply and resolves once finished (or after safe timeout / when TTS is off) */
-  public speakAiReplyAndWait(text: string): Promise<void> {
+  /** Speaks an AI officer reply using the Officer's gender voice (Bu=Cewek, Pak=Cowok!) */
+  public speakAiReplyAndWait(
+    text: string,
+    gender: TtsGender = "neutral"
+  ): Promise<void> {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean) return Promise.resolve();
 
-    // If TTS is disabled or unavailable, wait a crisp 2.2s so viewers can read the AI speech bubble
+    // If TTS is disabled or unavailable, wait a crisp 2.1s so viewers can read the AI speech bubble
     if (!this.enabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
       return new Promise((resolve) => setTimeout(resolve, 2100));
     }
@@ -171,8 +277,7 @@ class IndonesianTtsEngine {
         resolve();
       };
 
-      // Safety timeout so live flow can NEVER hang even if browser speechSynthesis stalls
-      const safetyTimer = setTimeout(finish, 5600);
+      const safetyTimer = setTimeout(finish, 5800);
 
       this.queue = [];
       try {
@@ -184,11 +289,11 @@ class IndonesianTtsEngine {
       this.speaking = true;
       audioEngine.setBgmDucked(true);
 
+      const { voice, pitch, rate } = this.pickVoiceAndTuning(gender);
       const utterance = new SpeechSynthesisUtterance(clean);
       utterance.lang = "id-ID";
-      utterance.rate = this.rate;
-      utterance.pitch = 1.04;
-      const voice = this.pickVoice();
+      utterance.rate = rate;
+      utterance.pitch = pitch;
       if (voice) utterance.voice = voice;
 
       utterance.onend = finish;
@@ -206,6 +311,7 @@ class IndonesianTtsEngine {
   public speakApplicantIntro(event: SpmbEvent): void {
     if (!this.enabled) return;
     const cleanName = this.cleanDisplayName(event);
+    const gender = resolveOfficerGender(event.officerName, event.officerIndex);
 
     if (event.type === "gift") {
       const giftLabel = event.giftName || "hadiah";
@@ -213,7 +319,8 @@ class IndonesianTtsEngine {
       this.enqueueText(
         `Luar biasa! Terima kasih Kak ${cleanName} atas ${giftLabel}, masuk Jalur Beasiswa VIP jurusan ${majorLabel}, bonus dua poin!`,
         3,
-        true
+        true,
+        gender
       );
       return;
     }
@@ -223,7 +330,8 @@ class IndonesianTtsEngine {
       this.enqueueText(
         `Selamat datang Kak ${cleanName} di Jalur Prestasi VIP jurusan ${majorLabel}!`,
         2,
-        true
+        true,
+        gender
       );
       return;
     }
@@ -234,7 +342,7 @@ class IndonesianTtsEngine {
       const line = snippet
         ? `Kak ${cleanName} daftar ${majorLabel}. ${snippet}`
         : `Kak ${cleanName} mendaftar ke jurusan ${majorLabel}.`;
-      this.enqueueText(line, 2, true);
+      this.enqueueText(line, 2, true, gender);
     }
   }
 
@@ -242,13 +350,20 @@ class IndonesianTtsEngine {
   public speakApplicantAccepted(event: SpmbEvent): void {
     if (!this.enabled || event.isVip) return;
     const cleanName = this.cleanDisplayName(event);
-    this.enqueueText(`Selamat Kak ${cleanName}, diterima! Resmi seragam Putih Abu-Abu!`, 2, true);
+    const gender = resolveOfficerGender(event.officerName, event.officerIndex);
+    this.enqueueText(
+      `Selamat Kak ${cleanName}, diterima! Resmi seragam Putih Abu-Abu!`,
+      2,
+      true,
+      gender
+    );
   }
 
-  /** Called right when the Officer slams the red button & kicks the active 3D character! */
+  /** Called right when the Officer rejects the active 3D character! */
   public speakApplicantRejected(event: SpmbEvent): void {
     if (!this.enabled) return;
     const cleanName = this.cleanDisplayName(event);
+    const gender = resolveOfficerGender(event.officerName, event.officerIndex);
     const officerClean = (event.officerName || "petugas")
       .replace(/[^\p{L}\p{N}\s]/gu, "")
       .trim();
@@ -261,7 +376,8 @@ class IndonesianTtsEngine {
     this.enqueueText(
       `Waduh! Kak ${cleanName} ditolak ${officerClean} dan ${fate}!`,
       3,
-      true
+      true,
+      gender
     );
   }
 
@@ -269,10 +385,14 @@ class IndonesianTtsEngine {
   public speakUnmatchedComment(event: SpmbEvent): void {
     if (!this.enabled || !this.readUnmatchedComments) return;
     if (event.type !== "comment" || event.majorId || !event.comment) return;
-    // Do not interrupt an active character's speech
     if (this.speaking) return;
     const cleanName = this.cleanDisplayName(event);
-    this.enqueueText(`Kak ${cleanName} bilang: ${event.comment.slice(0, 80)}`, 1, false);
+    this.enqueueText(
+      `Kak ${cleanName} bilang: ${event.comment.slice(0, 80)}`,
+      1,
+      false,
+      "female"
+    );
   }
 
   public speakEvent(event: SpmbEvent): void {
@@ -304,12 +424,11 @@ class IndonesianTtsEngine {
 
     this.speaking = true;
     audioEngine.setBgmDucked(true);
+    const { voice, pitch, rate } = this.pickVoiceAndTuning(next.gender);
     const utterance = new SpeechSynthesisUtterance(next.text);
     utterance.lang = "id-ID";
-    utterance.rate = this.rate;
-    utterance.pitch = 1.04;
-
-    const voice = this.pickVoice();
+    utterance.rate = rate;
+    utterance.pitch = pitch;
     if (voice) {
       utterance.voice = voice;
     }

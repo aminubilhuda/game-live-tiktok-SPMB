@@ -15,6 +15,7 @@ export interface SchoolConfig {
   aiEnabled: boolean;
   geminiApiKey: string;
   geminiModel: string;
+  aiSystemPrompt: string;
   majors: MajorConfig[];
 }
 
@@ -41,6 +42,7 @@ export interface SpmbEvent {
   type: TikTokEventType;
   uniqueId: string;
   nickname: string;
+  avatarUrl?: string;
   comment?: string;
   majorId: string | null;
   majorCode?: string | null;
@@ -94,6 +96,8 @@ export interface IncomingTikTokPayload {
   event?: string;
   uniqueId?: string;
   nickname?: string;
+  avatarUrl?: string;
+  profilePictureUrl?: string;
   user?: string;
   comment?: string;
   text?: string;

@@ -44,6 +44,21 @@ export function computeOfficerAcceptRate(
   return Math.min(0.96, Math.max(0.25, officer.baseAcceptRate + moodBonus));
 }
 
+export const DEFAULT_AI_SYSTEM_PROMPT = `DATA RESMI SMK ABDI NEGARA TUBAN (SPMB 2026):
+- Nama Sekolah: SMK Abdi Negara Tuban
+- Website Pendaftaran Resmi: spmb.smkabdinegaratuban.sch.id
+- Akun TikTok Resmi: @smkabdinegaratuban
+- 5 Konsentrasi Keahlian / Jurusan Unggulan:
+  1. BD (Bisnis Digital): pemasaran digital, konten kreator, e-commerce, bisnis online.
+  2. AK (Akuntansi): keuangan, pembukuan, perpajakan, akuntansi komputer.
+  3. PH (Perhotelan): perhotelan, pariwisata, front office, housekeeping, food & beverage.
+  4. RPL (Rekayasa Perangkat Lunak): coding, pembuatan website, aplikasi mobile, game, dan IT.
+  5. FARMASI / LPKKK (Layanan Penunjang Kefarmasian Klinis & Komunitas): kefarmasian, apotek, kesehatan, pelayanan obat.
+- Pendaftaran: Sudah dibuka untuk SPMB 2026! Daftar online melalui website spmb.smkabdinegaratuban.sch.id atau datang langsung ke sekretariat panitia SPMB SMK Abdi Negara Tuban.
+- Syarat Umum: Lulusan SMP/MTs/sederajat, menyiapkan berkas KK, Akta Kelahiran, dan rapor/SKL.
+- Beasiswa & Prestasi: Tersedia jalur prestasi akademik/non-akademik dan jalur beasiswa untuk siswa berprestasi.
+- Gaya Jawab: Ramah, seru, singkat, khas host TikTok Live SMK, selalu ajak penonton cek website resmi atau ketik kode jurusan di komentar.`;
+
 export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   schoolName: "SMK Abdi Negara Tuban",
   boardTitle: "SPMB 2026 — 5 JALUR JURUSAN",
@@ -52,6 +67,7 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   aiEnabled: true,
   geminiApiKey: "",
   geminiModel: "gemini-2.5-flash",
+  aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
   majors: [
     {
       id: "bd",

@@ -22,6 +22,12 @@ function normalizeEnvelope(raw: Record<string, unknown>): IncomingTikTokPayload 
         (inner.nickname as string) ??
         (inner.uniqueId as string) ??
         (raw.nickname as string),
+      avatarUrl:
+        (inner.profilePictureUrl as string) ??
+        (inner.avatarUrl as string) ??
+        (inner.avatar as string) ??
+        (raw.profilePictureUrl as string) ??
+        (raw.avatarUrl as string),
       comment: (inner.comment as string) ?? (raw.comment as string),
       likeCount:
         (inner.likeCount as number | string) ??
@@ -42,6 +48,10 @@ function normalizeEnvelope(raw: Record<string, unknown>): IncomingTikTokPayload 
     type: (raw.type as string) ?? (raw.event as string),
     uniqueId: (raw.uniqueId as string) ?? (raw.user as string),
     nickname: (raw.nickname as string) ?? (raw.user as string),
+    avatarUrl:
+      (raw.avatarUrl as string) ??
+      (raw.profilePictureUrl as string) ??
+      (raw.avatar as string),
     comment: (raw.comment as string) ?? (raw.text as string),
     likeCount: raw.likeCount as number | string | undefined,
     giftName: raw.giftName as string | undefined,
@@ -76,6 +86,11 @@ export async function GET(request: Request) {
     type: sp.get("type") ?? sp.get("event") ?? undefined,
     uniqueId: sp.get("uniqueId") ?? sp.get("user") ?? undefined,
     nickname: sp.get("nickname") ?? undefined,
+    avatarUrl:
+      sp.get("avatarUrl") ??
+      sp.get("profilePictureUrl") ??
+      sp.get("avatar") ??
+      undefined,
     comment: sp.get("comment") ?? sp.get("text") ?? undefined,
     likeCount: sp.get("likeCount") ?? undefined,
     giftName: sp.get("giftName") ?? undefined,

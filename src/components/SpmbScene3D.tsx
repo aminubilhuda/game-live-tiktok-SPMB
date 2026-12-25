@@ -111,6 +111,7 @@ interface ActiveApplicant {
   id: string;
   event: SpmbEvent;
   parts: ChibiStudentParts;
+  nameSprite: THREE.Sprite;
   isVip: boolean;
   decision: RegistrationDecision;
   rejectionStyle: RejectionStyle;
@@ -1030,7 +1031,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           event.nickname || event.uniqueId,
           major.code,
           major.color,
-          isVip
+          isVip,
+          event.avatarUrl
         );
         texturesToDispose.push(nameTex);
         const nameSprite = new THREE.Sprite(
@@ -1040,9 +1042,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             depthTest: false,
           })
         );
-        nameSprite.scale.set(1.22, 0.32, 1);
-        nameSprite.position.set(0, 1.96, 0);
-        nameSprite.renderOrder = 6;
+        nameSprite.scale.set(1.16, 0.68, 1);
+        nameSprite.position.set(0, 2.02, 0);
+        nameSprite.renderOrder = 7;
         parts.root.add(nameSprite);
 
         scene.add(parts.root);
@@ -1070,6 +1072,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           id: event.id,
           event,
           parts,
+          nameSprite,
           isVip,
           decision: resolvedDecision,
           rejectionStyle: resolvedStyle,
@@ -1443,7 +1446,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             excitement > 0.1 ? -2.25 - Math.sin(c.bobPhase * 2) * 0.25 : -0.2;
         }
 
-        // === HERO OFFICER ANIMATION ===
+        // === HERO OFFICER ANIMATION & DYNAMIC EXPRESSIONS ===
         const off = runtime.officer;
         if (runtime.officerSwapHop > 0) {
           runtime.officerSwapHop = Math.max(0, runtime.officerSwapHop - dt * 3.8);
@@ -1451,6 +1454,45 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const swapY = Math.sin(runtime.officerSwapHop * Math.PI) * 0.4;
         runtime.officerTimer += dt;
         const oState = runtime.officerState;
+
+        // Drive expressive Officer face + comic emotion bubble for every live situation!
+        if (act?.phase === "reject_ufo") {
+          off.setExpression("shocked");
+        } else if (act?.phase === "reject_cage" && act.cageSlammed) {
+          off.setExpression("smug");
+        } else if (
+          oState === "slam_button" ||
+          oState === "leaping_kick" ||
+          oState === "kicking"
+        ) {
+          off.setExpression("angry");
+        } else if (oState === "cheering" || oState === "dancing") {
+          off.setExpression("excited");
+        } else if (oState === "inspecting") {
+          if (runtime.activeOfficerIdx === 2 && act?.decision === "rejected") {
+            off.setExpression("angry");
+          } else if (runtime.activeOfficerIdx === 0 && act?.decision === "accepted") {
+            off.setExpression("happy");
+          } else {
+            off.setExpression("thinking");
+          }
+        } else {
+          // Idle signature expression per officer personality (Bu Ramah 😊, Kak Teliti 🧐, Pak Galak 😡)
+          off.setExpression(
+            runtime.activeOfficerIdx === 0
+              ? "happy"
+              : runtime.activeOfficerIdx === 1
+                ? "thinking"
+                : "angry"
+          );
+        }
+
+        // Gentle playful bob & pulse on Officer's floating 3D emotion bubble!
+        if (off.emotionSprite.visible) {
+          const pulse = 0.54 + Math.sin(elapsed * 8.5) * 0.06;
+          off.emotionSprite.scale.set(pulse, pulse, 1);
+          off.emotionSprite.position.y = 2.1 + Math.sin(elapsed * 6.0) * 0.06;
+        }
 
         if (oState === "idle") {
           off.root.position.lerp(OFFICER_HOME, Math.min(1, dt * 9));
@@ -1708,6 +1750,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               pos.set(sx, 0, sz);
               act.parts.root.rotation.y = 0; // Face forward watching future applicants!
               act.parts.bodyGroup.position.y = 0;
+              act.nameSprite.scale.set(0.95, 0.56, 1);
+              act.nameSprite.position.y = 2.08;
 
               if (crowd.length >= MAX_CROWD_SIZE) {
                 const oldest = crowd.shift();

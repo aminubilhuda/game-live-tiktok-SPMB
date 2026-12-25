@@ -54,6 +54,19 @@ export function useTikFinityWebSocket() {
     if (!mappedType) return;
 
     try {
+      const userDetails =
+        data.userDetails && typeof data.userDetails === "object"
+          ? (data.userDetails as Record<string, unknown>)
+          : null;
+      const picUrls = Array.isArray(userDetails?.profilePictureUrls)
+        ? (userDetails.profilePictureUrls as unknown[])
+        : null;
+      const avatarUrl =
+        data.profilePictureUrl ??
+        data.avatarUrl ??
+        data.avatar ??
+        (picUrls && typeof picUrls[0] === "string" ? picUrls[0] : undefined);
+
       await fetch("/api/tiktok/event", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -61,6 +74,7 @@ export function useTikFinityWebSocket() {
           type: mappedType,
           uniqueId: data.uniqueId ?? data.userId,
           nickname: data.nickname ?? data.uniqueId,
+          avatarUrl,
           comment: data.comment,
           likeCount: data.likeCount,
           giftName: data.giftName,

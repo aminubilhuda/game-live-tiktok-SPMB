@@ -72,16 +72,17 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - **Normal ⚖️:** Mengikuti kepribadian asli 3 petugas (**Bu Ramah 😊** 80%, **Kak Teliti 🧐** 65%, **Pak Galak 😡** 45%) ditambah bonus dari **Mood Like** (hingga +18%).
   - **Galak 😡:** Peluang ditolak lebih tinggi (seru untuk memancing tawa & komentar ulang penonton).
   - **Baik 😊:** 100% semua pendaftar diterima.
-- **Audio BGM Santai, SFX & TTS Bahasa Indonesia (`id-ID`):**
+- **Audio BGM Santai, SFX & TTS Bahasa Indonesia Cewek/Cowok (`id-ID`):**
   - Dilengkapi **Musik Latar Santai (Lo-Fi Chill 88 BPM)** 100% lokal (bebas hak cipta TikTok Live!) dengan **Auto-Ducking** yang otomatis meredup halus saat TTS sedang berbicara.
+  - **Suara Otomatis Cewek/Cowok (Bu / Pak):** **Bu Ramah 😊** otomatis bersuara perempuan (pitch cerah) sedangkan **Pak Galak 😡** otomatis bersuara laki-laki (pitch berat/suara pria jika tersedia di perangkat). Bisa dipilih manual di dropdown **👩 Suara Cewek** & **👨 Suara Cowok**, lalu dites dengan tombol **`👩 Tes Bu Ramah`** dan **`👨 Tes Pak Galak`**.
   - Default **ON** di halaman `/` (Studio Control) dan **OFF** di `/overlay` agar suara tidak menggema/dobel di satu komputer (bisa diaktifkan di `/overlay` via `?audio=1` atau `?bgm=1`).
-  - Atur volume musik santai (`0%–100%`), pilih suara Bahasa Indonesia, atur kecepatan bicara (`0.7x–1.5x`), lalu klik **Tes SFX & Suara TTS**.
 
 ### Panel Kanan (Statistik & Kustomisasi)
 - **Tab Statistik & Log:** Memantau jumlah siswa **Masuk**, **Tendang**, **Likes**, **VIP ★**, **Gift 🏆**, progres kuota 5 jurusan, tombol **Reset Sesi**, dan log komentar real-time.
 - **Tab Kustomisasi:**
   - Mengubah **Nama Sekolah**, **Judul Papan 3D**, **Link Website Sekolah** (langsung tampil sebagai badge resmi `🌐` di bagian atas layar `/overlay` dan di **Kartu Pelajar SPMB**), **Handle TikTok**, serta kode, nama, warna, kuota, dan kata kunci untuk 5 jurusan.
-  - **AI Petugas Jawab Komen (Gemini):** Aktifkan agar setiap pendaftar yang maju ke loket langsung dijawab komentarnya secara otomatis oleh petugas (tampil di balon dialog komik + dibacakan TTS Bahasa Indonesia) **sebelum** masuk ke adegan keputusan berikutnya. Anda bisa memasukkan **Gemini API Key** (didapat gratis dari [aistudio.google.com](https://aistudio.google.com/apikey)) dan memilih model (default `gemini-2.5-flash`), atau biarkan kosong untuk memakai **AI Petugas Lokal Cerdas** otomatis tanpa API key. Gunakan tombol **`Tes AI`** untuk menguji responnya.
+  - **AI Petugas Jawab Komen (Gemini) + Custom Prompt Data Sekolah:** Aktifkan agar setiap pendaftar yang maju ke loket langsung dijawab komentarnya secara otomatis oleh petugas (tampil di balon dialog komik + dibacakan TTS Cewek/Cowok sesuai petugas) **sebelum** masuk ke adegan keputusan berikutnya. Anda bisa mengedit **Custom Prompt & Data Sekolah** (alamat, biaya, syarat, jadwal SPMB, keunggulan 5 jurusan **SMK Abdi Negara Tuban**), memasukkan **Gemini API Key** (gratis dari [aistudio.google.com](https://aistudio.google.com/apikey)), lalu mengetik **Pertanyaan Uji Coba AI** dan klik **`Tes AI`**.
+  - **Foto Profil User 3D & Ekspresi Petugas Dinamis:** Foto profil TikTok penonton otomatis tampil bulat di atas kepala karakter 3D, di kartu pendaftar, dan di Kartu Pelajar SPMB (melalui proxy lokal `/api/avatar`), sementara petugas 3D otomatis berganti 6 ekspresi wajah + balon emosi komik (`💢`, `🧐`, `✨`, `😱`, `😆`).
   - Klik **Simpan & Sinkron** — perubahan langsung tersimpan aman di file lokal `data/spmb-config.json` (tidak ikut ter-push ke GitHub) dan otomatis sinkron ke `/overlay`.
 
 ---

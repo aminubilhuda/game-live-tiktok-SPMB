@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { resolveAvatarSrc } from "./avatar";
 
 /**
  * Generates a 4-band procedural cel-shading gradient map for MeshToonMaterial.
@@ -229,43 +230,131 @@ export function createNametagTexture(
   nickname: string,
   majorCode: string,
   majorColor: string,
-  isVip: boolean
+  isVip: boolean,
+  avatarUrl?: string
 ): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 340;
-  canvas.height = 84;
+  canvas.width = 380;
+  canvas.height = 224;
   const ctx = canvas.getContext("2d")!;
 
-  // Sleek, ultra-compact pill like "[B] Budi" so it NEVER obscures faces or crowds!
-  drawRoundedRect(ctx, 8, 10, 324, 64, 32);
-  ctx.fillStyle = isVip ? "rgba(28, 25, 23, 0.88)" : "rgba(15, 23, 42, 0.82)";
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = isVip ? "#facc15" : majorColor;
-  ctx.stroke();
+  const drawComposite = (img?: HTMLImageElement | null) => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Initial/Major circle badge on left
-  drawRoundedRect(ctx, 18, 20, 88, 44, 22);
-  ctx.fillStyle = isVip ? "#facc15" : majorColor;
-  ctx.fill();
+    const cx = 190;
+    const cy = 68;
+    const outerR = 54;
+    const innerR = 46;
 
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = isVip ? "#1c1917" : "#ffffff";
-  const badgeLabel = isVip ? "VIP" : majorCode;
-  ctx.font = `900 ${badgeLabel.length > 5 ? 17 : 21}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText(badgeLabel, 62, 43, 80);
+    // 1. Floating Circular User Profile Photo above head!
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.45)";
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+    ctx.fillStyle = isVip ? "#facc15" : majorColor;
+    ctx.fill();
+    ctx.restore();
 
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `800 26px "Plus Jakarta Sans", system-ui, sans-serif`;
-  const clipped =
-    nickname.length > 12 ? `${nickname.slice(0, 11)}…` : nickname;
-  ctx.fillText(clipped, 118, 43, 200);
+    // Inner white trim ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR - 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+
+    // Clipped avatar circle
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      // Center-crop ("object-cover") photo into the circle
+      const size = innerR * 2;
+      const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+    } else {
+      // Stylish gradient initial fallback until photo loads (or when none provided)
+      const grad = ctx.createLinearGradient(cx - innerR, cy - innerR, cx + innerR, cy + innerR);
+      grad.addColorStop(0, isVip ? "#f59e0b" : majorColor);
+      grad.addColorStop(1, "#0f172a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `900 48px "Plus Jakarta Sans", system-ui, sans-serif`;
+      const initial = (nickname.trim().charAt(0) || "S").toUpperCase();
+      ctx.fillText(initial, cx, cy + 3);
+    }
+    ctx.restore();
+
+    // Tiny VIP star medallion on top-right edge of avatar ring
+    if (isVip) {
+      ctx.beginPath();
+      ctx.arc(cx + 38, cy - 36, 17, 0, Math.PI * 2);
+      ctx.fillStyle = "#facc15";
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#1c1917";
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#1c1917";
+      ctx.font = `900 20px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.fillText("★", cx + 38, cy - 35);
+    }
+
+    // 2. Compact Nametag Pill directly under profile picture
+    drawRoundedRect(ctx, 16, 134, 348, 68, 34);
+    ctx.fillStyle = isVip ? "rgba(28, 25, 23, 0.9)" : "rgba(15, 23, 42, 0.86)";
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = isVip ? "#facc15" : majorColor;
+    ctx.stroke();
+
+    drawRoundedRect(ctx, 28, 146, 92, 44, 22);
+    ctx.fillStyle = isVip ? "#facc15" : majorColor;
+    ctx.fill();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = isVip ? "#1c1917" : "#ffffff";
+    const badgeLabel = isVip ? "VIP" : majorCode;
+    ctx.font = `900 ${badgeLabel.length > 5 ? 17 : 21}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillText(badgeLabel, 74, 169, 82);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `800 27px "Plus Jakarta Sans", system-ui, sans-serif`;
+    const clipped =
+      nickname.length > 12 ? `${nickname.slice(0, 11)}…` : nickname;
+    ctx.fillText(clipped, 132, 169, 214);
+  };
+
+  drawComposite(null);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
+
+  // Asynchronously upgrade the circular portrait with the user's real TikTok / demo photo
+  const safeSrc = resolveAvatarSrc(avatarUrl);
+  if (safeSrc && typeof window !== "undefined") {
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      drawComposite(img);
+      tex.needsUpdate = true;
+    };
+    img.src = safeSrc;
+  }
+
   return tex;
 }
 
@@ -1356,6 +1445,55 @@ export function createChibiStudentMesh(
   };
 }
 
+export type OfficerExpression =
+  | "happy"
+  | "thinking"
+  | "angry"
+  | "excited"
+  | "shocked"
+  | "smug";
+
+function createEmotionBubbleTexture(
+  symbol: string,
+  bgColor: string,
+  borderColor: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 160;
+  canvas.height = 160;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.beginPath();
+  ctx.arc(80, 74, 58, 0, Math.PI * 2);
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+
+  // Comic speech pointer at bottom-left
+  ctx.beginPath();
+  ctx.moveTo(46, 118);
+  ctx.lineTo(26, 148);
+  ctx.lineTo(72, 126);
+  ctx.closePath();
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `900 62px "Apple Color Emoji", "Segoe UI Emoji", "Plus Jakarta Sans", sans-serif`;
+  ctx.fillText(symbol, 80, 78);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export interface HeroOfficerParts {
   root: THREE.Group;
   bodyGroup: THREE.Group;
@@ -1367,16 +1505,18 @@ export interface HeroOfficerParts {
   stampProp: THREE.Group;
   stampPadMat: THREE.MeshToonMaterial;
   badgeSprite: THREE.Sprite;
+  emotionSprite: THREE.Sprite;
   shirtMat: THREE.MeshToonMaterial;
   applyPersonality: (officerIndex: number) => void;
+  setExpression: (expr: OfficerExpression) => void;
 }
 
 /**
  * Builds the expressive foreground Hero Panitia Officer with hot-swappable
- * personality accessories:
- * - 0 (Bu Ramah 😊): Emerald jacket, warm smile, hair bun
- * - 1 (Kak Teliti 🧐): Royal blue jacket, oversized cartoon glasses
- * - 2 (Pak Galak 😡): Crimson jacket, thick furious angled eyebrows + mustache
+ * personality accessories AND 6 lively dynamic facial expressions + comic emotion icon:
+ * - 0 (Bu Ramah 😊): Emerald jacket, hair bun
+ * - 1 (Kak Teliti 🧐): Royal blue jacket, oversized cartoon golden glasses
+ * - 2 (Pak Galak 😡): Crimson jacket, signature mustache
  */
 export function createHeroOfficerMesh(
   toonMap: THREE.DataTexture,
@@ -1413,6 +1553,11 @@ export function createHeroOfficerMesh(
     gradientMap: toonMap,
   });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const whiteBasicMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const blushMat = new THREE.MeshBasicMaterial({ color: 0xfb7185 });
+  const angryFlushMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const mouthRedMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
+  const mouthDarkMat = new THREE.MeshBasicMaterial({ color: 0x881337 });
 
   // Legs with sturdy boots (clearly visible during flying side-kick!)
   const legGeo = new THREE.CapsuleGeometry(0.115, 0.36, 4, 8);
@@ -1509,73 +1654,235 @@ export function createHeroOfficerMesh(
   hair.position.set(0, 0.04, -0.02);
   head.add(hair);
 
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), eyeMat);
-  eyeL.position.set(-0.12, 0.02, 0.35);
-  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), eyeMat);
-  eyeR.position.set(0.12, 0.02, 0.35);
-  head.add(eyeL, eyeR);
-
-  // Personality 0: Bu Ramah 😊 (Hair Bun + Rosy Cheeks + Big Smile)
-  const ramahGroup = new THREE.Group();
+  // === PERSONALITY ACCESSORIES (Persistent across facial expressions!) ===
+  // 0: Bu Ramah 😊 (Hair Bun + Pearls)
+  const ramahAccessories = new THREE.Group();
   const bun = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), hairMat);
   bun.position.set(0, 0.24, -0.32);
-  const ramahSmile = new THREE.Mesh(
-    new THREE.TorusGeometry(0.07, 0.016, 6, 12, Math.PI),
-    eyeMat
+  const hairPin = new THREE.Mesh(
+    new THREE.TorusGeometry(0.15, 0.024, 6, 12),
+    new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: toonMap })
   );
-  ramahSmile.position.set(0, -0.08, 0.355);
-  ramahSmile.rotation.z = Math.PI;
-  const blushMat = new THREE.MeshBasicMaterial({ color: 0xfb7185 });
-  const rBlushL = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), blushMat);
-  rBlushL.position.set(-0.22, -0.05, 0.31);
-  const rBlushR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), blushMat);
-  rBlushR.position.set(0.22, -0.05, 0.31);
-  ramahGroup.add(bun, ramahSmile, rBlushL, rBlushR);
-  head.add(ramahGroup);
+  hairPin.position.set(0, 0.22, -0.28);
+  ramahAccessories.add(bun, hairPin);
+  head.add(ramahAccessories);
 
-  // Personality 1: Kak Teliti 🧐 (Big Round Eyeglasses + Focused Mouth)
-  const telitiGroup = new THREE.Group();
-  telitiGroup.visible = false;
+  // 1: Kak Teliti 🧐 (Big Round Golden Eyeglasses)
+  const telitiAccessories = new THREE.Group();
+  telitiAccessories.visible = false;
   const glassMat = new THREE.MeshToonMaterial({
     color: 0xfacc15,
     gradientMap: toonMap,
   });
   const rimL = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.02, 6, 16), glassMat);
-  rimL.position.set(-0.13, 0.02, 0.365);
+  rimL.position.set(-0.13, 0.02, 0.375);
   const rimR = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.02, 6, 16), glassMat);
-  rimR.position.set(0.13, 0.02, 0.365);
+  rimR.position.set(0.13, 0.02, 0.375);
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.025, 0.025), glassMat);
-  bridge.position.set(0, 0.03, 0.37);
-  const telitiMouth = new THREE.Mesh(
-    new THREE.BoxGeometry(0.1, 0.025, 0.02),
-    eyeMat
-  );
-  telitiMouth.position.set(0, -0.1, 0.365);
-  telitiGroup.add(rimL, rimR, bridge, telitiMouth);
-  head.add(telitiGroup);
+  bridge.position.set(0, 0.03, 0.38);
+  telitiAccessories.add(rimL, rimR, bridge);
+  head.add(telitiAccessories);
 
-  // Personality 2: Pak Galak 😡 (Thick Furrowed Angry Eyebrows + Mustache!)
-  const galakGroup = new THREE.Group();
-  galakGroup.visible = false;
-  const browGeo = new THREE.BoxGeometry(0.17, 0.045, 0.05);
-  const browL = new THREE.Mesh(browGeo, hairMat);
-  browL.position.set(-0.13, 0.12, 0.365);
-  browL.rotation.z = -0.35;
-  const browR = new THREE.Mesh(browGeo, hairMat);
-  browR.position.set(0.13, 0.12, 0.365);
-  browR.rotation.z = 0.35;
+  // 2: Pak Galak 😡 (Signature Mustache)
+  const galakAccessories = new THREE.Group();
+  galakAccessories.visible = false;
   const mustache = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.06, 0.06),
+    new THREE.BoxGeometry(0.24, 0.055, 0.06),
     hairMat
   );
-  mustache.position.set(0, -0.07, 0.375);
-  const frown = new THREE.Mesh(
-    new THREE.TorusGeometry(0.06, 0.016, 6, 12, Math.PI),
+  mustache.position.set(0, -0.065, 0.375);
+  galakAccessories.add(mustache);
+  head.add(galakAccessories);
+
+  // === 6 DYNAMIC FACIAL EXPRESSIONS FOR OFFICER ===
+  const eyeGeo = new THREE.SphereGeometry(0.05, 10, 10);
+  const glintGeo = new THREE.SphereGeometry(0.018, 6, 6);
+  const blushGeo = new THREE.SphereGeometry(0.052, 6, 6);
+  const browGeo = new THREE.BoxGeometry(0.16, 0.042, 0.045);
+
+  // 1. HAPPY (Warm sparkling eyes, smile, rosy cheeks)
+  const happyFace = new THREE.Group();
+  const hEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+  hEyeL.position.set(-0.125, 0.025, 0.35);
+  const hEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  hEyeR.position.set(0.125, 0.025, 0.35);
+  const hGlintL = new THREE.Mesh(glintGeo, whiteBasicMat);
+  hGlintL.position.set(-0.11, 0.045, 0.39);
+  const hGlintR = new THREE.Mesh(glintGeo, whiteBasicMat);
+  hGlintR.position.set(0.14, 0.045, 0.39);
+  const hSmile = new THREE.Mesh(
+    new THREE.TorusGeometry(0.072, 0.017, 6, 12, Math.PI),
     eyeMat
   );
-  frown.position.set(0, -0.15, 0.35);
-  galakGroup.add(browL, browR, mustache, frown);
-  head.add(galakGroup);
+  hSmile.position.set(0, -0.085, 0.355);
+  hSmile.rotation.z = Math.PI;
+  const hBlushL = new THREE.Mesh(blushGeo, blushMat);
+  hBlushL.scale.set(1.2, 0.65, 0.4);
+  hBlushL.position.set(-0.22, -0.05, 0.315);
+  const hBlushR = new THREE.Mesh(blushGeo, blushMat);
+  hBlushR.scale.set(1.2, 0.65, 0.4);
+  hBlushR.position.set(0.22, -0.05, 0.315);
+  happyFace.add(hEyeL, hEyeR, hGlintL, hGlintR, hSmile, hBlushL, hBlushR);
+  head.add(happyFace);
+
+  // 2. THINKING (Inspecting squint + raised skeptical brow + tiny side mouth)
+  const thinkingFace = new THREE.Group();
+  thinkingFace.visible = false;
+  const tEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+  tEyeL.scale.set(1.05, 0.62, 1);
+  tEyeL.position.set(-0.125, 0.02, 0.355);
+  const tEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  tEyeR.scale.set(1.12, 1.05, 1);
+  tEyeR.position.set(0.125, 0.03, 0.355);
+  const tBrowL = new THREE.Mesh(browGeo, hairMat);
+  tBrowL.position.set(-0.13, 0.1, 0.365);
+  tBrowL.rotation.z = -0.18;
+  const tBrowR = new THREE.Mesh(browGeo, hairMat);
+  tBrowR.position.set(0.13, 0.145, 0.365);
+  tBrowR.rotation.z = 0.24;
+  const tMouth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.026, 0.022), eyeMat);
+  tMouth.position.set(0.03, -0.115, 0.36);
+  tMouth.rotation.z = 0.12;
+  thinkingFace.add(tEyeL, tEyeR, tBrowL, tBrowR, tMouth);
+  head.add(thinkingFace);
+
+  // 3. ANGRY (Furious V-brows, sharp blazing eyes, shouting open mouth with teeth, red flush!)
+  const angryFace = new THREE.Group();
+  angryFace.visible = false;
+  const aScleraGeo = new THREE.SphereGeometry(0.068, 10, 10);
+  const aScleraL = new THREE.Mesh(aScleraGeo, whiteBasicMat);
+  aScleraL.position.set(-0.125, 0.02, 0.34);
+  const aScleraR = new THREE.Mesh(aScleraGeo, whiteBasicMat);
+  aScleraR.position.set(0.125, 0.02, 0.34);
+  const aPupilGeo = new THREE.SphereGeometry(0.03, 8, 8);
+  const aPupL = new THREE.Mesh(aPupilGeo, eyeMat);
+  aPupL.position.set(-0.12, 0.015, 0.4);
+  const aPupR = new THREE.Mesh(aPupilGeo, eyeMat);
+  aPupR.position.set(0.12, 0.015, 0.4);
+  const aBrowL = new THREE.Mesh(browGeo, hairMat);
+  aBrowL.scale.set(1.22, 1.25, 1.1);
+  aBrowL.position.set(-0.13, 0.115, 0.375);
+  aBrowL.rotation.z = -0.44;
+  const aBrowR = new THREE.Mesh(browGeo, hairMat);
+  aBrowR.scale.set(1.22, 1.25, 1.1);
+  aBrowR.position.set(0.13, 0.115, 0.375);
+  aBrowR.rotation.z = 0.44;
+  const aMouth = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.095, 0.045), mouthDarkMat);
+  aMouth.position.set(0, -0.145, 0.355);
+  const aTeeth = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.032, 0.05), whiteBasicMat);
+  aTeeth.position.set(0, -0.118, 0.362);
+  const aFlushL = new THREE.Mesh(blushGeo, angryFlushMat);
+  aFlushL.scale.set(1.2, 0.65, 0.4);
+  aFlushL.position.set(-0.22, -0.05, 0.315);
+  const aFlushR = new THREE.Mesh(blushGeo, angryFlushMat);
+  aFlushR.scale.set(1.2, 0.65, 0.4);
+  aFlushR.position.set(0.22, -0.05, 0.315);
+  angryFace.add(
+    aScleraL,
+    aScleraR,
+    aPupL,
+    aPupR,
+    aBrowL,
+    aBrowR,
+    aMouth,
+    aTeeth,
+    aFlushL,
+    aFlushR
+  );
+  head.add(angryFace);
+
+  // 4. EXCITED (Joyful ^ ^ happy arc eyes + big open laughing smile!)
+  const excitedFace = new THREE.Group();
+  excitedFace.visible = false;
+  const arcGeo = new THREE.TorusGeometry(0.06, 0.018, 6, 12, Math.PI);
+  const eEyeL = new THREE.Mesh(arcGeo, eyeMat);
+  eEyeL.position.set(-0.125, 0.02, 0.36);
+  const eEyeR = new THREE.Mesh(arcGeo, eyeMat);
+  eEyeR.position.set(0.125, 0.02, 0.36);
+  const eMouth = new THREE.Mesh(
+    new THREE.SphereGeometry(0.082, 10, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55),
+    mouthRedMat
+  );
+  eMouth.position.set(0, -0.085, 0.34);
+  const eBlushL = new THREE.Mesh(blushGeo, blushMat);
+  eBlushL.scale.set(1.4, 0.75, 0.4);
+  eBlushL.position.set(-0.23, -0.04, 0.315);
+  const eBlushR = new THREE.Mesh(blushGeo, blushMat);
+  eBlushR.scale.set(1.4, 0.75, 0.4);
+  eBlushR.position.set(0.23, -0.04, 0.315);
+  excitedFace.add(eEyeL, eEyeR, eMouth, eBlushL, eBlushR);
+  head.add(excitedFace);
+
+  // 5. SHOCKED (Wide O_O eyes + jaw-drop O mouth for UFO Abduction!)
+  const shockedFace = new THREE.Group();
+  shockedFace.visible = false;
+  const sWhiteGeo = new THREE.SphereGeometry(0.088, 10, 10);
+  const sEyeL = new THREE.Mesh(sWhiteGeo, whiteBasicMat);
+  sEyeL.position.set(-0.13, 0.03, 0.335);
+  const sEyeR = new THREE.Mesh(sWhiteGeo, whiteBasicMat);
+  sEyeR.position.set(0.13, 0.03, 0.335);
+  const sPupGeo = new THREE.SphereGeometry(0.026, 8, 8);
+  const sPupL = new THREE.Mesh(sPupGeo, eyeMat);
+  sPupL.position.set(-0.13, 0.03, 0.415);
+  const sPupR = new THREE.Mesh(sPupGeo, eyeMat);
+  sPupR.position.set(0.13, 0.03, 0.415);
+  const sBrowL = new THREE.Mesh(browGeo, hairMat);
+  sBrowL.position.set(-0.13, 0.16, 0.355);
+  sBrowL.rotation.z = 0.22;
+  const sBrowR = new THREE.Mesh(browGeo, hairMat);
+  sBrowR.position.set(0.13, 0.16, 0.355);
+  sBrowR.rotation.z = -0.22;
+  const sMouth = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 10), mouthDarkMat);
+  sMouth.scale.set(0.82, 1.25, 0.5);
+  sMouth.position.set(0, -0.135, 0.355);
+  shockedFace.add(sEyeL, sEyeR, sPupL, sPupR, sBrowL, sBrowR, sMouth);
+  head.add(shockedFace);
+
+  // 6. SMUG (Cheeky grin + squinted eyes when iron cage drops!)
+  const smugFace = new THREE.Group();
+  smugFace.visible = false;
+  const smEyeGeo = new THREE.BoxGeometry(0.11, 0.032, 0.03);
+  const smEyeL = new THREE.Mesh(smEyeGeo, eyeMat);
+  smEyeL.position.set(-0.125, 0.025, 0.365);
+  smEyeL.rotation.z = -0.12;
+  const smEyeR = new THREE.Mesh(smEyeGeo, eyeMat);
+  smEyeR.position.set(0.125, 0.025, 0.365);
+  smEyeR.rotation.z = 0.12;
+  const smBrowL = new THREE.Mesh(browGeo, hairMat);
+  smBrowL.position.set(-0.13, 0.12, 0.365);
+  smBrowL.rotation.z = -0.18;
+  const smBrowR = new THREE.Mesh(browGeo, hairMat);
+  smBrowR.position.set(0.13, 0.14, 0.365);
+  smBrowR.rotation.z = 0.25;
+  const smGrin = new THREE.Mesh(
+    new THREE.TorusGeometry(0.075, 0.018, 6, 12, Math.PI * 0.85),
+    eyeMat
+  );
+  smGrin.position.set(0.02, -0.095, 0.358);
+  smGrin.rotation.z = Math.PI + 0.18;
+  smugFace.add(smEyeL, smEyeR, smBrowL, smBrowR, smGrin);
+  head.add(smugFace);
+
+  // Floating 3D Comic Emotion Icon next to Officer's head!
+  const emotionTextures: Record<Exclude<OfficerExpression, "happy">, THREE.CanvasTexture> = {
+    angry: createEmotionBubbleTexture("💢", "#fef2f2", "#ef4444"),
+    thinking: createEmotionBubbleTexture("🧐", "#fefce8", "#eab308"),
+    excited: createEmotionBubbleTexture("✨", "#ecfdf5", "#10b981"),
+    shocked: createEmotionBubbleTexture("😱", "#eff6ff", "#38bdf8"),
+    smug: createEmotionBubbleTexture("😆", "#fff7ed", "#f97316"),
+  };
+
+  const emotionMat = new THREE.SpriteMaterial({
+    map: emotionTextures.excited,
+    transparent: true,
+    depthTest: false,
+  });
+  const emotionSprite = new THREE.Sprite(emotionMat);
+  emotionSprite.scale.set(0.54, 0.54, 1);
+  emotionSprite.position.set(-0.56, 2.1, 0.18);
+  emotionSprite.renderOrder = 8;
+  emotionSprite.visible = false;
+  bodyGroup.add(emotionSprite);
 
   // Compact Officer badge (hidden by default since desk plaque already shows officer cleanly without clutter!)
   const badgeTex = createOfficerBadgeTexture(name, emoji, initialPct);
@@ -1592,15 +1899,38 @@ export function createHeroOfficerMesh(
   badgeSprite.visible = false;
   bodyGroup.add(badgeSprite);
 
+  let currentExpr: OfficerExpression = "happy";
+
+  const setExpression = (expr: OfficerExpression) => {
+    if (currentExpr === expr) return;
+    currentExpr = expr;
+    happyFace.visible = expr === "happy";
+    thinkingFace.visible = expr === "thinking";
+    angryFace.visible = expr === "angry";
+    excitedFace.visible = expr === "excited";
+    shockedFace.visible = expr === "shocked";
+    smugFace.visible = expr === "smug";
+
+    if (expr === "happy") {
+      emotionSprite.visible = false;
+    } else {
+      emotionMat.map = emotionTextures[expr];
+      emotionMat.needsUpdate = true;
+      emotionSprite.visible = true;
+    }
+  };
+
   const SHIRT_BY_OFFICER = [0x059669, 0x1d4ed8, 0xbe123c];
 
   const applyPersonality = (officerIndex: number) => {
     const idx = officerIndex === 0 || officerIndex === 2 ? officerIndex : 1;
     shirtMat.color.setHex(SHIRT_BY_OFFICER[idx]);
     shirtMat.needsUpdate = true;
-    ramahGroup.visible = idx === 0;
-    telitiGroup.visible = idx === 1;
-    galakGroup.visible = idx === 2;
+    ramahAccessories.visible = idx === 0;
+    telitiAccessories.visible = idx === 1;
+    galakAccessories.visible = idx === 2;
+    // Set default signature expression for each officer personality
+    setExpression(idx === 0 ? "happy" : idx === 1 ? "thinking" : "angry");
   };
 
   return {
@@ -1614,7 +1944,9 @@ export function createHeroOfficerMesh(
     stampProp,
     stampPadMat,
     badgeSprite,
+    emotionSprite,
     shirtMat,
     applyPersonality,
+    setExpression,
   };
 }

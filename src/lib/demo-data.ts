@@ -1,23 +1,28 @@
+import { buildDemoAvatarDataUri } from "./avatar";
 import type { MajorConfig } from "./types";
 
 const DEMO_USERS = [
-  { uniqueId: "nabila.tuban", nickname: "Nabila Putri" },
-  { uniqueId: "rafi_pratama09", nickname: "Rafi Pratama" },
-  { uniqueId: "aisyah.zahra", nickname: "Aisyah Zahra" },
-  { uniqueId: "dimas.kurniawan", nickname: "Dimas Kurniawan" },
-  { uniqueId: "siti_rahmawati", nickname: "Siti Rahma" },
-  { uniqueId: "fajar_nugroho", nickname: "Fajar Nugroho" },
-  { uniqueId: "cinta.amelia", nickname: "Cinta Amelia" },
-  { uniqueId: "bagas_satria", nickname: "Bagas Satria" },
-  { uniqueId: "putri_ayu99", nickname: "Putri Ayu" },
-  { uniqueId: "rizky_hidayat", nickname: "Rizky Hidayat" },
-  { uniqueId: "devi.lestari", nickname: "Devi Lestari" },
-  { uniqueId: "aldi_setiawan", nickname: "Aldi Setiawan" },
-  { uniqueId: "syifa.maulida", nickname: "Syifa Maulida" },
-  { uniqueId: "bima.sakti26", nickname: "Bima Sakti" },
-  { uniqueId: "nadia_khairani", nickname: "Nadia Khairani" },
-  { uniqueId: "hendra.wijaya", nickname: "Hendra Wijaya" },
-];
+  { uniqueId: "nabila.tuban", nickname: "Nabila Putri", bg: "#38bdf8", shirt: "#2563eb", hair: "#1e293b", skin: "#ffdfc4", female: true },
+  { uniqueId: "rafi_pratama09", nickname: "Rafi Pratama", bg: "#fbbf24", shirt: "#d97706", hair: "#0f172a", skin: "#f7cfa9", female: false },
+  { uniqueId: "aisyah.zahra", nickname: "Aisyah Zahra", bg: "#fb7185", shirt: "#e11d48", hair: "#3b2314", skin: "#fad7bc", female: true },
+  { uniqueId: "dimas.kurniawan", nickname: "Dimas Kurniawan", bg: "#a78bfa", shirt: "#7c3aed", hair: "#1e293b", skin: "#ebba8e", female: false },
+  { uniqueId: "siti_rahmawati", nickname: "Siti Rahma", bg: "#34d399", shirt: "#059669", hair: "#0f172a", skin: "#ffdfc4", female: true },
+  { uniqueId: "fajar_nugroho", nickname: "Fajar Nugroho", bg: "#60a5fa", shirt: "#1d4ed8", hair: "#451a03", skin: "#f7cfa9", female: false },
+  { uniqueId: "cinta.amelia", nickname: "Cinta Amelia", bg: "#f472b6", shirt: "#db2777", hair: "#3b2314", skin: "#fad7bc", female: true },
+  { uniqueId: "bagas_satria", nickname: "Bagas Satria", bg: "#f59e0b", shirt: "#b45309", hair: "#1e293b", skin: "#ebba8e", female: false },
+  { uniqueId: "putri_ayu99", nickname: "Putri Ayu", bg: "#c084fc", shirt: "#9333ea", hair: "#0f172a", skin: "#ffdfc4", female: true },
+  { uniqueId: "rizky_hidayat", nickname: "Rizky Hidayat", bg: "#2dd4bf", shirt: "#0d9488", hair: "#1e293b", skin: "#f7cfa9", female: false },
+  { uniqueId: "devi.lestari", nickname: "Devi Lestari", bg: "#fda4af", shirt: "#e11d48", hair: "#3b2314", skin: "#fad7bc", female: true },
+  { uniqueId: "aldi_setiawan", nickname: "Aldi Setiawan", bg: "#818cf8", shirt: "#4f46e5", hair: "#0f172a", skin: "#ebba8e", female: false },
+  { uniqueId: "syifa.maulida", nickname: "Syifa Maulida", bg: "#6ee7b7", shirt: "#059669", hair: "#1e293b", skin: "#ffdfc4", female: true },
+  { uniqueId: "bima.sakti26", nickname: "Bima Sakti", bg: "#f97316", shirt: "#c2410c", hair: "#3b2314", skin: "#f7cfa9", female: false },
+  { uniqueId: "nadia_khairani", nickname: "Nadia Khairani", bg: "#38bdf8", shirt: "#0284c7", hair: "#0f172a", skin: "#fad7bc", female: true },
+  { uniqueId: "hendra.wijaya", nickname: "Hendra Wijaya", bg: "#a3e635", shirt: "#4d7c0f", hair: "#1e293b", skin: "#ebba8e", female: false },
+].map((u) => ({
+  uniqueId: u.uniqueId,
+  nickname: u.nickname,
+  avatarUrl: buildDemoAvatarDataUri(u.nickname, u.bg, u.shirt, u.hair, u.skin, u.female),
+}));
 
 const DEMO_GIFTS = [
   { giftName: "Mawar", diamonds: 1 },
@@ -69,6 +74,7 @@ export function generateDemoPayload(
       type: "like",
       uniqueId: user.uniqueId,
       nickname: user.nickname,
+      avatarUrl: user.avatarUrl,
       likeCount: Math.floor(Math.random() * 14) + 3,
     };
   }
@@ -78,6 +84,7 @@ export function generateDemoPayload(
       type: "follow",
       uniqueId: user.uniqueId,
       nickname: user.nickname,
+      avatarUrl: user.avatarUrl,
       majorId: forcedMajorId,
     };
   }
@@ -88,6 +95,7 @@ export function generateDemoPayload(
       type: "gift",
       uniqueId: user.uniqueId,
       nickname: user.nickname,
+      avatarUrl: user.avatarUrl,
       giftName: gift.giftName,
       repeatCount: 1,
       diamonds: gift.diamonds,
@@ -101,6 +109,7 @@ export function generateDemoPayload(
       type: "comment",
       uniqueId: user.uniqueId,
       nickname: user.nickname,
+      avatarUrl: user.avatarUrl,
       comment: pick(UNMATCHED_COMMENTS),
     };
   }
@@ -118,6 +127,7 @@ export function generateDemoPayload(
     type: "comment",
     uniqueId: user.uniqueId,
     nickname: user.nickname,
+    avatarUrl: user.avatarUrl,
     comment,
   };
 }

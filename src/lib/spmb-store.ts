@@ -127,6 +127,10 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
     geminiModel:
       String(raw.geminiModel ?? fallback.geminiModel).trim().slice(0, 60) ||
       fallback.geminiModel,
+    aiSystemPrompt:
+      String(raw.aiSystemPrompt ?? fallback.aiSystemPrompt)
+        .trim()
+        .slice(0, 4000) || fallback.aiSystemPrompt,
     majors,
   };
 }
@@ -412,6 +416,12 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
   const type = inferEventType(raw);
   const uniqueIdRaw = cleanField(raw.uniqueId || raw.user) || `tamu_${store.eventSeq}`;
   const nicknameRaw = cleanField(raw.nickname) || uniqueIdRaw;
+  const rawAvatar = cleanField(raw.avatarUrl || raw.profilePictureUrl);
+  const avatarUrl =
+    rawAvatar &&
+    (/^(https?:\/\/|data:image\/)/i.test(rawAvatar) && rawAvatar.length <= 4096)
+      ? rawAvatar
+      : undefined;
   const commentText = cleanField(raw.comment || raw.text);
   const explicitMajorId = cleanField(raw.majorId);
 
@@ -548,6 +558,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     type,
     uniqueId: uniqueIdRaw,
     nickname: nicknameRaw,
+    avatarUrl,
     comment: commentText || undefined,
     majorId: selectedMajor?.id ?? null,
     majorCode: selectedMajor?.code ?? null,

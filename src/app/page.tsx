@@ -37,11 +37,20 @@ import {
 } from "@/components/SpmbScene3D";
 import { fetchAiOfficerReply, type AiReplyResult } from "@/lib/ai-client";
 import { audioEngine } from "@/lib/audio-engine";
-import { computeOfficerAcceptRate, OFFICER_PROFILES } from "@/lib/defaults";
+import { buildDemoAvatarDataUri } from "@/lib/avatar";
+import {
+  computeOfficerAcceptRate,
+  DEFAULT_AI_SYSTEM_PROMPT,
+  OFFICER_PROFILES,
+} from "@/lib/defaults";
 import { generateDemoPayload } from "@/lib/demo-data";
 import { buildOverlayUrl } from "@/lib/host";
 import { useTikFinityWebSocket } from "@/lib/tikfinity-ws";
-import { ttsEngine, type TtsVoiceInfo } from "@/lib/tts-engine";
+import {
+  resolveOfficerGender,
+  ttsEngine,
+  type TtsVoiceInfo,
+} from "@/lib/tts-engine";
 import type {
   MajorConfig,
   OfficerMode,
@@ -85,7 +94,9 @@ export default function StudioControlPage() {
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [ttsRate, setTtsRate] = useState(1.05);
-  const [ttsVoiceURI, setTtsVoiceURI] = useState("");
+  const [ttsAutoGender, setTtsAutoGender] = useState(true);
+  const [ttsFemaleVoiceURI, setTtsFemaleVoiceURI] = useState("");
+  const [ttsMaleVoiceURI, setTtsMaleVoiceURI] = useState("");
   const [readUnmatched, setReadUnmatched] = useState(true);
   const [voices, setVoices] = useState<TtsVoiceInfo[]>([]);
 
@@ -108,6 +119,9 @@ export default function StudioControlPage() {
   const [savingConfig, setSavingConfig] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [aiTestQuestion, setAiTestQuestion] = useState(
+    "Jurusan apa saja yang ada di SMK Abdi Negara Tuban?"
+  );
   const [testingAi, setTestingAi] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<string | null>(null);
 
@@ -142,23 +156,41 @@ export default function StudioControlPage() {
   }, [ttsRate]);
 
   useEffect(() => {
-    ttsEngine.setVoiceURI(ttsVoiceURI);
-  }, [ttsVoiceURI]);
+    ttsEngine.setAutoGender(ttsAutoGender);
+  }, [ttsAutoGender]);
+
+  useEffect(() => {
+    ttsEngine.setFemaleVoiceURI(ttsFemaleVoiceURI);
+  }, [ttsFemaleVoiceURI]);
+
+  useEffect(() => {
+    ttsEngine.setMaleVoiceURI(ttsMaleVoiceURI);
+  }, [ttsMaleVoiceURI]);
 
   useEffect(() => {
     ttsEngine.setReadUnmatchedComments(readUnmatched);
   }, [readUnmatched]);
 
-  // Populate Web Speech API voices
+  // Populate Web Speech API voices (auto-picking female & male Indonesian voices when available!)
   useEffect(() => {
     const loadVoices = () => {
       const list = ttsEngine.listVoices();
       setVoices(list);
-      if (list.length > 0 && !ttsVoiceURI) {
-        const preferred =
-          list.find((v) => v.lang.toLowerCase().startsWith("id")) ?? list[0];
-        if (preferred) {
-          setTtsVoiceURI(preferred.voiceURI);
+      if (list.length > 0) {
+        const idList = list.filter((v) => v.lang.toLowerCase().startsWith("id"));
+        const pool = idList.length > 0 ? idList : list;
+
+        if (!ttsFemaleVoiceURI) {
+          const prefFemale =
+            pool.find((v) => v.genderHint === "female") ?? pool[0];
+          if (prefFemale) setTtsFemaleVoiceURI(prefFemale.voiceURI);
+        }
+        if (!ttsMaleVoiceURI) {
+          const prefMale =
+            pool.find((v) => v.genderHint === "male") ??
+            pool.find((v) => v.genderHint !== "female") ??
+            pool[0];
+          if (prefMale) setTtsMaleVoiceURI(prefMale.voiceURI);
         }
       }
     };
@@ -169,7 +201,7 @@ export default function StudioControlPage() {
         window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
       };
     }
-  }, [ttsVoiceURI]);
+  }, [ttsFemaleVoiceURI, ttsMaleVoiceURI]);
 
   // Unlock Web Audio (SFX + Chill BGM) on first click anywhere in studio
   useEffect(() => {
@@ -211,7 +243,7 @@ export default function StudioControlPage() {
       // Unmatched general comment / question -> answer via AI Officer when TTS is free!
       void fetchAiOfficerReply(event).then((res) => {
         if (res.reply && ttsRef.current) {
-          ttsEngine.enqueueText(res.reply, 1, false);
+          ttsEngine.enqueueText(res.reply, 1, false, "female");
         }
       });
     }
@@ -284,14 +316,15 @@ export default function StudioControlPage() {
     aiPromisesRef.current.set(event.id, promise);
   }, []);
 
-  // Right when student arrives at desk: display AI Officer reply bubble, speak via TTS, then advance scene!
+  // Right when student arrives at desk: display AI Officer reply bubble, speak via gender-matched TTS, then advance scene!
   const handleReviewStart = useCallback(async (event: SpmbEvent) => {
     const pending = aiPromisesRef.current.get(event.id) ?? fetchAiOfficerReply(event);
     aiPromisesRef.current.delete(event.id);
     const result = await pending;
+    const gender = resolveOfficerGender(event.officerName, event.officerIndex);
     if (result.reply) {
       sceneRef.current?.setActiveAiReply(event.id, result.reply, result.source);
-      await ttsEngine.speakAiReplyAndWait(result.reply);
+      await ttsEngine.speakAiReplyAndWait(result.reply, gender);
     } else if (ttsRef.current) {
       ttsEngine.speakApplicantIntro(event);
     }
@@ -364,10 +397,12 @@ export default function StudioControlPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           testMode: true,
-          nickname: "Operator",
+          nickname: "Calon Siswa",
+          comment: aiTestQuestion.trim() || "Jurusan apa saja yang ada?",
           officerName: "Bu Ramah 😊",
           testApiKey: draftConfig?.geminiApiKey,
           testModel: draftConfig?.geminiModel,
+          testSystemPrompt: draftConfig?.aiSystemPrompt,
         }),
       });
       const data = (await res.json()) as {
@@ -393,10 +428,19 @@ export default function StudioControlPage() {
     e.preventDefault();
     if (!customComment.trim() || sending) return;
     setSending(true);
+    const displayName = customUser.trim() || "Siswa Baru";
     await postSimulatedEvent({
       type: "comment",
-      uniqueId: customUser.trim().toLowerCase().replace(/\s+/g, "_") || "siswa_baru",
-      nickname: customUser.trim() || "Siswa Baru",
+      uniqueId: displayName.toLowerCase().replace(/\s+/g, "_"),
+      nickname: displayName,
+      avatarUrl: buildDemoAvatarDataUri(
+        displayName,
+        "#38bdf8",
+        "#7c3aed",
+        "#1e293b",
+        "#ffdfc4",
+        displayName.length % 2 === 0
+      ),
       comment: customComment.trim(),
     });
     setSending(false);
@@ -946,20 +990,52 @@ export default function StudioControlPage() {
                   className="w-full accent-amber-400"
                 />
               </div>
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[11px]">
+                <span className="font-bold text-amber-200">
+                  Suara Otomatis Cewek/Cowok (Bu / Pak)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={ttsAutoGender}
+                  onChange={(e) => setTtsAutoGender(e.target.checked)}
+                  className="h-4 w-4 accent-amber-400"
+                />
+              </label>
+
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-400">
-                  Suara Bahasa Indonesia (Web Speech)
+                <label className="mb-1 block text-[11px] font-semibold text-pink-300">
+                  👩 Suara Cewek (Bu Ramah &amp; Kak Teliti)
                 </label>
                 <select
-                  value={ttsVoiceURI}
-                  onChange={(e) => setTtsVoiceURI(e.target.value)}
+                  value={ttsFemaleVoiceURI}
+                  onChange={(e) => setTtsFemaleVoiceURI(e.target.value)}
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
                 >
                   {voices.length === 0 && (
-                    <option value="">Default Browser (id-ID)</option>
+                    <option value="">Default Browser (id-ID Cewek)</option>
                   )}
                   {voices.map((v) => (
-                    <option key={v.voiceURI} value={v.voiceURI}>
+                    <option key={`f-${v.voiceURI}`} value={v.voiceURI}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-sky-300">
+                  👨 Suara Cowok (Pak Galak — Pitch Berat Otomatis)
+                </label>
+                <select
+                  value={ttsMaleVoiceURI}
+                  onChange={(e) => setTtsMaleVoiceURI(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
+                >
+                  {voices.length === 0 && (
+                    <option value="">Default Browser (id-ID Cowok)</option>
+                  )}
+                  {voices.map((v) => (
+                    <option key={`m-${v.voiceURI}`} value={v.voiceURI}>
                       {v.name} ({v.lang})
                     </option>
                   ))}
@@ -994,20 +1070,40 @@ export default function StudioControlPage() {
                 />
               </label>
 
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.unlock();
-                  if (sfxEnabled) audioEngine.playStampChime();
-                  ttsEngine.enqueueText(
-                    `Halo calon siswa ${config.schoolName}! Ketik kode jurusan pilihanmu di kolom komentar sekarang juga!`,
-                    2
-                  );
-                }}
-                className="w-full rounded-xl border border-slate-700 bg-slate-800/80 py-1.5 text-xs font-bold text-slate-200 transition hover:bg-slate-700"
-              >
-                Tes SFX &amp; Suara TTS
-              </button>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.unlock();
+                    if (sfxEnabled) audioEngine.playStampChime();
+                    ttsEngine.enqueueText(
+                      `Halo calon siswa ${config.schoolName}! Saya Bu Ramah, yuk ketik jurusanmu di komentar!`,
+                      2,
+                      true,
+                      "female"
+                    );
+                  }}
+                  className="rounded-xl border border-pink-500/40 bg-pink-500/15 py-1.5 text-[11px] font-bold text-pink-200 transition hover:bg-pink-500/25"
+                >
+                  👩 Tes Bu Ramah
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.unlock();
+                    if (sfxEnabled) audioEngine.playRejectBuzzer();
+                    ttsEngine.enqueueText(
+                      `Perhatian! Saya Pak Galak ${config.schoolName}! Siapkan berkasmu atau siap-siap masuk kurungan!`,
+                      2,
+                      true,
+                      "male"
+                    );
+                  }}
+                  className="rounded-xl border border-sky-500/40 bg-sky-500/15 py-1.5 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/25"
+                >
+                  👨 Tes Pak Galak
+                </button>
+              </div>
             </div>
           </section>
         </aside>
@@ -1414,6 +1510,54 @@ export default function StudioControlPage() {
                           )}
                         </button>
                       </div>
+                    </div>
+                    <div>
+                      <div className="mb-1 flex items-center justify-between">
+                        <label className="text-[11px] font-semibold text-amber-200">
+                          Custom Prompt &amp; Data Sekolah (SMK Abdi Negara Tuban)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+                            })
+                          }
+                          className="text-[10px] font-bold text-sky-400 hover:underline"
+                        >
+                          Reset Template
+                        </button>
+                      </div>
+                      <textarea
+                        rows={7}
+                        value={draftConfig.aiSystemPrompt ?? DEFAULT_AI_SYSTEM_PROMPT}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            aiSystemPrompt: e.target.value,
+                          })
+                        }
+                        placeholder="Isi alamat sekolah, biaya, syarat daftar, jadwal gelombang SPMB, kontak WA panitia, keunggulan 5 jurusan..."
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] leading-relaxed text-slate-100 focus:border-amber-400 focus:outline-none"
+                      />
+                      <p className="mt-1 text-[10px] text-slate-400">
+                        AI akan menjawab pertanyaan penonton (biaya, syarat, alamat,
+                        jurusan, jadwal) berdasarkan data di atas — aktif di Gemini
+                        maupun mode lokal!
+                      </p>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                        Pertanyaan Uji Coba AI
+                      </label>
+                      <input
+                        type="text"
+                        value={aiTestQuestion}
+                        onChange={(e) => setAiTestQuestion(e.target.value)}
+                        placeholder="Contoh: Syarat daftar atau jurusan apa saja kak?"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                      />
                     </div>
                     <div className="flex gap-2">
                       <select

@@ -9,7 +9,7 @@ import {
 } from "@/components/SpmbScene3D";
 import { fetchAiOfficerReply, type AiReplyResult } from "@/lib/ai-client";
 import { audioEngine } from "@/lib/audio-engine";
-import { ttsEngine } from "@/lib/tts-engine";
+import { resolveOfficerGender, ttsEngine } from "@/lib/tts-engine";
 import type { SpmbEvent } from "@/lib/types";
 import { useSpmbStream } from "@/lib/use-spmb-stream";
 
@@ -92,7 +92,7 @@ export default function OverlayPage() {
 
     if (audioFlagsRef.current.tts && !event.majorId && event.type === "comment") {
       void fetchAiOfficerReply(event).then((res) => {
-        if (res.reply) ttsEngine.enqueueText(res.reply, 1, false);
+        if (res.reply) ttsEngine.enqueueText(res.reply, 1, false, "female");
       });
     }
   }, []);
@@ -116,14 +116,15 @@ export default function OverlayPage() {
     aiPromisesRef.current.set(event.id, promise);
   }, []);
 
-  // Right when student reaches desk -> show AI Officer reply bubble, speak via TTS (if enabled), then signal scene to execute verdict!
+  // Right when student reaches desk -> show AI Officer reply bubble, speak via gender-matched TTS, then signal scene!
   const handleReviewStart = useCallback(async (event: SpmbEvent) => {
     const pending = aiPromisesRef.current.get(event.id) ?? fetchAiOfficerReply(event);
     aiPromisesRef.current.delete(event.id);
     const result = await pending;
+    const gender = resolveOfficerGender(event.officerName, event.officerIndex);
     if (result.reply) {
       sceneRef.current?.setActiveAiReply(event.id, result.reply, result.source);
-      await ttsEngine.speakAiReplyAndWait(result.reply);
+      await ttsEngine.speakAiReplyAndWait(result.reply, gender);
     } else if (audioFlagsRef.current.tts) {
       ttsEngine.speakApplicantIntro(event);
     }

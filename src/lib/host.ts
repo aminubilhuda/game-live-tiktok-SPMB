@@ -40,10 +40,10 @@ export function buildOverlayUrl(options?: { audio?: boolean }): string {
 export function buildTikFinityWebhookUrls() {
   const base = `${getLocaltestOrigin()}/api/tiktok/event`;
   return {
-    comment: `${base}?type=comment&uniqueId={uniqueId}&nickname={nickname}&comment={comment}`,
-    like: `${base}?type=like&uniqueId={uniqueId}&nickname={nickname}&likeCount={likeCount}`,
-    follow: `${base}?type=follow&uniqueId={uniqueId}&nickname={nickname}`,
-    gift: `${base}?type=gift&uniqueId={uniqueId}&nickname={nickname}&giftName={giftName}&repeatCount={repeatCount}&diamonds={diamonds}`,
+    comment: `${base}?type=comment&uniqueId={uniqueId}&nickname={nickname}&comment={comment}&avatarUrl={profilePictureUrl}`,
+    like: `${base}?type=like&uniqueId={uniqueId}&nickname={nickname}&likeCount={likeCount}&avatarUrl={profilePictureUrl}`,
+    follow: `${base}?type=follow&uniqueId={uniqueId}&nickname={nickname}&avatarUrl={profilePictureUrl}`,
+    gift: `${base}?type=gift&uniqueId={uniqueId}&nickname={nickname}&giftName={giftName}&repeatCount={repeatCount}&diamonds={diamonds}&avatarUrl={profilePictureUrl}`,
     universalPost: base,
   };
 }
