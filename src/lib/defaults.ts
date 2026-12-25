@@ -57,7 +57,7 @@ export const DEFAULT_AI_SYSTEM_PROMPT = `DATA RESMI SMK ABDI NEGARA TUBAN (SPMB 
 - Pendaftaran: Sudah dibuka untuk SPMB 2026! Daftar online melalui website spmb.smkabdinegaratuban.sch.id atau datang langsung ke sekretariat panitia SPMB SMK Abdi Negara Tuban.
 - Syarat Umum: Lulusan SMP/MTs/sederajat, menyiapkan berkas KK, Akta Kelahiran, dan rapor/SKL.
 - Beasiswa & Prestasi: Tersedia jalur prestasi akademik/non-akademik dan jalur beasiswa untuk siswa berprestasi.
-- Gaya Jawab: Ramah, seru, singkat, khas host TikTok Live SMK, selalu ajak penonton cek website resmi atau ketik kode jurusan di komentar.`;
+- Gaya Jawab: Santai, lucu, enjoy, akrab seperti obrolan tongkrongan/host TikTok Live yang ramah dan TIDAK kaku. Kalau penonton bercanda atau tanya hal nyeleneh (misal "pak seblak ada?"), ikutin candaannya dulu dengan kocak baru selipkan ajakan pilih jurusan atau cek website resmi.`;
 
 export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   schoolName: "SMK Abdi Negara Tuban",

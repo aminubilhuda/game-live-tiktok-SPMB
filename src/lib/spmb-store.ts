@@ -459,6 +459,32 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
       }
     }
 
+    if (!selectedMajor && commentText) {
+      // Pick which officer responds to general/funny chat based on who the viewer addressed ("pak"/"bu"/"kak")!
+      const low = commentText.toLowerCase();
+      if (/\b(pak|bapak|galak|om|mas|bang)\b/i.test(low)) {
+        officerIndex = 2;
+        officerName = "Pak Galak 😡";
+      } else if (/\b(bu|ibu|ramah|mbak)\b/i.test(low)) {
+        officerIndex = 0;
+        officerName = "Bu Ramah 😊";
+      } else if (/\b(teliti)\b/i.test(low)) {
+        officerIndex = 1;
+        officerName = "Kak Teliti 🧐";
+      } else {
+        // Rotate naturally across the 3 officers so live banter stays lively!
+        const pickIdx = store.eventSeq % 3;
+        const off =
+          pickIdx === 0
+            ? { index: 0, label: "Bu Ramah 😊" }
+            : pickIdx === 1
+              ? { index: 1, label: "Kak Teliti 🧐" }
+              : { index: 2, label: "Pak Galak 😡" };
+        officerIndex = off.index;
+        officerName = off.label;
+      }
+    }
+
     if (selectedMajor) {
       const laneIdx = Math.max(
         0,

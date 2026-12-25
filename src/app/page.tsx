@@ -246,11 +246,12 @@ export default function StudioControlPage() {
         .slice(0, 24)
         .trim();
       const viewerLine = `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`;
+      const gender = resolveOfficerGender(event.officerName, event.officerIndex);
       void fetchAiOfficerReply(event).then((res) => {
         if (res.reply) {
           sceneRef.current?.showGeneralChatReply(event, res.reply, res.source);
           if (ttsRef.current) {
-            ttsEngine.enqueueConversation(viewerLine, res.reply, "female");
+            ttsEngine.enqueueConversation(viewerLine, res.reply, gender);
           }
         } else if (ttsRef.current) {
           ttsEngine.speakUnmatchedComment(event);

@@ -1185,11 +1185,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => {
           // Only show general Q&A banner when no 3D student is actively at the desk
           if (runtime.active) return;
+          const offIdx =
+            typeof event.officerIndex === "number" ? event.officerIndex : 0;
+          refreshDeskAndOfficer(offIdx, configRef.current);
           runtime.generalChatEvent = {
             ...event,
+            officerIndex: offIdx,
             officerName: event.officerName || "Bu Ramah 😊",
           };
-          runtime.generalChatTimer = 7.2;
+          runtime.generalChatTimer = 7.4;
           runtime.aiReply = reply;
           runtime.aiReplySource = source;
           runtime.officerSwapHop = 1.0;
