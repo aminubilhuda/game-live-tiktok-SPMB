@@ -120,12 +120,23 @@ export default function StudioControlPage() {
   const [adminVoice, setAdminVoice] = useState<OfficerGender>("female");
   const [adminSpeaking, setAdminSpeaking] = useState(false);
   const [adminAnnouncement, setAdminAnnouncement] = useState<string | null>(null);
+  const [adminBannerVariant, setAdminBannerVariant] = useState<"admin" | "promo">(
+    "admin"
+  );
   const [stagePaused, setStagePaused] = useState(false);
   const [keepPausedAfterAdmin, setKeepPausedAfterAdmin] = useState(false);
   const keepPausedRef = useRef(keepPausedAfterAdmin);
+  const adminSpeakingRef = useRef(adminSpeaking);
+  const stageStatusRef = useRef(stage.status);
   useEffect(() => {
     keepPausedRef.current = keepPausedAfterAdmin;
   }, [keepPausedAfterAdmin]);
+  useEffect(() => {
+    adminSpeakingRef.current = adminSpeaking;
+  }, [adminSpeaking]);
+  useEffect(() => {
+    stageStatusRef.current = stage.status;
+  }, [stage.status]);
 
   // Live HUD banners in preview
   const [vipBannerEvent, setVipBannerEvent] = useState<SpmbEvent | null>(null);
@@ -538,54 +549,134 @@ export default function StudioControlPage() {
     });
   };
 
-  const handleAdminSpeak = async (overrideMessage?: string) => {
-    const msg = (overrideMessage ?? adminText).trim();
-    if (!msg) return;
-    audioEngine.unlock();
-    setAudioUnlocked(true);
+  const handleAdminSpeak = useCallback(
+    async (
+      overrideMessage?: string,
+      variant: "admin" | "promo" = "admin"
+    ) => {
+      const msg = (overrideMessage ?? adminText).trim();
+      if (!msg) return;
+      audioEngine.unlock();
+      setAudioUnlocked(true);
 
-    const announceId = `admin_${Date.now()}`;
-    setAdminSpeaking(true);
-    setAdminAnnouncement(msg);
-    setStagePaused(true);
-    sceneRef.current?.setPaused(true);
+      const announceId = `${variant}_${Date.now()}`;
+      setAdminSpeaking(true);
+      setAdminBannerVariant(variant);
+      setAdminAnnouncement(msg);
+      setStagePaused(true);
+      sceneRef.current?.setPaused(true);
 
-    // Broadcast immediate pause + announcement banner to /overlay (~4ms)
-    sendStageSync({
-      phase: "admin_speak",
-      eventId: announceId,
-      message: msg,
-      voice: adminVoice,
-      paused: true,
-    });
+      // Broadcast immediate pause + announcement/promo banner to /overlay (~4ms)
+      sendStageSync({
+        phase: "admin_speak",
+        eventId: announceId,
+        message: msg,
+        voice: adminVoice,
+        variant,
+        paused: true,
+      });
 
-    if (sfxRef.current) {
-      audioEngine.playAdminChime();
-      await new Promise((r) => setTimeout(r, 260));
-    }
+      if (sfxRef.current) {
+        audioEngine.playAdminChime();
+        await new Promise((r) => setTimeout(r, 260));
+      }
 
-    // Interrupt any active TTS and speak Admin's message completely!
-    await ttsEngine.speakAdminAnnouncementAndWait(msg, adminVoice);
+      // Interrupt any active TTS and speak message completely!
+      await ttsEngine.speakAdminAnnouncementAndWait(msg, adminVoice);
 
-    // Brief visual hold so viewers finish reading the banner cleanly
-    await new Promise((r) => setTimeout(r, 650));
+      // Brief visual hold so viewers finish reading & scanning QR cleanly
+      await new Promise((r) => setTimeout(r, variant === "promo" ? 1400 : 650));
 
-    setAdminAnnouncement(null);
-    setAdminSpeaking(false);
+      setAdminAnnouncement(null);
+      setAdminSpeaking(false);
 
-    const stayPaused = keepPausedRef.current;
-    setStagePaused(stayPaused);
-    sceneRef.current?.setPaused(stayPaused);
-    sendStageSync({
-      phase: "admin_done",
-      eventId: announceId,
-      paused: stayPaused,
-    });
+      const stayPaused = variant === "admin" && keepPausedRef.current;
+      setStagePaused(stayPaused);
+      sceneRef.current?.setPaused(stayPaused);
+      sendStageSync({
+        phase: "admin_done",
+        eventId: announceId,
+        paused: stayPaused,
+      });
 
-    if (!overrideMessage) {
-      setAdminText("");
-    }
-  };
+      if (!overrideMessage) {
+        setAdminText("");
+      }
+    },
+    [adminText, adminVoice, sendStageSync]
+  );
+
+  const buildResolvedPromoText = useCallback((cfg: SchoolConfig) => {
+    const raw =
+      cfg.autoPromoText ||
+      "Eh gaes, yang di game ini simulasi seru-seruan ya! Buat daftar asli ke {schoolName}, langsung scan QR di layar, buka {website}, atau klik link di bio!";
+    return raw
+      .replace(/\{website\}/gi, cfg.schoolWebsite || "website sekolah")
+      .replace(/\{schoolName\}/gi, cfg.schoolName || "sekolah kami");
+  }, []);
+
+  const handleQuickPatchConfig = useCallback(
+    async (patch: Partial<SchoolConfig>) => {
+      const nextConfig: SchoolConfig = {
+        ...config,
+        ...patch,
+      };
+      await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_config", config: nextConfig }),
+      });
+    },
+    [config]
+  );
+
+  // Smart Periodic Auto-Promo Reminder (waits politely until stage is idle so it NEVER cuts off an active student!)
+  const configLatestRef = useRef(config);
+  useEffect(() => {
+    configLatestRef.current = config;
+  }, [config]);
+
+  const handleAdminSpeakRef = useRef(handleAdminSpeak);
+  useEffect(() => {
+    handleAdminSpeakRef.current = handleAdminSpeak;
+  }, [handleAdminSpeak]);
+
+  useEffect(() => {
+    if (!config.autoPromoEnabled) return;
+    const intervalMs = Math.max(1, config.autoPromoIntervalMinutes || 4) * 60 * 1000;
+    let waitIdleTimer: ReturnType<typeof setInterval> | null = null;
+
+    const triggerWhenIdle = () => {
+      const tryFire = () => {
+        if (adminSpeakingRef.current) return false;
+        if (stageStatusRef.current !== "idle") return false;
+        const msg = buildResolvedPromoText(configLatestRef.current);
+        void handleAdminSpeakRef.current(msg, "promo");
+        return true;
+      };
+      if (tryFire()) return;
+      let retries = 0;
+      waitIdleTimer = setInterval(() => {
+        retries += 1;
+        if (tryFire() || retries >= 12) {
+          if (waitIdleTimer) {
+            clearInterval(waitIdleTimer);
+            waitIdleTimer = null;
+          }
+        }
+      }, 1500);
+    };
+
+    const timer = setInterval(triggerWhenIdle, intervalMs);
+    return () => {
+      clearInterval(timer);
+      if (waitIdleTimer) clearInterval(waitIdleTimer);
+    };
+  }, [
+    config.autoPromoEnabled,
+    config.autoPromoIntervalMinutes,
+    buildResolvedPromoText,
+  ]);
 
   const handleCustomCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -889,23 +980,79 @@ export default function StudioControlPage() {
                 </button>
               </div>
 
-              {/* Quick 1-click live host shoutouts */}
+              {/* Quick 1-click live host shoutouts & Official Registration Promo */}
               <div className="grid grid-cols-3 gap-1">
-                {[
-                  { label: "✋ Stop dulu", text: "Stop dulu yaa gaes, sebentar admin mau kasih info penting nih!" },
-                  { label: "🌐 Cek Web", text: `Yuk gaes, buat daftar resmi langsung aja cek website ${config.schoolWebsite} ya!` },
-                  { label: "❤️ Tap Layar", text: "Ayo gaes bantu tap-tap layarnya biar mood petugas makin bagus dan cepet diterima!" },
-                ].map((q) => (
-                  <button
-                    key={q.label}
-                    type="button"
-                    disabled={adminSpeaking}
-                    onClick={() => void handleAdminSpeak(q.text)}
-                    className="rounded-lg border border-slate-700/80 bg-slate-950/70 px-1.5 py-1 text-[10px] font-bold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50"
-                  >
-                    {q.label}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  disabled={adminSpeaking}
+                  onClick={() =>
+                    void handleAdminSpeak(
+                      "Stop dulu yaa gaes, sebentar admin mau kasih info penting nih!",
+                      "admin"
+                    )
+                  }
+                  className="rounded-lg border border-slate-700/80 bg-slate-950/70 px-1.5 py-1 text-[10px] font-bold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50"
+                >
+                  ✋ Stop dulu
+                </button>
+                <button
+                  type="button"
+                  disabled={adminSpeaking}
+                  onClick={() =>
+                    void handleAdminSpeak(buildResolvedPromoText(config), "promo")
+                  }
+                  className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-1 text-[10px] font-extrabold text-emerald-200 transition hover:bg-emerald-500/35 disabled:opacity-50"
+                >
+                  🎓 Promo Web
+                </button>
+                <button
+                  type="button"
+                  disabled={adminSpeaking}
+                  onClick={() =>
+                    void handleAdminSpeak(
+                      "Ayo gaes bantu tap-tap layarnya biar mood petugas makin bagus dan cepet diterima!",
+                      "admin"
+                    )
+                  }
+                  className="rounded-lg border border-slate-700/80 bg-slate-950/70 px-1.5 py-1 text-[10px] font-bold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50"
+                >
+                  ❤️ Tap Layar
+                </button>
+              </div>
+
+              {/* 1-Click QR Code & Periodic Auto-Promo Toggles */}
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleQuickPatchConfig({
+                      showQrCode: !(config.showQrCode ?? true),
+                    })
+                  }
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold transition ${
+                    config.showQrCode !== false
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                      : "border-slate-700 bg-slate-950 text-slate-400"
+                  }`}
+                >
+                  📱 QR Layar: {config.showQrCode !== false ? "ON" : "OFF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleQuickPatchConfig({
+                      autoPromoEnabled: !(config.autoPromoEnabled ?? true),
+                    })
+                  }
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold transition ${
+                    config.autoPromoEnabled !== false
+                      ? "border-amber-400/50 bg-amber-400/15 text-amber-200"
+                      : "border-slate-700 bg-slate-950 text-slate-400"
+                  }`}
+                >
+                  ⏱️ Auto-Promo ({config.autoPromoIntervalMinutes || 4}m):{" "}
+                  {config.autoPromoEnabled !== false ? "ON" : "OFF"}
+                </button>
               </div>
 
               <label className="flex cursor-pointer items-center justify-between text-[10px] text-slate-300">
@@ -1508,6 +1655,7 @@ export default function StudioControlPage() {
                     vipBannerEvent={vipBannerEvent}
                     quotaBannerMajorName={quotaBannerMajorName}
                     adminAnnouncement={adminAnnouncement}
+                    adminBannerVariant={adminBannerVariant}
                     stagePaused={stagePaused}
                     embedded
                   />
@@ -1815,6 +1963,69 @@ export default function StudioControlPage() {
                         }
                         placeholder="spmb.smkabdinegaratuban.sch.id"
                         className="w-full rounded-lg border border-sky-500/40 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-sky-200 focus:border-sky-400 focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-950/25 p-2.5">
+                      <label className="flex cursor-pointer items-center justify-between text-[11px] font-bold text-emerald-200">
+                        <span>📱 Tampilkan QR Code Daftar Asli di Overlay</span>
+                        <input
+                          type="checkbox"
+                          checked={draftConfig.showQrCode ?? true}
+                          onChange={(e) =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              showQrCode: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 accent-emerald-400"
+                        />
+                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-amber-200">
+                          <input
+                            type="checkbox"
+                            checked={draftConfig.autoPromoEnabled ?? true}
+                            onChange={(e) =>
+                              setDraftConfig({
+                                ...draftConfig,
+                                autoPromoEnabled: e.target.checked,
+                              })
+                            }
+                            className="h-4 w-4 accent-amber-400"
+                          />
+                          <span>⏱️ Auto-Promo Suara &amp; QR tiap</span>
+                        </label>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={draftConfig.autoPromoIntervalMinutes ?? 4}
+                            onChange={(e) =>
+                              setDraftConfig({
+                                ...draftConfig,
+                                autoPromoIntervalMinutes: Math.max(
+                                  1,
+                                  Math.min(30, Number(e.target.value) || 4)
+                                ),
+                              })
+                            }
+                            className="w-12 rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-center font-mono text-xs font-bold text-amber-300"
+                          />
+                          <span className="text-[10px] text-slate-400">menit</span>
+                        </div>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={draftConfig.autoPromoText ?? ""}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            autoPromoText: e.target.value,
+                          })
+                        }
+                        placeholder="Gunakan {schoolName} dan {website}..."
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-100 focus:border-emerald-400 focus:outline-none"
                       />
                     </div>
                   </div>

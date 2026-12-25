@@ -44,6 +44,9 @@ export default function OverlayPage() {
     null
   );
   const [adminAnnouncement, setAdminAnnouncement] = useState<string | null>(null);
+  const [adminBannerVariant, setAdminBannerVariant] = useState<"admin" | "promo">(
+    "admin"
+  );
   const [stagePaused, setStagePaused] = useState(false);
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -120,6 +123,7 @@ export default function OverlayPage() {
   const handleStageSync = useCallback((sync: StageSyncPayload) => {
     if (sync.phase === "admin_speak" && sync.message) {
       setAdminAnnouncement(sync.message);
+      setAdminBannerVariant(sync.variant === "promo" ? "promo" : "admin");
       setStagePaused(true);
       sceneRef.current?.setPaused(true);
       if (audioFlagsRef.current.sfx) {
@@ -369,6 +373,7 @@ export default function OverlayPage() {
         vipBannerEvent={vipBannerEvent}
         quotaBannerMajorName={quotaBannerMajorName}
         adminAnnouncement={adminAnnouncement}
+        adminBannerVariant={adminBannerVariant}
         stagePaused={stagePaused}
       />
     </main>

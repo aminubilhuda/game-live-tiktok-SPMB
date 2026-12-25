@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
 import {
   Bot,
   Crown,
   Flame,
   Globe,
+  GraduationCap,
   Megaphone,
   Pause,
+  QrCode,
   Sparkles,
   Trophy,
 } from "lucide-react";
@@ -22,6 +25,7 @@ interface OverlayHudProps {
   vipBannerEvent: SpmbEvent | null;
   quotaBannerMajorName: string | null;
   adminAnnouncement?: string | null;
+  adminBannerVariant?: "admin" | "promo";
   stagePaused?: boolean;
   /** True when rendered inside the 9:16 preview box in `/` rather than full-bleed `/overlay` */
   embedded?: boolean;
@@ -37,11 +41,35 @@ export function OverlayHud({
   vipBannerEvent,
   quotaBannerMajorName,
   adminAnnouncement = null,
+  adminBannerVariant = "admin",
   stagePaused = false,
   embedded = false,
 }: OverlayHudProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(embedded ? 0.39 : 1);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const cleanWeb = (config.schoolWebsite || "").trim().replace(/^https?:\/\//i, "");
+    if (!cleanWeb) return;
+    let active = true;
+    const targetUrl = `https://${cleanWeb}`;
+    void QRCode.toDataURL(targetUrl, {
+      width: 240,
+      margin: 1,
+      errorCorrectionLevel: "M",
+      color: { dark: "#0f172a", light: "#ffffff" },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [config.schoolWebsite]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -226,11 +254,15 @@ export function OverlayHud({
                 </div>
               </div>
 
-              {/* Custom School Website Badge (Always visible to TikTok viewers!) */}
+              {/* Custom Official Registration Website Badge (Clear "DAFTAR ASLI" callout!) */}
               {config.schoolWebsite && (
-                <div className="inline-flex self-start items-center gap-[10px] rounded-[16px] border-2 border-sky-400/50 bg-sky-950/85 px-[18px] py-[9px] backdrop-blur-md shadow-xl">
-                  <Globe className="h-[24px] w-[24px] shrink-0 text-sky-300" />
-                  <span className="text-[20px] font-black tracking-tight text-white">
+                <div className="inline-flex self-start items-center gap-[10px] rounded-[16px] border-2 border-amber-300/75 bg-sky-950/90 px-[14px] py-[8px] backdrop-blur-md shadow-xl">
+                  <span className="inline-flex shrink-0 items-center gap-[5px] rounded-[9px] bg-amber-400 px-[10px] py-[3px] text-[15px] font-black uppercase tracking-wide text-stone-950">
+                    <GraduationCap className="h-[18px] w-[18px]" />
+                    <span>DAFTAR ASLI</span>
+                  </span>
+                  <Globe className="h-[20px] w-[20px] shrink-0 text-sky-300" />
+                  <span className="text-[19px] font-black tracking-tight text-white">
                     {config.schoolWebsite}
                   </span>
                 </div>
@@ -276,80 +308,139 @@ export function OverlayHud({
               )}
             </div>
 
-            {/* Right Slim Info & Top Jurusan Panel */}
-            <div className="w-[335px] shrink-0 rounded-[22px] border border-white/20 bg-slate-950/78 px-[18px] py-[14px] backdrop-blur-md shadow-xl">
-              <p className="text-[17px] font-black uppercase tracking-wider text-amber-400">
-                ⚡ CARA IKUT &amp; VIP
-              </p>
-              <div className="mt-[6px] space-y-[5px] text-[17px] font-bold leading-snug text-slate-100">
-                <p>
-                  💬 Komen:{" "}
-                  <span className="text-amber-300">{majorCodesShort}</span>
+            {/* Right Slim Info, Top Jurusan & Optional Scannable QR Card */}
+            <div className="flex w-[335px] shrink-0 flex-col gap-[10px]">
+              <div className="rounded-[22px] border border-white/20 bg-slate-950/78 px-[18px] py-[14px] backdrop-blur-md shadow-xl">
+                <p className="text-[17px] font-black uppercase tracking-wider text-amber-400">
+                  ⚡ CARA IKUT &amp; VIP
                 </p>
-                <p>❤️ Tap Like: Naikkan Mood</p>
-                <p>⭐ Follow: Jalur VIP + Toga</p>
-                <p>🏆 Gift: VIP + Joget (+2)</p>
-              </div>
+                <div className="mt-[6px] space-y-[5px] text-[17px] font-bold leading-snug text-slate-100">
+                  <p>
+                    💬 Komen:{" "}
+                    <span className="text-amber-300">{majorCodesShort}</span>
+                  </p>
+                  <p>❤️ Tap Like: Naikkan Mood</p>
+                  <p>⭐ Follow: Jalur VIP + Toga</p>
+                  <p>🏆 Gift: VIP + Joget (+2)</p>
+                </div>
 
-              <div className="my-[10px] h-[1px] bg-white/15" />
+                <div className="my-[10px] h-[1px] bg-white/15" />
 
-              <p className="flex items-center gap-[6px] text-[17px] font-black uppercase tracking-wider text-amber-400">
-                <Crown className="h-[18px] w-[18px] fill-amber-400 text-amber-400" />
-                <span>TOP JURUSAN</span>
-              </p>
-              <div className="mt-[6px] space-y-[5px]">
-                {rankedMajors.map((major, idx) => {
-                  const count = stats.majorCounts[major.id] ?? 0;
-                  const isLeader = stats.leaderMajorId === major.id && count > 0;
-                  return (
-                    <div
-                      key={major.id}
-                      className="flex items-center justify-between text-[18px] font-extrabold"
-                    >
-                      <div className="flex min-w-0 items-center gap-[7px]">
-                        <span
-                          className="h-[12px] w-[12px] shrink-0 rounded-full"
-                          style={{ backgroundColor: major.color }}
-                        />
-                        <span
-                          className={`truncate ${
-                            isLeader ? "text-amber-300" : "text-slate-100"
-                          }`}
-                        >
-                          {idx + 1}. {major.code}
-                        </span>
-                        {isLeader && (
-                          <span className="rounded bg-amber-400 px-[6px] py-[1px] text-[13px] font-black text-stone-950">
-                            #1
+                <p className="flex items-center gap-[6px] text-[17px] font-black uppercase tracking-wider text-amber-400">
+                  <Crown className="h-[18px] w-[18px] fill-amber-400 text-amber-400" />
+                  <span>TOP JURUSAN</span>
+                </p>
+                <div className="mt-[6px] space-y-[5px]">
+                  {rankedMajors.map((major, idx) => {
+                    const count = stats.majorCounts[major.id] ?? 0;
+                    const isLeader = stats.leaderMajorId === major.id && count > 0;
+                    return (
+                      <div
+                        key={major.id}
+                        className="flex items-center justify-between text-[18px] font-extrabold"
+                      >
+                        <div className="flex min-w-0 items-center gap-[7px]">
+                          <span
+                            className="h-[12px] w-[12px] shrink-0 rounded-full"
+                            style={{ backgroundColor: major.color }}
+                          />
+                          <span
+                            className={`truncate ${
+                              isLeader ? "text-amber-300" : "text-slate-100"
+                            }`}
+                          >
+                            {idx + 1}. {major.code}
                           </span>
-                        )}
+                          {isLeader && (
+                            <span className="rounded bg-amber-400 px-[6px] py-[1px] text-[13px] font-black text-stone-950">
+                              #1
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono text-[18px] font-black text-white">
+                          {count}/{major.quota}
+                        </span>
                       </div>
-                      <span className="font-mono text-[18px] font-black text-white">
-                        {count}/{major.quota}
-                      </span>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
+
+              {/* Compact Scannable QR Code Card for Real SPMB Registration */}
+              {config.showQrCode !== false && config.schoolWebsite && qrDataUrl && (
+                <div className="flex items-center gap-[12px] rounded-[20px] border-2 border-emerald-400/60 bg-slate-950/88 p-[11px] backdrop-blur-md shadow-xl">
+                  <div className="h-[104px] w-[104px] shrink-0 overflow-hidden rounded-[12px] bg-white p-[4px] shadow">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={qrDataUrl}
+                      alt={`QR Pendaftaran ${config.schoolWebsite}`}
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-[5px] text-[15px] font-black uppercase tracking-wide text-emerald-300">
+                      <QrCode className="h-[16px] w-[16px] shrink-0" />
+                      <span>SCAN DAFTAR ASLI</span>
+                    </p>
+                    <p className="mt-[3px] break-all text-[15px] font-extrabold leading-tight text-white">
+                      {config.schoolWebsite}
+                    </p>
+                    <p className="mt-[4px] text-[14px] font-bold text-amber-300">
+                      atau klik Link di Bio!
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* 3. PRIORITY ADMIN LIVE ANNOUNCEMENT BANNER (Interrupts & Pauses Queue!) */}
-          {adminAnnouncement && (
-            <div className="animate-vip-banner mt-[14px] rounded-[26px] border-4 border-amber-300 bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 px-[26px] py-[18px] text-white shadow-[0_18px_50px_rgba(225,29,72,0.55)]">
-              <div className="mb-[6px] flex items-center gap-[12px]">
-                <span className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white text-rose-600 shadow">
-                  <Megaphone className="h-[24px] w-[24px]" />
-                </span>
-                <span className="text-[20px] font-black uppercase tracking-[0.14em] text-amber-200">
-                  📢 PENGUMUMAN ADMIN LIVE
-                </span>
+          {/* 3. PRIORITY ADMIN / OFFICIAL REGISTRATION PROMO BANNER */}
+          {adminAnnouncement &&
+            (adminBannerVariant === "promo" ? (
+              <div className="animate-vip-banner mt-[14px] flex items-center gap-[22px] rounded-[28px] border-4 border-amber-300 bg-gradient-to-r from-emerald-700 via-teal-700 to-sky-800 px-[24px] py-[18px] text-white shadow-[0_18px_55px_rgba(5,150,105,0.55)]">
+                {qrDataUrl && (
+                  <div className="h-[152px] w-[152px] shrink-0 overflow-hidden rounded-[18px] bg-white p-[6px] shadow-lg">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={qrDataUrl}
+                      alt="QR Daftar Asli"
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="mb-[6px] flex items-center gap-[10px]">
+                    <span className="inline-flex items-center gap-[6px] rounded-full bg-amber-400 px-[14px] py-[4px] text-[18px] font-black uppercase tracking-wider text-stone-950">
+                      <GraduationCap className="h-[22px] w-[22px]" />
+                      <span>DAFTAR ASLI SPMB 2026</span>
+                    </span>
+                  </div>
+                  <p className="break-words text-[23px] font-black leading-snug text-white drop-shadow">
+                    “{adminAnnouncement}”
+                  </p>
+                  {config.schoolWebsite && (
+                    <div className="mt-[10px] inline-flex items-center gap-[8px] rounded-[12px] bg-slate-950/65 px-[14px] py-[6px] text-[20px] font-black text-amber-300">
+                      <Globe className="h-[20px] w-[20px] text-sky-300" />
+                      <span>https://{config.schoolWebsite}</span>
+                    </div>
+                  )}
+                </div>
               </div>
-              <p className="break-words text-[28px] font-black leading-snug text-white drop-shadow">
-                “{adminAnnouncement}”
-              </p>
-            </div>
-          )}
+            ) : (
+              <div className="animate-vip-banner mt-[14px] rounded-[26px] border-4 border-amber-300 bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 px-[26px] py-[18px] text-white shadow-[0_18px_50px_rgba(225,29,72,0.55)]">
+                <div className="mb-[6px] flex items-center gap-[12px]">
+                  <span className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white text-rose-600 shadow">
+                    <Megaphone className="h-[24px] w-[24px]" />
+                  </span>
+                  <span className="text-[20px] font-black uppercase tracking-[0.14em] text-amber-200">
+                    📢 PENGUMUMAN ADMIN LIVE
+                  </span>
+                </div>
+                <p className="break-words text-[28px] font-black leading-snug text-white drop-shadow">
+                  “{adminAnnouncement}”
+                </p>
+              </div>
+            ))}
 
           {/* Slim Pause Indicator when queue is manually paused without active banner */}
           {stagePaused && !adminAnnouncement && (
@@ -468,6 +559,18 @@ export function OverlayHud({
                   <span className="text-[12px] font-extrabold">SPMB 2026</span>
                 </div>
               </div>
+
+              {/* Official Real-Registration Reminder Footer Strip */}
+              {config.schoolWebsite && (
+                <div className="flex items-center justify-between bg-emerald-700 px-[28px] py-[10px] text-white">
+                  <span className="text-[17px] font-extrabold text-emerald-100">
+                    🎮 Simulasi Live • Mau daftar beneran?
+                  </span>
+                  <span className="text-[18px] font-black text-amber-300">
+                    🌐 {config.schoolWebsite} (atau klik Link di Bio!)
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>

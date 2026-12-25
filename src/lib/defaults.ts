@@ -81,6 +81,11 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   boardTitle: "SPMB 2026 — 5 JALUR JURUSAN",
   tiktokHandle: "smkabdinegaratuban",
   schoolWebsite: "spmb.smkabdinegaratuban.sch.id",
+  showQrCode: true,
+  autoPromoEnabled: true,
+  autoPromoIntervalMinutes: 4,
+  autoPromoText:
+    "Eh gaes, yang di game ini simulasi seru-seruan ya! Buat kamu yang mau daftar asli ke {schoolName}, langsung scan QR di layar, buka {website}, atau klik link di bio!",
   aiEnabled: true,
   geminiApiKey: "",
   geminiModel: "gemini-flash-lite-latest",

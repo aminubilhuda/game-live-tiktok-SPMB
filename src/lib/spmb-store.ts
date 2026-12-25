@@ -160,6 +160,26 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
         .trim()
         .replace(/^https?:\/\//i, "")
         .slice(0, 90) || fallback.schoolWebsite,
+    showQrCode:
+      typeof raw.showQrCode === "boolean" ? raw.showQrCode : fallback.showQrCode,
+    autoPromoEnabled:
+      typeof raw.autoPromoEnabled === "boolean"
+        ? raw.autoPromoEnabled
+        : fallback.autoPromoEnabled,
+    autoPromoIntervalMinutes: Math.max(
+      1,
+      Math.min(
+        30,
+        Number.parseInt(
+          String(raw.autoPromoIntervalMinutes ?? fallback.autoPromoIntervalMinutes),
+          10
+        ) || fallback.autoPromoIntervalMinutes
+      )
+    ),
+    autoPromoText:
+      String(raw.autoPromoText ?? fallback.autoPromoText)
+        .trim()
+        .slice(0, 260) || fallback.autoPromoText,
     aiEnabled:
       typeof raw.aiEnabled === "boolean" ? raw.aiEnabled : fallback.aiEnabled,
     geminiApiKey: String(raw.geminiApiKey ?? "").trim().slice(0, 140),

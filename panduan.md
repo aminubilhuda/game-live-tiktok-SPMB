@@ -58,7 +58,7 @@ Server akan berjalan pada alamat **`0.0.0.0:3000`** dan dapat diakses melalui:
 Buka **`http://localtest.me:3000`** di browser Anda.
 
 ### Panel Kiri (Admin Bicara Live, Kontrol Demo & Audio)
-- **📢 Admin Bicara Live (Interupsi Prioritas):** Ketik pesan langsung (misal *"Stop dulu yaa, cek website sekolah!"*), pilih suara **👩 Cewek** / **👨 Cowok**, lalu tekan `Enter` atau klik **`Bicara Sekarang`**. Seluruh antrean & suara AI lain otomatis langsung dijeda, bunyi bel pengumuman, tampil banner **`📢 PENGUMUMAN ADMIN LIVE`** di `/` & `/overlay`, lalu pesan admin dibacakan tuntas. Tersedia tombol 1-klik (`✋ Stop dulu`, `🌐 Cek Web`, `❤️ Tap Layar`), tombol **`⏸️ Jeda / ▶️ Lanjut`**, serta opsi **`Tahan jeda setelah selesai bicara`**.
+- **📢 Admin Bicara Live (Interupsi Prioritas) & Promo Daftar Asli:** Ketik pesan langsung (misal *"Stop dulu yaa, cek website sekolah!"*), pilih suara **👩 Cewek** / **👨 Cowok**, lalu tekan `Enter` atau klik **`Bicara Sekarang`**. Seluruh antrean & suara AI lain otomatis langsung dijeda, bunyi bel pengumuman, tampil banner **`📢 PENGUMUMAN ADMIN LIVE`** di `/` & `/overlay`, lalu pesan admin dibacakan tuntas. Dilengkapi tombol **`🎓 Promo Web`** (menampilkan banner resmi + **QR Code besar** menuju link pendaftaran asli), toggle cepat **`📱 QR Layar ON/OFF`**, serta **`⏱️ Auto-Promo Berkala`** (otomatis mengingatkan penonton daftar asli tiap beberapa menit saat antrean senggang).
 - **Mode Demo Otomatis (`Stop` / `Santai` / `Ramai` / `Viral`):** Simulasi pendaftar otomatis untuk mengetes tampilan sebelum Live.
 - **Tombol Tes Interaksi:**
   - `+BD`, `+AK`, `+PH`, `+RPL`, `+FARMASI` — tes komentar pendaftar per jurusan.

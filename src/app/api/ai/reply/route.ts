@@ -420,6 +420,8 @@ function buildFallbackReply(
     const text = (req.comment || "").toLowerCase();
     if (
       text.includes("daftar") ||
+      text.includes("asli") ||
+      text.includes("beneran") ||
       text.includes("biaya") ||
       text.includes("web") ||
       text.includes("link") ||
@@ -428,7 +430,7 @@ function buildFallbackReply(
       text.includes("alamat") ||
       text.includes("syarat")
     ) {
-      return `Gas Kak ${name}! Info lengkap pendaftaran ${schoolName} ada di ${website}. Balik lagi sambil ketik kode jurusanmu ya, sekarang ${officer} antar keluar dulu!`;
+      return `Gas Kak ${name}! Buat daftar asli ke ${schoolName}, langsung scan QR di layar atau buka ${website} ya! Sambil main, balik lagi ketik kode jurusanmu!`;
     }
 
     const shortComment = (req.comment || "").trim().slice(0, 38);
@@ -476,9 +478,9 @@ function buildFallbackReply(
 
   if (req.decision === "accepted") {
     return pick([
-      `Wih mantap banget Kak ${name}! Udah sah keterima di ${major} nih! Langsung gas ganti seragam Putih Abu-Abu sekarang!`,
-      `Asikkk Kak ${name}, ${officer} langsung ACC kamu masuk ${major} nih! Info daftar aslinya cek di ${website} ya!`,
-      `Gokil Kak ${name}, lolos mulus di ${major} ${schoolName}! Siap-siap jadi anak SMK paling kece deh!`,
+      `Wih mantap banget Kak ${name}, lolos simulasi di ${major}! Langsung ganti Putih Abu-Abu, dan buat daftar aslinya cek ${website} ya!`,
+      `Asikkk Kak ${name}, ${officer} langsung ACC kamu di ${major}! Buat daftar beneran ke ${schoolName}, tinggal scan QR atau buka ${website}!`,
+      `Gokil Kak ${name}, lolos mulus di ${major}! Siap jadi anak SMK kece, jangan lupa lanjut daftar aslinya di ${website} ya!`,
     ]);
   }
 
@@ -602,7 +604,8 @@ export async function POST(request: Request) {
     `Aturan balasan WAJIB:`,
     `- DILARANG KERAS memakai bahasa baku atau kaku! Jangan pernah pakai kata formal seperti "tidak", "sudah", "Anda", "silakan", "terima kasih banyak", "informasi", "apabila", "mengikuti", "memilih".`,
     `- WAJIB memakai bahasa obrolan sehari-hari yang akrab, santai, lucu, dan gaul sopan khas host TikTok Live Indonesia (pakai kata kayak: gak, udah, banget, nih, lho, dong, yuk, gas, deh, cuma, aja, emang, makasih, mantul, gokil, wih, lah, waduh) dan 100% SESUAI KARAKTER ${officer}!`,
-    `- Jika penonton bertanya info sekolah (jurusan, syarat, alamat, pendaftaran, beasiswa), jawab AKURAT sesuai Data Resmi Sekolah di atas tapi tetap pakai bahasa santai ngobrol (bukan gaya baca pengumuman); jangan mengarang data yang gak tertulis — arahkan ke ${config.schoolWebsite}.`,
+    `- Jika penonton bertanya info sekolah atau cara daftar beneran/asli (jurusan, syarat, alamat, pendaftaran, beasiswa), jawab AKURAT sesuai Data Resmi Sekolah di atas dengan bahasa santai ngobrol, dan ingatkan bahwa game ini simulasi — untuk daftar asli tinggal scan QR di layar, buka ${config.schoolWebsite}, atau klik link di bio.`,
+    `- Jika penonton DITERIMA di simulasi game, selain memberi selamat ganti seragam Putih Abu-Abu, sesekali selipkan ajakan santai untuk lanjut daftar aslinya di ${config.schoolWebsite}.`,
     `- Jika penonton bercanda, menggoda petugas, mau gantiin petugas, tanya makanan/seblak, curhat, mabar, atau sebut cita-cita tanpa menyebut jurusan, tanggapi dulu dengan sangat lucu sesuai sifat ${officer}, lalu selipkan saran jurusan yang cocok di ${config.schoolName} (dokter/kesehatan -> FARMASI, gamer/coding -> RPL, pengusaha/konten -> BD, bank/duit -> AK, chef/jajanan/travel -> PH) dan ajak ketik kode jurusannya!`,
     `- Maksimal 1-2 kalimat pendek (maks 28 kata) biar enak, cair, dan gak kepanjangan pas dibacain suara TTS.`,
     `- Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,

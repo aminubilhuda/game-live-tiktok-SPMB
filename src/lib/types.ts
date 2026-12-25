@@ -12,6 +12,10 @@ export interface SchoolConfig {
   boardTitle: string;
   tiktokHandle: string;
   schoolWebsite: string;
+  showQrCode: boolean;
+  autoPromoEnabled: boolean;
+  autoPromoIntervalMinutes: number;
+  autoPromoText: string;
   aiEnabled: boolean;
   geminiApiKey: string;
   geminiModel: string;
@@ -105,6 +109,7 @@ export interface StageSyncPayload {
   source?: string;
   message?: string;
   voice?: OfficerGender;
+  variant?: "admin" | "promo";
   paused?: boolean;
 }
 
