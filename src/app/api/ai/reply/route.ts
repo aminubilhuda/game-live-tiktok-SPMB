@@ -183,18 +183,78 @@ function getOfficerPersonaPrompt(
 }
 
 /**
- * Concise, varied, punchy Indonesian banter for general non-major comments (~7–14 words!).
- * Zero "Wah"/"Waduh" spam — straight to the joke & major tip!
+ * Rich, warm, hilarious, human-like Indonesian TikTok Live conversation engine!
+ * ALWAYS reacts genuinely to what the viewer actually said (never spits out dry major lists!)
+ * and stays strictly in-character for Pak Galak, Kak Teliti, and Bu Ramah.
  */
 function buildFunnyCareerSuggestion(
   comment: string,
   name: string,
   officer: string,
-  role: OfficerRoleKey
+  role: OfficerRoleKey,
+  schoolName: string,
+  website: string
 ): string | null {
   const c = comment.toLowerCase();
 
-  // 0. Mau gantiin / rebut jabatan petugas
+  // 0a. Mau bersekolah / mau daftar / mau masuk sini! (e.g. "bu saya mau bersekolah di sini")
+  if (
+    /\b(bersekolah|sekolah di sini|sekolah disini|masuk sini|masuk di sini|daftar di sini|daftar disini|pengen masuk|mau masuk|ingin masuk|mau sekolah|ingin sekolah|pengen sekolah|mau gabung|mau daftar)\b/i.test(
+      c
+    )
+  ) {
+    if (role === "galak") {
+      return pickFresh("want_school_galak", [
+        `Nah gitu dong semangat mau sekolah di ${schoolName} Kak ${name}! Tapi jangan cuma ngomong doang, buruan ketik jurusan incaranmu — BD, AK, PH, RPL, atau FARMASI!`,
+        `Boleh banget Kak ${name}, ${officer} suka nih yang niat sekolah di sini! Sekarang buktiin dulu dengan ketik kode jurusanmu di komen ya!`,
+      ]);
+    }
+    if (role === "teliti") {
+      return pickFresh("want_school_teliti", [
+        `Siap Kak ${name}, niat sekolah di ${schoolName} udah masuk catatan ${officer}! Tinggal satu langkah lagi, ketik jurusan favoritmu ya — BD, AK, PH, RPL, atau FARMASI!`,
+        `Mantap semangatnya Kak ${name}! Biar berkasmu bisa langsung diproses, ketik dulu mau pilih jurusan apa di komen ya!`,
+      ]);
+    }
+    return pickFresh("want_school_ramah", [
+      `Boleh banget dong Kak ${name}, ${officer} seneng banget dengernya! Tinggal pilih jurusan impianmu aja nih, ketik BD, AK, PH, RPL, atau FARMASI di komen ya!`,
+      `Yuk sini sekolah bareng ${officer} di ${schoolName} Kak ${name}! Kamu paling tertarik jurusan apa nih? Ketik kodenya di komen, buat daftar aslinya juga bisa cek ${website}!`,
+    ]);
+  }
+
+  // 0b. Salam / Assalamualaikum
+  if (/\b(assalamualaikum|asalamualaikum|assalamu|samlekum|salam)\b/i.test(c)) {
+    if (role === "galak") {
+      return `Waalaikumsalam Kak ${name}! Sopan banget nih, ${officer} suka! Langsung ketik jurusan pilihanmu ya — BD, AK, PH, RPL, atau FARMASI!`;
+    }
+    return `Waalaikumsalam warahmatullahi wabarakatuh Kak ${name}! Seneng banget disapa, yuk coba pilih jurusan favoritmu di komen ya!`;
+  }
+
+  // 0c. Masih SMP / kelas 7 / kelas 8 / masih SD / bingung pilih jurusan
+  if (/\b(masih smp|kelas 7|kelas 8|kelas 9|masih sd|masih kecil|belum lulus)\b/i.test(c)) {
+    return role === "galak"
+      ? `Semangat banget masih sekolah udah ngincar ${schoolName} Kak ${name}! Sambil latihan dulu, coba ketik jurusan impianmu di komen biar tahu lolos apa gak!`
+      : `Gemes banget udah punya rencana masuk ${schoolName} dari sekarang Kak ${name}! Yuk latihan antre dulu, ketik jurusan yang paling kamu suka ya!`;
+  }
+
+  if (/\b(bingung|enaknya jurusan apa|jurusan apa yang bagus|rekomendasi jurusan|saran jurusan)\b/i.test(c)) {
+    return `Santai gak usah bingung Kak ${name}! Kamu lebih suka ngoding di RPL, bisnis di BD, keuangan di AK, perhotelan di PH, atau kesehatan di FARMASI? Ketik aja salah satunya!`;
+  }
+
+  // 0d. Pujian / reaksi seru / sapaan akrab
+  if (/\b(keren|lucu|seru|bagus|mantap|gokil|cakep|cantik|ganteng|semangat|halo bu|halo pak|halo kak|hai bu|hai pak|selamat pagi|selamat siang|selamat sore|selamat malam)\b/i.test(c)) {
+    if (role === "galak") {
+      return pickFresh("greet_galak", [
+        `Bisa aja ngerayu ${officer} nih Kak ${name}! Kalau emang seru, buktiin dengan ketik kode jurusanmu sekarang, jangan cuma nonton doang!`,
+        `Makasih udah nyapa Kak ${name}! Biar gak cuma jadi penonton setia, yuk tes nyali ketik BD, AK, PH, RPL, atau FARMASI!`,
+      ]);
+    }
+    return pickFresh("greet_ramah", [
+      `Makasih banyak Kak ${name}, jadi makin semangat nih ${officer} jaga loket! Yuk ikutan seru-seruan antre, tinggal ketik jurusan favoritmu ya!`,
+      `Hai juga Kak ${name}, seneng banget kamu mampir ke live ${schoolName}! Yuk cobain ketik kode jurusan impianmu di komen!`,
+    ]);
+  }
+
+  // 0e. Mau gantiin / rebut jabatan petugas
   if (
     /\b(gantiin|gantikan|menggantikan|ganti|rebut|pecat|geser|kursi|jabatan|jadi petugas|jadi panitia|jaga meja|jaga loket|tuker|tukar|ambil alih)\b/i.test(
       c
@@ -360,7 +420,14 @@ function buildFallbackReply(
   const isGeneralGuest = !req.majorCode && !req.majorName && !req.isVip;
   if (isGeneralGuest) {
     if (req.comment) {
-      const careerJoke = buildFunnyCareerSuggestion(req.comment, name, officer, role);
+      const careerJoke = buildFunnyCareerSuggestion(
+        req.comment,
+        name,
+        officer,
+        role,
+        schoolName,
+        website
+      );
       if (careerJoke) return careerJoke;
     }
 
@@ -368,7 +435,7 @@ function buildFallbackReply(
       ? findMatchingKnowledgeFact(req.comment, systemPrompt, schoolName)
       : null;
     if (matchedFact) {
-      return `${matchedFact}. Cek lengkapnya di ${website} ya ${name}!`;
+      return `Siap Kak ${name}, ${officer} bantu jawab ya! ${matchedFact}. Info lengkapnya bisa cek di ${website} atau langsung ketik jurusan favoritmu di komen!`;
     }
 
     const text = (req.comment || "").toLowerCase();
@@ -384,24 +451,30 @@ function buildFallbackReply(
       text.includes("alamat") ||
       text.includes("syarat")
     ) {
-      return `Buat daftar asli ke ${schoolName}, langsung scan QR atau buka ${website} ya ${name}!`;
+      return `Siap Kak ${name}, buat pendaftaran asli ke ${schoolName} gampang banget — tinggal scan QR di layar atau buka ${website} ya! Sambil main, ketik jurusan favoritmu di komen!`;
     }
 
+    const shortEcho = (req.comment || "").trim().slice(0, 42);
     if (role === "galak") {
       return pickFresh("guest_galak", [
-        `Kode jurusannya mana ${name}? Keluar dulu, balik lagi ketik BD, AK, PH, RPL, atau FARMASI!`,
-        `Jangan cuma mampir doang ${name}, ketik kode jurusanmu biar bisa masuk!`,
+        shortEcho
+          ? `Datang ke meja ${officer} malah bilang ${shortEcho} nih Kak ${name}! Kode jurusannya mana? Keluar dulu, balik lagi ketik BD, AK, PH, RPL, atau FARMASI!`
+          : `Jangan cuma mampir doang Kak ${name}, buruan ketik kode jurusanmu biar bisa masuk!`,
+        `Ada-ada aja nih Kak ${name}! ${officer} anterin keluar dulu ya, nanti balik lagi sambil sebut jurusan favoritmu!`,
       ]);
     }
     if (role === "teliti") {
       return pickFresh("guest_teliti", [
-        `Di catatan ${officer} kode jurusanmu belum ada nih ${name}. Coba ketik jurusannya ya!`,
-        `Belum pilih jurusan ya ${name}? Balik lagi sambil ketik BD, AK, PH, RPL, atau FARMASI.`,
+        shortEcho
+          ? `Catatan ${officer} baca komen ${shortEcho} dari Kak ${name}, tapi kode jurusannya belum tertulis nih! Nanti balik lagi ketik BD, AK, PH, RPL, atau FARMASI ya!`
+          : `Belum pilih jurusan ya Kak ${name}? Balik lagi sambil ketik BD, AK, PH, RPL, atau FARMASI.`,
       ]);
     }
     return pickFresh("guest_ramah", [
-      `Makasih udah mampir ${name}! Nanti balik lagi ketik kode jurusanmu ya.`,
-      `Santai ${name}, habis ini coba ketik BD, AK, PH, RPL, atau FARMASI di komen!`,
+      shortEcho
+        ? `Asyik banget sih Kak ${name} bilang ${shortEcho}! Biar bisa langsung resmi masuk bareng ${officer}, nanti balik lagi ketik jurusan favoritmu ya!`
+        : `Seneng banget kamu mampir Kak ${name}! Nanti balik lagi sambil ketik kode jurusan favoritmu ya.`,
+      `Makasih udah ngobrol sama ${officer} Kak ${name}! Habis ini coba ketik BD, AK, PH, RPL, atau FARMASI biar bisa ganti seragam SMK!`,
     ]);
   }
 
@@ -640,11 +713,12 @@ export async function POST(request: Request) {
     `Nama penonton: Kak ${body.nickname || "Sobat"} | Komentar: "${body.comment || "-"}"`,
     `Situasi: ${verdictDesc}`,
     `ATURAN GAYA BICARA:`,
-    `1. BEBAS BERCANDA & ROASTING SANTAI (1–2 kalimat lepas, sekitar 12–28 kata) supaya seru dan lucu saat live — tidak kaku tapi juga tidak berpidato panjang.`,
-    `2. DILARANG memulai kalimat dengan kata klise: "Wah", "Waduh", "Wih", "Aduh", "Halo", "Hai", "Asik". ${styleHint}`,
-    `3. Wajib bahasa ngobrol sehari-hari (gak, udah, bener, nih, lah, deh, yuk, gas) — bukan bahasa baku/formal.`,
-    `4. Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
-    `5. Jika penonton tanya info sekolah / cara daftar beneran, jawab akurat sesuai DATA SEKOLAH + sebut ${config.schoolWebsite}.`,
+    `1. WAJIB TANGGAPI DULU ISI/MAKSUD KOMENTAR PENONTON secara hangat, manusiawi, atau kocak! DILARANG KERAS menjawab kaku atau cuma menyebut daftar kode jurusan (contoh SALAH: "AK, BD, PH, RPL, FARMASI"). Contoh BENAR kalau ada yang bilang "bu saya mau bersekolah di sini": "Boleh banget dong Kak, Bu Ramah seneng dengernya! Kamu paling tertarik jurusan apa nih, tinggal ketik BD, AK, PH, RPL, atau FARMASI ya!"`,
+    `2. BEBAS BERCANDA & ROASTING SANTAI (1–2 kalimat lepas, sekitar 14–30 kata) supaya seru dan hidup saat live — tidak kaku tapi juga tidak berpidato panjang.`,
+    `3. DILARANG memulai kalimat dengan kata klise: "Wah", "Waduh", "Wih", "Aduh", "Halo", "Hai", "Asik". ${styleHint}`,
+    `4. Wajib bahasa ngobrol sehari-hari (gak, udah, bener, nih, lah, deh, yuk, gas) — bukan bahasa baku/formal.`,
+    `5. Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
+    `6. Jika penonton tanya info sekolah / cara daftar beneran, jawab ramah & akurat sesuai DATA SEKOLAH + sebut ${config.schoolWebsite}.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -654,7 +728,7 @@ export async function POST(request: Request) {
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const generationConfig: Record<string, unknown> = {
       temperature: 0.95,
-      maxOutputTokens: 130,
+      maxOutputTokens: 150,
     };
     if (/gemini-2\.5/i.test(targetModel)) {
       generationConfig.thinkingConfig = { thinkingBudget: 0 };
@@ -720,11 +794,17 @@ export async function POST(request: Request) {
       rawReply = rawReply.charAt(0).toUpperCase() + rawReply.slice(1);
     }
 
+    // Guard against overly dry/bare replies (e.g. just listing "AK, BD, PH, RPL, FARMASI" with no warm reaction!)
+    const strippedMajorOnly = rawReply
+      .replace(/\b(bd|ak|ph|rpl|farmasi|dan|atau)\b/gi, "")
+      .replace(/[^a-zA-Z]/g, "");
+    const isDryList = rawReply.length < 18 || strippedMajorOnly.length < 10;
+
     return Response.json(
       {
         ok: true,
-        source: rawReply ? "gemini" : "local-fallback",
-        reply: rawReply ? rawReply.slice(0, 210) : fallbackText,
+        source: rawReply && !isDryList ? "gemini" : "local-fallback",
+        reply: rawReply && !isDryList ? rawReply.slice(0, 220) : fallbackText,
       },
       { status: 200, headers: CORS_HEADERS }
     );
