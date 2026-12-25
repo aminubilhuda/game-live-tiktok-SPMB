@@ -1927,7 +1927,7 @@ export default function StudioControlPage() {
                     </div>
                     <div className="flex gap-2">
                       <select
-                        value={draftConfig.geminiModel || "gemini-2.5-flash"}
+                        value={draftConfig.geminiModel || "gemini-flash-lite-latest"}
                         onChange={(e) =>
                           setDraftConfig({
                             ...draftConfig,
@@ -1936,9 +1936,10 @@ export default function StudioControlPage() {
                         }
                         className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[11px] text-slate-100 focus:border-amber-400 focus:outline-none"
                       >
-                        <option value="gemini-2.5-flash">gemini-2.5-flash (Cepat)</option>
-                        <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Ultra Cepat)</option>
-                        <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                        <option value="gemini-flash-lite-latest">gemini-flash-lite-latest (Tercepat ~1,2s)</option>
+                        <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ultra Cepat ~1,1s)</option>
+                        <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Cepat &amp; Cerdas)</option>
+                        <option value="gemini-2.5-flash">gemini-2.5-flash (Standar)</option>
                       </select>
                       <button
                         type="button"

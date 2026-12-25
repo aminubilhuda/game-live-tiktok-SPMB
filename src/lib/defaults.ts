@@ -83,7 +83,7 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   schoolWebsite: "spmb.smkabdinegaratuban.sch.id",
   aiEnabled: true,
   geminiApiKey: "",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-flash-lite-latest",
   aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
   officers: OFFICER_PROFILES.map((o) => ({
     ...o,

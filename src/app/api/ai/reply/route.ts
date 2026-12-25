@@ -611,28 +611,45 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join("\n");
 
-  try {
+  const invokeGemini = async (targetModel: string, timeoutMs: number) => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3800);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.88,
+      maxOutputTokens: 160,
+    };
+    if (/gemini-2\.5/i.test(targetModel)) {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          targetModel
+        )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig,
+          }),
+        }
+      );
+      return res;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.85,
-            maxOutputTokens: 110,
-          },
-        }),
-      }
-    );
-    clearTimeout(timeout);
+  try {
+    const timeoutMs = body.testMode ? 9000 : 5500;
+    let res = await invokeGemini(model, timeoutMs);
+
+    // If a deprecated/retired model returns 404, seamlessly retry with gemini-flash-lite-latest!
+    if (res.status === 404 && model !== "gemini-flash-lite-latest") {
+      res = await invokeGemini("gemini-flash-lite-latest", timeoutMs);
+    }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
@@ -641,7 +658,7 @@ export async function POST(request: Request) {
           ok: true,
           source: "local-fallback",
           reply: fallbackText,
-          geminiError: `HTTP ${res.status}: ${errText.slice(0, 120)}`,
+          geminiError: `HTTP ${res.status}: ${errText.slice(0, 140)}`,
         },
         { status: 200, headers: CORS_HEADERS }
       );
