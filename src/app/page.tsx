@@ -338,7 +338,7 @@ export default function StudioControlPage() {
       .trim();
     const viewerLine =
       event.type === "comment" && event.comment
-        ? `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`
+        ? `Nih kata Kak ${cleanName}, ${event.comment.slice(0, 90)}`
         : null;
     const shouldSpeak =
       ttsRef.current &&
@@ -1211,7 +1211,7 @@ export default function StudioControlPage() {
                     audioEngine.unlock();
                     if (sfxEnabled) audioEngine.playStampChime();
                     ttsEngine.enqueueText(
-                      `Halo calon siswa ${config.schoolName}! Saya Bu Ramah, yuk ketik jurusanmu di komentar!`,
+                      `Hai gaes! Bareng Bu Ramah nih di ${config.schoolName}! Yuk cepetan ketik jurusan favoritmu di komen, seru banget lho!`,
                       2,
                       true,
                       "female"
@@ -1227,7 +1227,7 @@ export default function StudioControlPage() {
                     audioEngine.unlock();
                     if (sfxEnabled) audioEngine.playRejectBuzzer();
                     ttsEngine.enqueueText(
-                      `Perhatian! Saya Pak Galak ${config.schoolName}! Siapkan berkasmu atau siap-siap masuk kurungan!`,
+                      `Woy dengerin nih! Pak Galak lagi jaga meja di ${config.schoolName}! Berkasmu udah beres belum? Kalau belum, siap-siap masuk kurungan ya!`,
                       2,
                       true,
                       "male"

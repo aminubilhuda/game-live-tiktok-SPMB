@@ -360,22 +360,22 @@ function buildFallbackReply(
       ? findMatchingKnowledgeFact(req.comment, systemPrompt, schoolName)
       : null;
     if (fact) {
-      return `Halo Kak ${name}, ${officer} bantu jawab ya! ${fact}. Info lengkap ada di ${website}!`;
+      return `Hai Kak ${name}, ${officer} bantu spill nih! ${fact}. Cek lengkapnya di ${website} ya!`;
     }
-    return `Halo dari ${officer} ${schoolName}! Siap jawab komentar penonton berdasarkan data sekolah, cek info lengkap di ${website}!`;
+    return `Hai gaes dari ${officer} ${schoolName}! Siap nyautin komen kalian pake gaya santai nih, cek juga info di ${website} ya!`;
   }
 
   if (req.isVip && req.eventType === "gift") {
     return pick([
-      `Wah makasih banget Kak ${name} atas ${req.giftName || "hadiahnya"}! Langsung masuk jalur Beasiswa VIP ${major}, plus dua poin!`,
-      `Sultan hadir! Terima kasih Kak ${name}! Auto lolos VIP ${major} plus petugas joget!`,
+      `Wih gokil, makasih banget Kak ${name} buat ${req.giftName || "giftnya"}! Langsung auto lolos Beasiswa VIP ${major}, plus dua poin nih!`,
+      `Sultan hadir nih gaes! Makasih banyak Kak ${name}! Auto masuk VIP ${major} plus petugas langsung joget!`,
     ]);
   }
 
   if (req.isVip && req.eventType === "follow") {
     return pick([
-      `Mantap Kak ${name} sudah follow! Jalur Prestasi VIP ${major} langsung kebuka lebar buat kamu!`,
-      `Selamat datang Kak ${name}! Karena sudah follow, langsung resmi jadi siswa VIP ${major}!`,
+      `Mantul banget Kak ${name} udah follow! Jalur Prestasi VIP ${major} langsung kebuka lebar buat kamu nih!`,
+      `Asikkk makasih udah follow Kak ${name}! Langsung sah jadi anak VIP ${major} dong!`,
     ]);
   }
 
@@ -443,31 +443,31 @@ function buildFallbackReply(
   if (req.decision === "rejected") {
     if (req.rejectionStyle === "cage") {
       return pick([
-        `Waduh Kak ${name}, map berkasnya ketinggalan di rumah! Masuk kurungan dulu ya, komen lagi atau follow biar bebas VIP!`,
-        `Aduh Kak ${name}, ${officer} bilang pas fotonya masih pakai filter TikTok! Masuk penjara berkas dulu deh!`,
+        `Yah Kak ${name}, map berkasmu ketinggalan di rumah tuh! Masuk kurungan dulu deh, komen lagi atau follow biar bebas VIP!`,
+        `Aduh Kak ${name}, kata ${officer} pas fotonya masih pake filter TikTok nih! Masuk penjara berkas dulu ya!`,
       ]);
     }
     if (req.rejectionStyle === "ufo") {
       return pick([
-        `Gawat Kak ${name}! ${officer} manggil UFO buat jemput kamu karena berkas belum lengkap! Follow biar langsung VIP!`,
-        `Waduh Kak ${name}, kamu terlalu keren sampai diculik UFO! Komen lagi atau daftar resmi di ${website}!`,
+        `Waduh gawat Kak ${name}! ${officer} udah manggil UFO buat jemput kamu nih! Follow yuk biar langsung lolos VIP!`,
+        `Haha Kak ${name}, kamu terlalu kece sampai dijemput UFO nih! Komen lagi atau cek daftarnya di ${website} ya!`,
       ]);
     }
     return pick([
-      `Waduh Kak ${name}, ${officer} lagi galak nih! Terbang dulu ke langit, komen lagi atau follow biar anti tendang!`,
-      `Maaf Kak ${name}, berkasnya belum cocok sama ${officer}! Meluncur dulu ke angkasa ya!`,
+      `Waduh Kak ${name}, ${officer} lagi gak mood nih! Terbang dulu ya ke langit, komen lagi atau follow biar anti tendang!`,
+      `Yah maaf banget Kak ${name}, berkasnya belum cocok sama ${officer} nih! Meluncur dulu ke angkasa ya!`,
     ]);
   }
 
   if (req.decision === "accepted") {
     return pick([
-      `Keren Kak ${name}! Kamu resmi diterima di ${major}! Langsung ganti seragam Putih Abu-Abu sekarang!`,
-      `Selamat Kak ${name}, ${officer} langsung ACC berkasmu untuk ${major}! Info daftar resmi ada di ${website}!`,
-      `Mantap banget Kak ${name}! Selamat bergabung di ${major} ${schoolName}, siap jadi siswa kece!`,
+      `Wih mantap banget Kak ${name}! Udah sah keterima di ${major} nih! Langsung gas ganti seragam Putih Abu-Abu sekarang!`,
+      `Asikkk Kak ${name}, ${officer} langsung ACC kamu masuk ${major} nih! Info daftar aslinya cek di ${website} ya!`,
+      `Gokil Kak ${name}, lolos mulus di ${major} ${schoolName}! Siap-siap jadi anak SMK paling kece deh!`,
     ]);
   }
 
-  return `Halo Kak ${name}! Yuk pilih jurusan favoritmu di ${schoolName}, ketik BD, AK, PH, RPL, atau FARMASI di komentar!`;
+  return `Hai Kak ${name}! Yuk gas pilih jurusan favoritmu di ${schoolName}, ketik BD, AK, PH, RPL, atau FARMASI di komen ya!`;
 }
 
 export async function OPTIONS() {
@@ -564,10 +564,11 @@ export async function POST(request: Request) {
     `Komentar / pertanyaan penonton: "${body.comment || "(tidak ada komentar)"}"`,
     `Konteks adegan saat ini: ${verdictDesc}`,
     `Aturan balasan WAJIB:`,
-    `- WAJIB menjawab 100% SESUAI KARAKTER ${officer} di atas — santai, lucu, enjoy, akrab, dan TIDAK kaku! Jangan pernah pakai bahasa formal robot.`,
-    `- Jika penonton bertanya info sekolah (jurusan, syarat, alamat, pendaftaran, beasiswa), jawab AKURAT sesuai Data Resmi Sekolah di atas dengan gaya khas ${officer}; jangan mengarang data yang tidak tertulis — arahkan ke ${config.schoolWebsite}.`,
+    `- DILARANG KERAS memakai bahasa baku atau kaku! Jangan pernah pakai kata formal seperti "tidak", "sudah", "Anda", "silakan", "terima kasih banyak", "informasi", "apabila", "mengikuti", "memilih".`,
+    `- WAJIB memakai bahasa obrolan sehari-hari yang akrab, santai, lucu, dan gaul sopan khas host TikTok Live Indonesia (pakai kata kayak: gak, udah, banget, nih, lho, dong, yuk, gas, deh, cuma, aja, emang, makasih, mantul, gokil, wih, lah, waduh) dan 100% SESUAI KARAKTER ${officer}!`,
+    `- Jika penonton bertanya info sekolah (jurusan, syarat, alamat, pendaftaran, beasiswa), jawab AKURAT sesuai Data Resmi Sekolah di atas tapi tetap pakai bahasa santai ngobrol (bukan gaya baca pengumuman); jangan mengarang data yang gak tertulis — arahkan ke ${config.schoolWebsite}.`,
     `- Jika penonton bercanda, menggoda petugas, mau gantiin petugas, tanya makanan/seblak, curhat, mabar, atau sebut cita-cita tanpa menyebut jurusan, tanggapi dulu dengan sangat lucu sesuai sifat ${officer}, lalu selipkan saran jurusan yang cocok di ${config.schoolName} (dokter/kesehatan -> FARMASI, gamer/coding -> RPL, pengusaha/konten -> BD, bank/duit -> AK, chef/jajanan/travel -> PH) dan ajak ketik kode jurusannya!`,
-    `- Maksimal 1-2 kalimat pendek (maks 30 kata) agar enak langsung dibacakan suara TTS.`,
+    `- Maksimal 1-2 kalimat pendek (maks 28 kata) biar enak, cair, dan gak kepanjangan pas dibacain suara TTS.`,
     `- Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
     `- Jika ditolak, goda dengan alasan lucu singkat sesuai karakter ${officer} lalu sebutkan nasib kocaknya (ditendang / masuk kurungan / dijemput UFO).`,
   ]

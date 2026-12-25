@@ -35,6 +35,78 @@ function sanitizeText(input: string): string {
     .slice(0, 260);
 }
 
+/**
+ * Converts formal/baku Indonesian words into warm, casual everyday spoken Indonesian
+ * and clarifies acronyms so Google ID / Neural TTS sounds natural, friendly & akrab!
+ */
+function casualizeForSpeech(input: string, isViewerComment: boolean): string {
+  let out = sanitizeText(input);
+
+  // Clean natural Indonesian pronunciation for common school/live acronyms
+  out = out
+    .replace(/\bVIP\b/gi, "vi ai pi")
+    .replace(/\bACC\b/g, "a ce ce")
+    .replace(/\bSPMB\b/gi, "es pe em be")
+    .replace(/\bSMK\b/gi, "es em ka")
+    .replace(/\bLPKKK\b/gi, "el pe ka")
+    .replace(/\bLPKK\b/gi, "el pe ka")
+    .replace(/\bRPL\b/g, "er pe el")
+    .replace(/\bBD\b/g, "be de")
+    .replace(/\bAK\b/g, "a ka")
+    .replace(/\bPH\b/g, "pe ha")
+    .replace(/\bIT\b/g, "ai ti")
+    .replace(/\bUFO\b/gi, "yu ef o")
+    .replace(/\bFYP\b/gi, "ef ye pe");
+
+  // Keep viewer's own words intact; only casualize Officer / host replies!
+  if (isViewerComment) {
+    return out;
+  }
+
+  const replacements: Array<[RegExp, string]> = [
+    [/\bterima kasih banyak\b/gi, "makasih banyak"],
+    [/\bterima kasih\b/gi, "makasih"],
+    [/\bterlebih dahulu\b/gi, "dulu"],
+    [/\bapabila\b/gi, "kalau"],
+    [/\bjika\b/gi, "kalau"],
+    [/\btidak\b/gi, "gak"],
+    [/\bsudah\b/gi, "udah"],
+    [/\btetapi\b/gi, "tapi"],
+    [/\bnamun\b/gi, "tapi"],
+    [/\bmengapa\b/gi, "kenapa"],
+    [/\bbagaimana\b/gi, "gimana"],
+    [/\bapakah\b/gi, "apa"],
+    [/\bsaja\b/gi, "aja"],
+    [/\bhanya\b/gi, "cuma"],
+    [/\bseperti\b/gi, "kayak"],
+    [/\bmemang\b/gi, "emang"],
+    [/\bbegini\b/gi, "gini"],
+    [/\bbegitu\b/gi, "gitu"],
+    [/\bsedikit\b/gi, "dikit"],
+    [/\bsilakan\b/gi, "yuk"],
+    [/\bsilahkan\b/gi, "yuk"],
+    [/\bsegera\b/gi, "cepetan"],
+    [/\banda\b/gi, "kamu"],
+    [/\binformasi\b/gi, "info"],
+    [/\bdapat\b/gi, "bisa"],
+    [/\bsangat\b/gi, "bener-bener"],
+    [/\bharus\b/gi, "kudu"],
+    [/\bberikut\b/gi, "ini"],
+    [/\bmelihat\b/gi, "liat"],
+    [/\bmemberi\b/gi, "ngasih"],
+    [/\bmemberikan\b/gi, "ngasih"],
+    [/\bmemilih\b/gi, "milih"],
+    [/\bmendaftar\b/gi, "daftar"],
+    [/\bmengikuti\b/gi, "ngikutin"],
+  ];
+
+  for (const [pattern, replacement] of replacements) {
+    out = out.replace(pattern, replacement);
+  }
+
+  return out.replace(/\s+/g, " ").trim();
+}
+
 /** Splits text into natural chunks <= 175 chars for Google ID TTS without breaking words. */
 function splitChunks(text: string, maxLen = 175): string[] {
   if (text.length <= maxLen) return [text];
@@ -167,7 +239,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const cleanText = sanitizeText(body.text || "");
+  const isViewer = (body.gender || "").toLowerCase().startsWith("viewer");
+  const cleanText = casualizeForSpeech(body.text || "", isViewer);
   if (!cleanText) {
     return Response.json(
       { ok: false, error: "Empty text" },

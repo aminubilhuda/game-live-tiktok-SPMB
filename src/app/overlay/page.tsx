@@ -191,7 +191,7 @@ export default function OverlayPage() {
       .trim();
     const viewerLine =
       event.type === "comment" && event.comment
-        ? `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`
+        ? `Nih kata Kak ${cleanName}, ${event.comment.slice(0, 90)}`
         : null;
 
     return fetchAiOfficerReply(event).then((ai) => {
