@@ -29,6 +29,8 @@ function createInitialStats(): SessionStats {
     officerMode: "normal",
     majorCounts,
     leaderMajorId: null,
+    blockedSpamCount: 0,
+    lastBlockedReason: null,
     recentLogs: [],
   };
 }
@@ -98,6 +100,17 @@ export function useSpmbStream(options?: UseSpmbStreamOptions) {
             stats: SessionStats;
           };
           setConfig(payload.config);
+          setStats(payload.stats);
+        } catch {
+          // Ignore
+        }
+      });
+
+      es.addEventListener("stats", (e) => {
+        try {
+          const payload = JSON.parse((e as MessageEvent).data) as {
+            stats: SessionStats;
+          };
           setStats(payload.stats);
         } catch {
           // Ignore

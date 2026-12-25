@@ -76,6 +76,27 @@ export const DEFAULT_AI_SYSTEM_PROMPT = `DATA RESMI SMK ABDI NEGARA TUBAN (SPMB 
 - Beasiswa & Prestasi: Tersedia jalur prestasi akademik/non-akademik dan jalur beasiswa untuk siswa berprestasi.
 - Gaya Jawab: DILARANG pakai bahasa baku/formal! Pakai bahasa obrolan sehari-hari yang akrab, santai, lucu, dan enjoy (gak, udah, banget, nih, lho, dong, yuk, gas, makasih, gokil) khas host TikTok Live anak SMK. Kalau penonton bercanda atau tanya hal nyeleneh (misal "pak seblak ada?"), ikutin candaannya dulu dengan kocak baru selipkan ajakan pilih jurusan atau cek website resmi.`;
 
+export const DEFAULT_BLOCKED_WORDS: string[] = [
+  "slot",
+  "judol",
+  "judi",
+  "togel",
+  "gacor77",
+  "maxwin",
+  "zeus",
+  "http://",
+  "https://",
+  "wa.me",
+  "bit.ly",
+  "anjing",
+  "bangsat",
+  "kontol",
+  "memek",
+  "ngentot",
+  "bajingan",
+  "asu",
+];
+
 export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   schoolName: "SMK Abdi Negara Tuban",
   boardTitle: "SPMB 2026 — 5 JALUR JURUSAN",
@@ -90,6 +111,11 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   geminiApiKey: "",
   geminiModel: "gemini-flash-lite-latest",
   aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+  spamProtectionEnabled: true,
+  commentCooldownSeconds: 25,
+  oneAcceptedPerUser: true,
+  onlyMajorComments: false,
+  blockedWords: [...DEFAULT_BLOCKED_WORDS],
   officers: OFFICER_PROFILES.map((o) => ({
     ...o,
     laneIndices: [...o.laneIndices],
@@ -141,6 +167,7 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
 export function cloneDefaultConfig(): SchoolConfig {
   return {
     ...DEFAULT_SCHOOL_CONFIG,
+    blockedWords: [...DEFAULT_SCHOOL_CONFIG.blockedWords],
     officers: DEFAULT_SCHOOL_CONFIG.officers.map((o) => ({
       ...o,
       laneIndices: [...o.laneIndices],

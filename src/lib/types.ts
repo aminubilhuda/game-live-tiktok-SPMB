@@ -20,6 +20,11 @@ export interface SchoolConfig {
   geminiApiKey: string;
   geminiModel: string;
   aiSystemPrompt: string;
+  spamProtectionEnabled: boolean;
+  commentCooldownSeconds: number;
+  oneAcceptedPerUser: boolean;
+  onlyMajorComments: boolean;
+  blockedWords: string[];
   officers: OfficerProfile[];
   majors: MajorConfig[];
 }
@@ -93,6 +98,8 @@ export interface SessionStats {
   officerMode: OfficerMode;
   majorCounts: Record<string, number>;
   leaderMajorId: string | null;
+  blockedSpamCount: number;
+  lastBlockedReason: string | null;
   recentLogs: SpmbEvent[];
 }
 
@@ -123,6 +130,7 @@ export type SsePayload =
   | { kind: "snapshot"; data: SseSnapshot }
   | { kind: "event"; data: { event: SpmbEvent; stats: SessionStats } }
   | { kind: "config"; data: { config: SchoolConfig; stats: SessionStats } }
+  | { kind: "stats"; data: { stats: SessionStats } }
   | { kind: "reset"; data: { stats: SessionStats } }
   | { kind: "stage_sync"; data: StageSyncPayload };
 

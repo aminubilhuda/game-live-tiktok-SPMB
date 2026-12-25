@@ -1547,6 +1547,26 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             // VIP jumps right to the front of pending queue!
             pendingEvents.unshift(event);
           } else {
+            // 1 account can never stack duplicate 3D characters at the desk or in the queue!
+            const uid = (event.uniqueId || "").toLowerCase();
+            if (uid) {
+              const alreadyActive =
+                runtime.active &&
+                !runtime.active.isVip &&
+                runtime.active.event.uniqueId.toLowerCase() === uid;
+              const alreadyQueued = pendingEvents.some(
+                (p) => !p.isVip && p.uniqueId.toLowerCase() === uid
+              );
+              if (alreadyActive || alreadyQueued) {
+                return;
+              }
+            }
+
+            // When Live gets busy (>= 5 queued), prioritize genuine 5-major applicants over non-major guest comments!
+            if (!event.majorId && pendingEvents.length >= 5) {
+              return;
+            }
+
             if (pendingEvents.length >= MAX_PENDING_QUEUE) {
               pendingEvents.shift();
             }

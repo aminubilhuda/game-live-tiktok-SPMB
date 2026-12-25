@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Send,
   Settings2,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -106,6 +107,7 @@ export default function StudioControlPage() {
   // Custom comment test form
   const [customUser, setCustomUser] = useState("Rani Tuban");
   const [customComment, setCustomComment] = useState("Daftar RPL kak!");
+  const [customFeedback, setCustomFeedback] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
   // Admin Priority Live Talk (Interrupt & Pause Queue!)
@@ -142,6 +144,7 @@ export default function StudioControlPage() {
   // Settings modal draft form + AI test state
   const [draftConfig, setDraftConfig] = useState<SchoolConfig | null>(null);
   const [keywordInputs, setKeywordInputs] = useState<Record<string, string>>({});
+  const [blockedWordsInput, setBlockedWordsInput] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [aiTestQuestion, setAiTestQuestion] = useState(
@@ -330,6 +333,7 @@ export default function StudioControlPage() {
       kwMap[m.id] = m.keywords.join(", ");
     }
     setKeywordInputs(kwMap);
+    setBlockedWordsInput((config.blockedWords ?? []).join(", "));
     setSaveNotice(null);
     setSettingsOpen(true);
   };
@@ -337,16 +341,20 @@ export default function StudioControlPage() {
   const tikFinity = useTikFinityWebSocket();
 
   const postSimulatedEvent = useCallback(
-    async (payload: Record<string, unknown>) => {
+    async (
+      payload: Record<string, unknown>
+    ): Promise<{ blocked?: boolean; blockReason?: string } | null> => {
       audioEngine.unlock();
       try {
-        await fetch("/api/tiktok/event", {
+        const res = await fetch("/api/tiktok/event", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
+        if (!res.ok) return null;
+        return (await res.json()) as { blocked?: boolean; blockReason?: string };
       } catch {
-        // Ignore transient network error
+        return null;
       }
     },
     []
@@ -707,8 +715,9 @@ export default function StudioControlPage() {
     e.preventDefault();
     if (!customComment.trim() || sending) return;
     setSending(true);
+    setCustomFeedback(null);
     const displayName = customUser.trim() || "Siswa Baru";
-    await postSimulatedEvent({
+    const result = await postSimulatedEvent({
       type: "comment",
       uniqueId: displayName.toLowerCase().replace(/\s+/g, "_"),
       nickname: displayName,
@@ -722,6 +731,9 @@ export default function StudioControlPage() {
       ),
       comment: customComment.trim(),
     });
+    if (result?.blocked) {
+      setCustomFeedback(`🛡️ Diblokir Anti-Spam: ${result.blockReason || "Spam"}`);
+    }
     setSending(false);
   };
 
@@ -769,6 +781,10 @@ export default function StudioControlPage() {
 
     const prepared: SchoolConfig = {
       ...draftConfig,
+      blockedWords: blockedWordsInput
+        .split(",")
+        .map((w) => w.trim().toLowerCase())
+        .filter(Boolean),
       majors: draftConfig.majors.map((m) => ({
         ...m,
         keywords: (keywordInputs[m.id] ?? m.keywords.join(", "))
@@ -820,6 +836,7 @@ export default function StudioControlPage() {
             kwMap[m.id] = m.keywords.join(", ");
           }
           setKeywordInputs(kwMap);
+          setBlockedWordsInput((data.config.blockedWords ?? []).join(", "));
         }
       }
       setSaveNotice("Konfigurasi dikembalikan ke default SMK Abdi Negara Tuban.");
@@ -1353,6 +1370,11 @@ export default function StudioControlPage() {
                     </button>
                   ))}
                 </div>
+                {customFeedback && (
+                  <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10px] font-bold text-amber-200">
+                    {customFeedback}
+                  </p>
+                )}
               </form>
             )}
           </section>
@@ -1678,6 +1700,43 @@ export default function StudioControlPage() {
             })}
           </div>
 
+          {/* Compact Anti-Spam Live Bar (1-click Only-Major toggle + Blocked Spam Counter) */}
+          <div className="flex shrink-0 items-center justify-between gap-1.5 rounded-xl border border-emerald-500/30 bg-slate-950/75 px-2.5 py-1.5">
+            <div
+              className="flex min-w-0 items-center gap-1.5 text-[10px]"
+              title={stats.lastBlockedReason || "Proteksi anti-spam aktif"}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span className="truncate font-bold text-slate-300">
+                Spam diblokir:{" "}
+                <strong className="font-mono text-amber-300">
+                  {stats.blockedSpamCount ?? 0}
+                </strong>
+                {stats.lastBlockedReason ? (
+                  <span className="ml-1 text-[9px] text-slate-400">
+                    ({stats.lastBlockedReason})
+                  </span>
+                ) : null}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void handleQuickPatchConfig({
+                  onlyMajorComments: !(config.onlyMajorComments ?? false),
+                })
+              }
+              className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold transition ${
+                config.onlyMajorComments
+                  ? "border-amber-400 bg-amber-400 text-stone-950"
+                  : "border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-400/50"
+              }`}
+              title="Aktifkan saat Live super ramai agar hanya komentar 5 jurusan, Follow & Gift yang diproses"
+            >
+              Hanya Jurusan: {config.onlyMajorComments ? "ON" : "OFF"}
+            </button>
+          </div>
+
           {/* Real-Time Activity Log (ONLY this box scrolls internally) */}
           <div className="flex min-h-[160px] flex-1 flex-col lg:min-h-0">
             <h3 className="mb-1.5 shrink-0 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
@@ -1770,7 +1829,7 @@ export default function StudioControlPage() {
         </aside>
       </div>
 
-      {/* Settings Modal (4 Tabs: Sekolah & QR, AI & Prompt, 3 Petugas, 5 Jurusan) */}
+      {/* Settings Modal (5 Tabs: Sekolah & QR, AI & Prompt, 3 Petugas, 5 Jurusan, Anti-Spam) */}
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -1778,6 +1837,8 @@ export default function StudioControlPage() {
         setDraftConfig={setDraftConfig}
         keywordInputs={keywordInputs}
         setKeywordInputs={setKeywordInputs}
+        blockedWordsInput={blockedWordsInput}
+        setBlockedWordsInput={setBlockedWordsInput}
         savingConfig={savingConfig}
         saveNotice={saveNotice}
         onSaveConfig={handleSaveConfig}

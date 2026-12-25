@@ -10,10 +10,15 @@ import {
   RotateCcw,
   Save,
   Settings2,
+  ShieldCheck,
   UserCheck,
   X,
 } from "lucide-react";
-import { DEFAULT_AI_SYSTEM_PROMPT, OFFICER_PROFILES } from "@/lib/defaults";
+import {
+  DEFAULT_AI_SYSTEM_PROMPT,
+  DEFAULT_BLOCKED_WORDS,
+  OFFICER_PROFILES,
+} from "@/lib/defaults";
 import type {
   MajorConfig,
   OfficerGender,
@@ -21,7 +26,7 @@ import type {
   SchoolConfig,
 } from "@/lib/types";
 
-type SettingsTab = "school" | "ai" | "officers" | "majors";
+type SettingsTab = "school" | "ai" | "officers" | "majors" | "antispam";
 
 interface SettingsModalProps {
   open: boolean;
@@ -30,6 +35,8 @@ interface SettingsModalProps {
   setDraftConfig: React.Dispatch<React.SetStateAction<SchoolConfig | null>>;
   keywordInputs: Record<string, string>;
   setKeywordInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  blockedWordsInput: string;
+  setBlockedWordsInput: (v: string) => void;
   savingConfig: boolean;
   saveNotice: string | null;
   onSaveConfig: (e: React.FormEvent) => void;
@@ -50,6 +57,8 @@ export function SettingsModal({
   setDraftConfig,
   keywordInputs,
   setKeywordInputs,
+  blockedWordsInput,
+  setBlockedWordsInput,
   savingConfig,
   saveNotice,
   onSaveConfig,
@@ -108,14 +117,15 @@ export function SettingsModal({
           </button>
         </div>
 
-        {/* 4 Clean Horizontal Tabs */}
-        <div className="grid grid-cols-4 gap-1.5 border-b border-slate-800 bg-slate-950/40 px-5 py-2.5">
+        {/* 5 Clean Horizontal Tabs */}
+        <div className="grid grid-cols-5 gap-1.5 border-b border-slate-800 bg-slate-950/40 px-5 py-2.5">
           {(
             [
               { id: "school", label: "Sekolah & QR", icon: Globe },
               { id: "ai", label: "AI & Prompt", icon: Bot },
               { id: "officers", label: "3 Petugas", icon: UserCheck },
               { id: "majors", label: "5 Jurusan", icon: GraduationCap },
+              { id: "antispam", label: "Anti-Spam", icon: ShieldCheck },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -571,6 +581,174 @@ export function SettingsModal({
                   />
                 </div>
               ))}
+            </div>
+          )}
+          {tab === "antispam" && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-3 rounded-xl border border-emerald-500/35 bg-slate-950/75 p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                    <ShieldCheck className="h-4 w-4" />
+                    Proteksi Spam Komentar Live
+                  </h3>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold text-slate-100">
+                    <input
+                      type="checkbox"
+                      checked={draftConfig.spamProtectionEnabled ?? true}
+                      onChange={(e) =>
+                        setDraftConfig({
+                          ...draftConfig,
+                          spamProtectionEnabled: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 accent-emerald-400"
+                    />
+                    <span>
+                      {draftConfig.spamProtectionEnabled !== false ? "AKTIF" : "MATI"}
+                    </span>
+                  </label>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-[11px] font-semibold text-slate-300">
+                      Cooldown per Akun (detik)
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {[15, 25, 45, 60].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              commentCooldownSeconds: sec,
+                            })
+                          }
+                          className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                            (draftConfig.commentCooldownSeconds ?? 25) === sec
+                              ? "border-amber-400 bg-amber-400 text-stone-950"
+                              : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                          }`}
+                        >
+                          {sec}d
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={300}
+                      value={draftConfig.commentCooldownSeconds ?? 25}
+                      onChange={(e) =>
+                        setDraftConfig({
+                          ...draftConfig,
+                          commentCooldownSeconds: Math.max(
+                            0,
+                            Math.min(300, Number(e.target.value) || 0)
+                          ),
+                        })
+                      }
+                      className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-center font-mono text-xs font-bold text-amber-300 focus:border-emerald-400 focus:outline-none"
+                    />
+                    <span className="text-[11px] text-slate-400">
+                      detik (0 = matikan cooldown). <strong>Follow &amp; Gift</strong>{" "}
+                      tetap langsung lolos VIP.
+                    </span>
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/75 px-3 py-2.5">
+                  <div>
+                    <p className="text-xs font-bold text-slate-100">
+                      1 Akun Maksimal 1× Diterima (Anti-Curang Skor)
+                    </p>
+                    <p className="text-[10px] text-slate-400">
+                      Kalau sudah diterima jadi siswa, spam komen tidak bisa nambah skor
+                      lagi. Jika ditolak, tetap boleh coba lagi setelah cooldown.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draftConfig.oneAcceptedPerUser ?? true}
+                    onChange={(e) =>
+                      setDraftConfig({
+                        ...draftConfig,
+                        oneAcceptedPerUser: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 shrink-0 accent-emerald-400"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5">
+                  <div>
+                    <p className="text-xs font-bold text-amber-200">
+                      Mode Khusus Jurusan Saja (Hanya 5 Jurusan)
+                    </p>
+                    <p className="text-[10px] text-slate-300">
+                      Aktifkan saat Live super ramai: abaikan komentar bebas non-jurusan,
+                      hanya proses komen jurusan, Follow &amp; Gift.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draftConfig.onlyMajorComments ?? false}
+                    onChange={(e) =>
+                      setDraftConfig({
+                        ...draftConfig,
+                        onlyMajorComments: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 shrink-0 accent-amber-400"
+                  />
+                </label>
+
+                <div className="rounded-xl border border-sky-500/30 bg-sky-950/30 p-3 text-[11px] leading-relaxed text-sky-100">
+                  <p className="font-extrabold text-sky-300">
+                    Contoh Proteksi Otomatis:
+                  </p>
+                  <p className="mt-1 text-slate-200">
+                    Jika 1 user nyepam beruntun{" "}
+                    <code className="text-amber-300">aku mau jurusan ak</code> →{" "}
+                    <code className="text-rose-300">aku</code> →{" "}
+                    <code className="text-rose-300">ph</code> →{" "}
+                    <code className="text-rose-300">bd</code> →{" "}
+                    <code className="text-rose-300">aku ak</code>, hanya komentar pertama
+                    yang masuk antrean 3D — 4 sisanya otomatis diblokir!
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col space-y-3 rounded-xl border border-rose-500/30 bg-slate-950/75 p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
+                    Filter Kata Terlarang (Blacklist)
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBlockedWordsInput(DEFAULT_BLOCKED_WORDS.join(", "))
+                    }
+                    className="text-[11px] font-bold text-sky-400 hover:underline"
+                  >
+                    Reset Default
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Komentar yang mengandung kata di bawah (kasar, judol/slot, link spam)
+                  langsung dibuang diam-diam — tidak tampil di 3D dan tidak dibacakan TTS.
+                </p>
+                <textarea
+                  rows={10}
+                  value={blockedWordsInput}
+                  onChange={(e) => setBlockedWordsInput(e.target.value)}
+                  placeholder="Pisahkan dengan koma: slot, judol, wa.me, kata kasar..."
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs leading-relaxed text-rose-200 focus:border-rose-400 focus:outline-none"
+                />
+              </div>
             </div>
           )}
         </div>

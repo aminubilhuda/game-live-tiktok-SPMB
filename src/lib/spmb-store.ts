@@ -32,6 +32,9 @@ interface StoreState {
   config: SchoolConfig;
   stats: SessionStats;
   userLastMajor: Map<string, string>;
+  userLastCommentAt: Map<string, number>;
+  userLastCommentText: Map<string, { text: string; at: number }>;
+  acceptedUsers: Set<string>;
   listeners: Set<Listener>;
   eventSeq: number;
 }
@@ -60,6 +63,8 @@ function createInitialStats(
     officerMode,
     majorCounts,
     leaderMajorId: null,
+    blockedSpamCount: 0,
+    lastBlockedReason: null,
     recentLogs: [],
   };
 }
@@ -190,6 +195,34 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
       String(raw.aiSystemPrompt ?? fallback.aiSystemPrompt)
         .trim()
         .slice(0, 4000) || fallback.aiSystemPrompt,
+    spamProtectionEnabled:
+      typeof raw.spamProtectionEnabled === "boolean"
+        ? raw.spamProtectionEnabled
+        : fallback.spamProtectionEnabled,
+    commentCooldownSeconds: Math.max(
+      0,
+      Math.min(
+        300,
+        Number.parseInt(
+          String(raw.commentCooldownSeconds ?? fallback.commentCooldownSeconds),
+          10
+        ) || (raw.commentCooldownSeconds === 0 ? 0 : fallback.commentCooldownSeconds)
+      )
+    ),
+    oneAcceptedPerUser:
+      typeof raw.oneAcceptedPerUser === "boolean"
+        ? raw.oneAcceptedPerUser
+        : fallback.oneAcceptedPerUser,
+    onlyMajorComments:
+      typeof raw.onlyMajorComments === "boolean"
+        ? raw.onlyMajorComments
+        : fallback.onlyMajorComments,
+    blockedWords: Array.isArray(raw.blockedWords)
+      ? raw.blockedWords
+          .map((w) => String(w).trim().toLowerCase())
+          .filter(Boolean)
+          .slice(0, 120)
+      : [...fallback.blockedWords],
     officers,
     majors,
   };
@@ -226,11 +259,21 @@ function getStore(): StoreState {
       config,
       stats: createInitialStats(config),
       userLastMajor: new Map(),
+      userLastCommentAt: new Map(),
+      userLastCommentText: new Map(),
+      acceptedUsers: new Set(),
       listeners: new Set(),
       eventSeq: 1,
     };
   }
-  return globalThis.__spmbStoreState;
+  // Ensure hot-reloaded dev instances always have spam tracking maps initialized
+  const st = globalThis.__spmbStoreState;
+  if (!st.userLastCommentAt) st.userLastCommentAt = new Map();
+  if (!st.userLastCommentText) st.userLastCommentText = new Map();
+  if (!st.acceptedUsers) st.acceptedUsers = new Set();
+  if (typeof st.stats.blockedSpamCount !== "number") st.stats.blockedSpamCount = 0;
+  if (st.stats.lastBlockedReason === undefined) st.stats.lastBlockedReason = null;
+  return st;
 }
 
 function broadcast(payload: SsePayload): void {
@@ -437,6 +480,9 @@ export function resetSessionStats(): SessionStats {
   const store = getStore();
   store.stats = createInitialStats(store.config, store.stats.officerMode);
   store.userLastMajor.clear();
+  store.userLastCommentAt.clear();
+  store.userLastCommentText.clear();
+  store.acceptedUsers.clear();
   const snapshot = getSnapshot();
   broadcast({
     kind: "reset",
@@ -475,9 +521,36 @@ export function broadcastStageSync(sync: StageSyncPayload): void {
   broadcast({ kind: "stage_sync", data: sync });
 }
 
+function normalizeForSpamCheck(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isGibberishOrTooShortNonMajor(comment: string): boolean {
+  const stripped = comment.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+  if (stripped.length < 3) return true;
+  // Pure repeated character spam like "aaaaaaa", "ppppp", "hhhhh"
+  if (/^(.)\1{2,}$/u.test(stripped)) return true;
+  // Very short filler-only spam words like "aku", "tes", "cek", "yaa", "wkwk"
+  const low = normalizeForSpamCheck(comment);
+  if (
+    /^(p+|tes+|cek+|aku|saya|gue|gw|ya+|ok+|oke+|hal+o+|hai+|min|kak|pak|bu|wkwk+|haha+)$/i.test(
+      low
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
-  event: SpmbEvent;
+  event: SpmbEvent | null;
   stats: SessionStats;
+  blocked?: boolean;
+  blockReason?: string;
 } {
   const store = getStore();
   const { config, stats } = store;
@@ -485,6 +558,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
   const type = inferEventType(raw);
   const uniqueIdRaw = cleanField(raw.uniqueId || raw.user) || `tamu_${store.eventSeq}`;
   const nicknameRaw = cleanField(raw.nickname) || uniqueIdRaw;
+  const userKey = uniqueIdRaw.toLowerCase();
   const rawAvatar = cleanField(raw.avatarUrl || raw.profilePictureUrl);
   const avatarUrl =
     rawAvatar &&
@@ -493,6 +567,92 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
       : undefined;
   const commentText = cleanField(raw.comment || raw.text);
   const explicitMajorId = cleanField(raw.majorId);
+
+  const blockSpam = (reason: string) => {
+    stats.blockedSpamCount = (stats.blockedSpamCount ?? 0) + 1;
+    stats.lastBlockedReason = reason;
+    const snapshotStats: SessionStats = {
+      ...stats,
+      majorCounts: { ...stats.majorCounts },
+      recentLogs: [...stats.recentLogs],
+    };
+    broadcast({ kind: "stats", data: { stats: snapshotStats } });
+    return {
+      event: null,
+      stats: snapshotStats,
+      blocked: true,
+      blockReason: reason,
+    };
+  };
+
+  // === SERVER-SIDE ANTI-SPAM & COMMENT FILTER (for live & custom comments) ===
+  // Note: Follow, Gift, Like, and explicit studio force-test buttons bypass cooldown so operator tests always work!
+  const isForcedStudioTest = Boolean(raw.forceDecision || raw.forceRejectionStyle);
+  if (type === "comment" && config.spamProtectionEnabled && !isForcedStudioTest) {
+    const now = Date.now();
+    const lowComment = commentText.toLowerCase();
+
+    // 1. Blacklist / Profanity / Judol / Link Spam Check (always checked first!)
+    if (commentText && config.blockedWords.length > 0) {
+      for (const word of config.blockedWords) {
+        if (!word) continue;
+        if (lowComment.includes(word)) {
+          return blockSpam(`Kata terlarang (@${nicknameRaw})`);
+        }
+      }
+    }
+
+    // Pre-detect if this comment mentions a valid major
+    const detectedMajor = explicitMajorId
+      ? config.majors.find(
+          (m) =>
+            m.id.toLowerCase() === explicitMajorId.toLowerCase() ||
+            m.code.toLowerCase() === explicitMajorId.toLowerCase()
+        ) ?? null
+      : commentText
+        ? detectMajorFromComment(commentText, config.majors)?.major ?? null
+        : null;
+
+    // 2. One Accepted Registration Per Account (anti score-farming spam!)
+    if (config.oneAcceptedPerUser && store.acceptedUsers.has(userKey)) {
+      return blockSpam(`@${nicknameRaw} sudah diterima sebelumnya`);
+    }
+
+    // 3. Per-User Comment Cooldown (stops bursts like "aku mau jurusan ak", "aku", "ph", "bd", "aku ak"!)
+    const cooldownMs = Math.max(0, config.commentCooldownSeconds) * 1000;
+    if (cooldownMs > 0) {
+      const lastAt = store.userLastCommentAt.get(userKey);
+      if (lastAt && now - lastAt < cooldownMs) {
+        const remainSec = Math.max(1, Math.ceil((cooldownMs - (now - lastAt)) / 1000));
+        return blockSpam(`Cooldown @${nicknameRaw} (${remainSec}d)`);
+      }
+    }
+
+    // 4. Duplicate Identical Comment Check (within 2 minutes)
+    const normalizedText = normalizeForSpamCheck(commentText);
+    if (normalizedText) {
+      const prev = store.userLastCommentText.get(userKey);
+      if (prev && prev.text === normalizedText && now - prev.at < 120_000) {
+        return blockSpam(`Komen duplikat (@${nicknameRaw})`);
+      }
+    }
+
+    // 5. Non-Major Filter: Strict "Only Major" mode OR tiny filler spam ("aku", "p", "aaaa")
+    if (!detectedMajor) {
+      if (config.onlyMajorComments) {
+        return blockSpam(`Hanya jurusan (@${nicknameRaw})`);
+      }
+      if (!commentText || isGibberishOrTooShortNonMajor(commentText)) {
+        return blockSpam(`Komen terlalu singkat/spam (@${nicknameRaw})`);
+      }
+    }
+
+    // Passed all Anti-Spam checks -> record timestamp & text!
+    store.userLastCommentAt.set(userKey, now);
+    if (normalizedText) {
+      store.userLastCommentText.set(userKey, { text: normalizedText, at: now });
+    }
+  }
 
   let selectedMajor: MajorConfig | null = null;
   let matchedKeyword: string | null = null;
@@ -618,6 +778,9 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
         stats.majorCounts[selectedMajor.id] = next;
         stats.totalRegistered += 1;
         pointsAwarded = 1;
+        if (!isForcedStudioTest) {
+          store.acceptedUsers.add(userKey);
+        }
         addSpirit(stats, 3);
         if (prev < selectedMajor.quota && next >= selectedMajor.quota) {
           quotaReachedMajorId = selectedMajor.id;
