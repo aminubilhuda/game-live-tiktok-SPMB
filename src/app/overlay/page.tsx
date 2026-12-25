@@ -7,12 +7,13 @@ import {
   type SpmbSceneHandle,
   type StageStatusSnapshot,
 } from "@/components/SpmbScene3D";
-import { fetchAiOfficerReply, type AiReplyResult } from "@/lib/ai-client";
+import { fetchAiOfficerReply } from "@/lib/ai-client";
 import { audioEngine } from "@/lib/audio-engine";
 import {
   resolveOfficerGender,
   ttsEngine,
-  type PrefetchedConversation,
+  type PendingReplyPayload,
+  type PrefetchedAudio,
   type TtsGender,
 } from "@/lib/tts-engine";
 import type { SpmbEvent, StageSyncPayload } from "@/lib/types";
@@ -30,10 +31,10 @@ const INITIAL_STAGE: StageStatusSnapshot = {
 };
 
 interface PreparedOverlayDialog {
-  ai: AiReplyResult;
   viewerLine: string | null;
   gender: TtsGender;
-  prefetched: PrefetchedConversation | null;
+  viewerChunks: Array<Promise<PrefetchedAudio | null>> | null;
+  replyPromise: Promise<PendingReplyPayload>;
 }
 
 export default function OverlayPage() {
@@ -50,7 +51,7 @@ export default function OverlayPage() {
   const [stagePaused, setStagePaused] = useState(false);
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const aiPromisesRef = useRef<Map<string, Promise<PreparedOverlayDialog>>>(
+  const aiPromisesRef = useRef<Map<string, PreparedOverlayDialog>>(
     new Map()
   );
   // Tracks events synced directly from Studio Control (`/`) so /overlay matches audio 1:1!
@@ -225,7 +226,7 @@ export default function OverlayPage() {
     onStageSync: handleStageSync,
   });
 
-  const prepareOverlayDialog = useCallback((event: SpmbEvent) => {
+  const prepareOverlayDialog = useCallback((event: SpmbEvent): PreparedOverlayDialog => {
     const gender = resolveOfficerGender(
       event.officerName,
       event.officerIndex,
@@ -240,20 +241,30 @@ export default function OverlayPage() {
         ? `Kak ${cleanName} berkomentar, ${event.comment.trim().slice(0, 85)}`
         : null;
 
-    return fetchAiOfficerReply(event).then((ai) => {
-      const prefetched =
-        audioFlagsRef.current.tts && ai.reply
-          ? ttsEngine.prefetchConversationAudio(viewerLine, ai.reply, gender)
-          : null;
-      return { ai, viewerLine, gender, prefetched };
-    });
+    const viewerChunks =
+      audioFlagsRef.current.tts && viewerLine
+        ? ttsEngine.prefetchViewerAudio(viewerLine, gender)
+        : null;
+
+    const replyPromise: Promise<PendingReplyPayload> = fetchAiOfficerReply(event).then(
+      (ai) => ({
+        reply: ai.reply,
+        source: ai.source,
+        replyChunks:
+          audioFlagsRef.current.tts && ai.reply
+            ? ttsEngine.prefetchReplyAudio(ai.reply, gender)
+            : null,
+      })
+    );
+
+    return { viewerLine, gender, viewerChunks, replyPromise };
   }, []);
 
-  // Pre-fetch AI reply (and Neural MP3 if ?tts=1) during the 1.5s walk-in!
+  // Pre-fetch viewer MP3 + AI reply in parallel during walk-in for 0ms delay!
   const handleApplicantAppear = useCallback(
     (event: SpmbEvent) => {
-      const promise = prepareOverlayDialog(event);
-      aiPromisesRef.current.set(event.id, promise);
+      const prepared = prepareOverlayDialog(event);
+      aiPromisesRef.current.set(event.id, prepared);
     },
     [prepareOverlayDialog]
   );
@@ -266,37 +277,39 @@ export default function OverlayPage() {
         return;
       }
 
-      const pending =
+      const prepared =
         aiPromisesRef.current.get(event.id) ?? prepareOverlayDialog(event);
       aiPromisesRef.current.delete(event.id);
-      const { ai, viewerLine, gender, prefetched } = await pending;
+      const { viewerLine, gender, viewerChunks, replyPromise } = prepared;
 
       if (audioFlagsRef.current.tts) {
-        // Standalone /overlay?audio=1 drives its own Neural TTS with 0ms gap!
-        if (ai.reply) {
-          await ttsEngine.speakConversationAndWait(viewerLine, ai.reply, gender, {
-            prefetched,
-            onReplyStart: () => {
-              sceneRef.current?.setActiveAiReply(event.id, ai.reply!, ai.source);
-            },
-          });
-        } else {
-          ttsEngine.speakApplicantIntro(event);
-        }
+        // Standalone /overlay?audio=1 plays viewer line at t=0ms without waiting for AI!
+        await ttsEngine.speakViewerThenReplyAndWait(
+          viewerLine,
+          viewerChunks,
+          replyPromise,
+          gender,
+          (reply, source) => {
+            sceneRef.current?.setActiveAiReply(event.id, reply, source);
+          }
+        );
         sceneRef.current?.completeActiveAiReply(event.id);
         return;
       }
 
       // Standard /overlay (TTS OFF, audio played by Studio Control `/`):
-      // Wait briefly for Studio Control's exact `start_viewer` / `show_reply` / `ai_done` SSE signals!
-      // If `/` is already locked on this event, don't start the short standalone timer.
+      if (syncedReplyEventsRef.current.has(event.id)) {
+        return;
+      }
+
+      const resolved = await replyPromise;
       if (syncedReplyEventsRef.current.has(event.id)) {
         return;
       }
 
       const standaloneFallback = setTimeout(() => {
-        if (!syncedReplyEventsRef.current.has(event.id) && ai.reply) {
-          sceneRef.current?.setActiveAiReply(event.id, ai.reply, ai.source);
+        if (!syncedReplyEventsRef.current.has(event.id) && resolved.reply) {
+          sceneRef.current?.setActiveAiReply(event.id, resolved.reply, resolved.source);
         }
       }, 1100);
 

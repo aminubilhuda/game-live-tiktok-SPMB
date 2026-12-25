@@ -907,8 +907,8 @@ export async function POST(request: Request) {
     providerMode === "gemini" ? ["gemini", "groq"] : ["groq", "gemini"];
 
   const now = Date.now();
-  const timeoutMs = body.testMode ? 8000 : 4200;
-  const maxAttempts = body.testMode ? 6 : 4;
+  const timeoutMs = body.testMode ? 7500 : 2600;
+  const maxAttempts = body.testMode ? 5 : 2;
   let attempts = 0;
   let lastError = "";
 
@@ -920,9 +920,13 @@ export async function POST(request: Request) {
     for (const modelName of models) {
       for (const key of keys) {
         if (attempts >= maxAttempts) break;
+        const keyBanId = `${prov}:badkey:${key.slice(-6)}`;
         const cacheId = `${prov}:${key.slice(-6)}:${modelName}`;
-        const blockedUntil = rateLimitedUntil.get(cacheId) ?? 0;
-        if (!body.testMode && blockedUntil > now) {
+        if (
+          !body.testMode &&
+          ((rateLimitedUntil.get(keyBanId) ?? 0) > now ||
+            (rateLimitedUntil.get(cacheId) ?? 0) > now)
+        ) {
           continue;
         }
 
@@ -947,13 +951,13 @@ export async function POST(request: Request) {
         if (result.error) lastError = result.error;
 
         if (result.status === 429) {
-          // Put this key+model on a 35s cooldown and immediately try next key or fallback model!
-          rateLimitedUntil.set(cacheId, Date.now() + 35_000);
+          // Put this key+model on a 45s cooldown and immediately try next key or fallback model!
+          rateLimitedUntil.set(cacheId, Date.now() + 45_000);
           continue;
         }
         if (result.status === 401 || result.status === 403) {
-          // Invalid/revoked key -> cool it down for 2 minutes & move to next key!
-          rateLimitedUntil.set(cacheId, Date.now() + 120_000);
+          // Invalid/revoked key -> cool down ENTIRE key across ALL models for 5 minutes!
+          rateLimitedUntil.set(keyBanId, Date.now() + 300_000);
           continue;
         }
         if (result.status === 404) {

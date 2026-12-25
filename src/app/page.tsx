@@ -35,7 +35,7 @@ import {
   type SpmbSceneHandle,
   type StageStatusSnapshot,
 } from "@/components/SpmbScene3D";
-import { fetchAiOfficerReply, type AiReplyResult } from "@/lib/ai-client";
+import { fetchAiOfficerReply } from "@/lib/ai-client";
 import { audioEngine } from "@/lib/audio-engine";
 import { buildDemoAvatarDataUri } from "@/lib/avatar";
 import { computeOfficerAcceptRate, OFFICER_PROFILES } from "@/lib/defaults";
@@ -45,7 +45,8 @@ import { useTikFinityWebSocket } from "@/lib/tikfinity-ws";
 import {
   resolveOfficerGender,
   ttsEngine,
-  type PrefetchedConversation,
+  type PendingReplyPayload,
+  type PrefetchedAudio,
   type TtsEngineMode,
   type TtsGender,
   type TtsVoiceInfo,
@@ -158,12 +159,12 @@ export default function StudioControlPage() {
   const aiPromisesRef = useRef<
     Map<
       string,
-      Promise<{
-        ai: AiReplyResult;
+      {
         viewerLine: string | null;
         gender: TtsGender;
-        prefetched: PrefetchedConversation | null;
-      }>
+        viewerChunks: Array<Promise<PrefetchedAudio | null>> | null;
+        replyPromise: Promise<PendingReplyPayload>;
+      }
     >
   >(new Map());
 
@@ -404,57 +405,72 @@ export default function StudioControlPage() {
       ttsRef.current &&
       (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
 
-    return fetchAiOfficerReply(event).then((ai) => {
-      const prefetched =
-        shouldSpeak && ai.reply
-          ? ttsEngine.prefetchConversationAudio(viewerLine, ai.reply, gender)
-          : null;
-      return { ai, viewerLine, gender, prefetched };
-    });
+    // 1. IMMEDIATELY start fetching viewerLine MP3 at t=0ms (zero waiting on AI!)
+    const viewerChunks =
+      shouldSpeak && viewerLine
+        ? ttsEngine.prefetchViewerAudio(viewerLine, gender)
+        : null;
+
+    // 2. IN PARALLEL, fetch AI Officer reply & pre-fetch Officer MP3 chunks the instant AI returns!
+    const replyPromise: Promise<PendingReplyPayload> = fetchAiOfficerReply(event).then(
+      (ai) => ({
+        reply: ai.reply,
+        source: ai.source,
+        replyChunks:
+          shouldSpeak && ai.reply
+            ? ttsEngine.prefetchReplyAudio(ai.reply, gender)
+            : null,
+      })
+    );
+
+    return { viewerLine, gender, viewerChunks, replyPromise };
   }, []);
 
   const handleApplicantAppear = useCallback(
     (event: SpmbEvent) => {
-      const promise = prepareApplicantDialog(event);
-      aiPromisesRef.current.set(event.id, promise);
+      const prepared = prepareApplicantDialog(event);
+      aiPromisesRef.current.set(event.id, prepared);
     },
     [prepareApplicantDialog]
   );
 
   const handleReviewStart = useCallback(
     async (event: SpmbEvent) => {
-      const pending =
+      const prepared =
         aiPromisesRef.current.get(event.id) ?? prepareApplicantDialog(event);
       aiPromisesRef.current.delete(event.id);
-      const { ai, viewerLine, gender, prefetched } = await pending;
+      const { viewerLine, gender, viewerChunks, replyPromise } = prepared;
 
       const shouldSpeak =
         ttsRef.current &&
         (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
 
-      if (ai.reply) {
-        const showReplyNow = () => {
-          sceneRef.current?.setActiveAiReply(event.id, ai.reply!, ai.source);
-          sendStageSync({
-            phase: "show_reply",
-            eventId: event.id,
-            reply: ai.reply!,
-            source: ai.source,
-          });
-        };
+      const showReplyNow = (reply: string, source: string) => {
+        sceneRef.current?.setActiveAiReply(event.id, reply, source);
+        sendStageSync({
+          phase: "show_reply",
+          eventId: event.id,
+          reply,
+          source,
+        });
+      };
 
-        if (shouldSpeak) {
-          sendStageSync({ phase: "start_viewer", eventId: event.id });
-          await ttsEngine.speakConversationAndWait(viewerLine, ai.reply, gender, {
-            prefetched,
-            onReplyStart: showReplyNow,
-          });
-        } else {
-          showReplyNow();
+      if (shouldSpeak) {
+        // Start viewer speech IMMEDIATELY at t=0ms on desk arrival (zero wait for AI!)
+        sendStageSync({ phase: "start_viewer", eventId: event.id });
+        await ttsEngine.speakViewerThenReplyAndWait(
+          viewerLine,
+          viewerChunks,
+          replyPromise,
+          gender,
+          showReplyNow
+        );
+      } else {
+        const resolved = await replyPromise;
+        if (resolved.reply) {
+          showReplyNow(resolved.reply, resolved.source);
           await new Promise((r) => setTimeout(r, 2100));
         }
-      } else if (shouldSpeak) {
-        ttsEngine.speakApplicantIntro(event);
       }
 
       sceneRef.current?.completeActiveAiReply(event.id);

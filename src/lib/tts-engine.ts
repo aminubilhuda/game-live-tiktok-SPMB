@@ -68,6 +68,12 @@ export interface PrefetchedConversation {
   replyChunks: Promise<PrefetchedAudio | null>[];
 }
 
+export interface PendingReplyPayload {
+  reply: string | null;
+  source: string;
+  replyChunks: Array<Promise<PrefetchedAudio | null>> | null;
+}
+
 /**
  * Splits long text cleanly along sentence boundaries (`.` `!` `?`), then commas,
  * then whole words (<= 145 chars each so even after acronym expansion in /api/tts it
@@ -346,6 +352,47 @@ class IndonesianTtsEngine {
     } catch {
       return null;
     }
+  }
+
+  /** Immediately pre-fetches ONLY the viewer comment MP3 at t=0 (never blocked by AI!) */
+  public prefetchViewerAudio(
+    viewerLine: string | null,
+    officerGender: TtsGender = "neutral"
+  ): Array<Promise<PrefetchedAudio | null>> | null {
+    if (
+      !this.enabled ||
+      this.engineMode === "browser" ||
+      typeof window === "undefined" ||
+      !viewerLine
+    ) {
+      return null;
+    }
+    if (checkProfanity(viewerLine).flagged) return null;
+    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const viewerParts = splitIntoCleanSpeechChunks(viewerLine, maxChunkLen);
+    if (viewerParts.length === 0) return null;
+    const viewerNeuralGender =
+      officerGender === "male" ? "viewer-female" : "viewer-male";
+    return viewerParts.map((part) => this.fetchServerAudio(part, viewerNeuralGender));
+  }
+
+  /** Pre-fetches the Officer reply MP3 the instant AI returns (runs while viewer line is speaking!) */
+  public prefetchReplyAudio(
+    officerReply: string | null,
+    officerGender: TtsGender = "neutral"
+  ): Array<Promise<PrefetchedAudio | null>> | null {
+    if (
+      !this.enabled ||
+      this.engineMode === "browser" ||
+      typeof window === "undefined" ||
+      !officerReply
+    ) {
+      return null;
+    }
+    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const replyParts = splitIntoCleanSpeechChunks(officerReply, maxChunkLen);
+    if (replyParts.length === 0) return null;
+    return replyParts.map((part) => this.fetchServerAudio(part, officerGender));
   }
 
   /**
@@ -635,6 +682,99 @@ class IndonesianTtsEngine {
       }
     } else {
       options?.onReplyStart?.();
+    }
+
+    if (mySeq === this.playSeq) {
+      this.speaking = false;
+      if (this.queue.length === 0) {
+        audioEngine.setBgmDucked(false);
+      } else {
+        setTimeout(() => void this.pump(), 120);
+      }
+    }
+  }
+
+  /**
+   * ZERO-DELAY PARALLEL CONVERSATION:
+   * Immediately plays the pre-fetched viewer comment at t=0ms on desk arrival WITHOUT waiting
+   * for the AI API! Meanwhile AI + Officer reply MP3 finish in the background while the viewer
+   * line is speaking, so Officer replies seamlessly with 0ms dead silence!
+   */
+  public async speakViewerThenReplyAndWait(
+    viewerLine: string | null,
+    viewerChunks: Array<Promise<PrefetchedAudio | null>> | null,
+    replyPromise: Promise<PendingReplyPayload>,
+    officerGender: TtsGender = "neutral",
+    onReplyStart?: (reply: string, source: string) => void
+  ): Promise<void> {
+    const rawViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
+    const cleanViewer =
+      rawViewer && !checkProfanity(rawViewer).flagged ? rawViewer : "";
+
+    if (!this.enabled || typeof window === "undefined") {
+      const resolved = await replyPromise;
+      if (resolved.reply) {
+        onReplyStart?.(resolved.reply, resolved.source);
+        await new Promise((resolve) => setTimeout(resolve, 2100));
+      }
+      return;
+    }
+
+    this.playSeq += 1;
+    const mySeq = this.playSeq;
+    this.queue = [];
+    this.stopCurrentAudio();
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+
+    this.speaking = true;
+    audioEngine.setBgmDucked(true);
+
+    // 1. INSTANTLY play viewer's comment (already fetched during the 1.2s walk-in -> 0ms delay!)
+    if (cleanViewer) {
+      const activeViewerChunks =
+        viewerChunks ?? this.prefetchViewerAudio(cleanViewer, officerGender) ?? [];
+      await this.playChunkSequence(
+        activeViewerChunks,
+        cleanViewer,
+        "neutral",
+        true,
+        mySeq
+      );
+      if (mySeq !== this.playSeq) return;
+      await new Promise((resolve) => setTimeout(resolve, 75));
+    }
+
+    // 2. Now await AI reply (which already ran in parallel during walk-in + viewer speech!)
+    const resolved = await replyPromise;
+    if (mySeq !== this.playSeq) return;
+
+    const cleanReply = (resolved.reply || "").replace(/\s+/g, " ").trim();
+    if (cleanReply) {
+      const activeReplyChunks =
+        resolved.replyChunks ??
+        this.prefetchReplyAudio(cleanReply, officerGender) ??
+        [];
+      if (activeReplyChunks.length > 0) {
+        await activeReplyChunks[0];
+        if (mySeq !== this.playSeq) return;
+      }
+      onReplyStart?.(cleanReply, resolved.source);
+      await this.playChunkSequence(
+        activeReplyChunks,
+        cleanReply,
+        officerGender,
+        false,
+        mySeq
+      );
+      if (mySeq === this.playSeq) {
+        await new Promise((resolve) => setTimeout(resolve, 160));
+      }
     }
 
     if (mySeq === this.playSeq) {
