@@ -61,6 +61,7 @@ export interface SpmbSceneHandle {
   setActiveAiReply: (eventId: string, reply: string, source: string) => void;
   completeActiveAiReply: (eventId: string) => void;
   showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => void;
+  setPaused: (paused: boolean) => void;
   triggerFireworks: () => void;
   clearEntities: () => void;
 }
@@ -219,6 +220,7 @@ interface SceneRuntime {
   aiReplySource: string | null;
   generalChatEvent: SpmbEvent | null;
   generalChatTimer: number;
+  paused: boolean;
   ironCage: THREE.Group;
   ufoRig: UfoRig;
   cameraShake: number;
@@ -242,6 +244,7 @@ interface SceneRuntime {
   setActiveAiReply: (eventId: string, reply: string, source: string) => void;
   completeActiveAiReply: (eventId: string) => void;
   showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => void;
+  setPaused: (paused: boolean) => void;
   triggerFireworks: () => void;
   refreshDeskAndOfficer: (officerIndex: number, cfg: SchoolConfig) => void;
 }
@@ -329,6 +332,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       },
       showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => {
         runtimeRef.current?.showGeneralChatReply(event, reply, source);
+      },
+      setPaused: (paused: boolean) => {
+        runtimeRef.current?.setPaused(paused);
       },
       triggerFireworks: () => {
         runtimeRef.current?.triggerFireworks();
@@ -617,8 +623,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       deskTop.castShadow = true;
       deskGroup.add(deskTop);
 
-      // Clean Gold-Framed Plaque on Desk Front ("★ BU RAMAH ★ / SMK ABDI NEGARA")
-      const initProfile = OFFICER_PROFILES[0];
+      // Clean Gold-Framed Plaque on Desk Front ("★ [NAMA PETUGAS] ★ / SMK ABDI NEGARA")
+      const initProfile = initialConfig.officers?.[0] ?? OFFICER_PROFILES[0];
       const deskFrontTex = createDeskFrontTexture(
         initProfile.name,
         initialConfig.schoolName
@@ -763,8 +769,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const refreshDeskAndOfficer = (officerIndex: number, cfg: SchoolConfig) => {
         const rt = runtimeRef.current;
         if (!rt) return;
-        const profile = OFFICER_PROFILES[officerIndex] ?? OFFICER_PROFILES[1];
-        const key = `${profile.index}_${cfg.schoolName}`;
+        const profile =
+          cfg.officers?.[officerIndex] ??
+          OFFICER_PROFILES[officerIndex] ??
+          OFFICER_PROFILES[1];
+        const key = `${profile.index}_${profile.name}_${profile.shirtColor}_${cfg.schoolName}`;
         if (key === rt.lastDeskKey) return;
         rt.lastDeskKey = key;
 
@@ -772,7 +781,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           rt.activeOfficerIdx = profile.index;
           rt.officerSwapHop = 1.0;
         }
-        rt.officer.applyPersonality(profile.index);
+        rt.officer.applyPersonality(profile.index, profile.shirtColor);
 
         const dMat = rt.deskFrontMesh.material as THREE.MeshBasicMaterial;
         dMat.map?.dispose();
@@ -1074,7 +1083,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           typeof event.officerIndex === "number"
             ? event.officerIndex
             : majorIndex >= 0
-              ? getOfficerForLane(majorIndex).index
+              ? getOfficerForLane(majorIndex, cfg.officers).index
               : seed % 3;
 
         refreshDeskAndOfficer(assignedOfficerIdx, cfg);
@@ -1138,7 +1147,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         officerState: "idle",
         officerTimer: 0,
         officerSwapHop: 0,
-        lastDeskKey: `0_${initialConfig.schoolName}`,
+        lastDeskKey: `${initProfile.index}_${initProfile.name}_${initProfile.shirtColor}_${initialConfig.schoolName}`,
         pendingEvents,
         active: null,
         crowd,
@@ -1150,6 +1159,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         aiReplySource: null,
         generalChatEvent: null,
         generalChatTimer: 0,
+        paused: false,
         ironCage,
         ufoRig,
         cameraShake: 0,
@@ -1218,6 +1228,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 : "cheering";
           runtime.officerTimer = 0;
           emitStageSnapshot(runtime.generalChatEvent, "reviewing");
+        },
+        setPaused: (paused: boolean) => {
+          runtime.paused = paused;
         },
         clearEntities: () => {
           pendingEvents.length = 0;
@@ -1288,10 +1301,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             pendingEvents.push(event);
           }
 
-          if (!runtime.active) {
+          if (!runtime.active && !runtime.paused) {
             const next = pendingEvents.shift();
             if (next) startNextApplicant(next, cfg);
-          } else {
+          } else if (runtime.active) {
             // Update queue badge count immediately
             emitStageSnapshot(
               runtime.active.event,
@@ -1305,6 +1318,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                     ? "accepted"
                     : "rejected"
             );
+          } else {
+            // Stage is idle but paused — update visible queue count so admin sees waiting viewers!
+            emitStageSnapshot(null, "idle");
           }
 
           if (event.quotaReachedMajorId) {
@@ -1350,8 +1366,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
         }
 
-        // Start next queued applicant if stage is free
-        if (!runtime.active && runtime.pendingEvents.length > 0) {
+        // Start next queued applicant if stage is free and NOT paused by Admin!
+        if (!runtime.active && !runtime.paused && runtime.pendingEvents.length > 0) {
           const next = runtime.pendingEvents.shift();
           if (next) startNextApplicant(next, configRef.current);
         }
@@ -1660,7 +1676,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
         // === ACTIVE APPLICANT STATE MACHINE ===
         if (act) {
-          act.timer += dt;
+          // While Admin is speaking / stage is paused at desk, freeze reviewing timer so verdict waits cleanly!
+          const holdForAdmin = runtime.paused && act.phase === "reviewing";
+          if (!holdForAdmin) {
+            act.timer += dt;
+          }
 
           if (act.phase === "approaching") {
             // Walk briskly along the clean sidewalk toward the desk (~1.2s, plenty of time for 300ms TTS pre-fetch!)
@@ -1716,9 +1736,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
             act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
 
-            // Wait patiently until TTS finishes the VERY LAST syllable (generous 28s emergency failsafe only!)
+            // Wait patiently until TTS finishes the VERY LAST syllable (and NEVER execute while Admin paused stage!)
             const readyToExecute =
-              (act.aiDone && act.timer >= 0.2) || act.timer >= 28.0;
+              !runtime.paused &&
+              ((act.aiDone && act.timer >= 0.2) || act.timer >= 28.0);
 
             if (readyToExecute) {
               if (act.decision === "rejected") {

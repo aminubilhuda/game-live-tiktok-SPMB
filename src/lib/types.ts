@@ -16,6 +16,7 @@ export interface SchoolConfig {
   geminiApiKey: string;
   geminiModel: string;
   aiSystemPrompt: string;
+  officers: OfficerProfile[];
   majors: MajorConfig[];
 }
 
@@ -29,10 +30,15 @@ export type RegistrationDecision = "accepted" | "rejected" | null;
 
 export type RejectionStyle = "kick" | "cage" | "ufo";
 
+export type OfficerGender = "female" | "male" | "neutral";
+
 export interface OfficerProfile {
   index: number;
   name: string;
   emoji: string;
+  gender: OfficerGender;
+  shirtColor: string;
+  personality: string;
   baseAcceptRate: number; // 0..1
   laneIndices: number[];
 }
@@ -55,6 +61,7 @@ export interface SpmbEvent {
   rejectionStyle?: RejectionStyle | null;
   officerIndex?: number | null;
   officerName?: string | null;
+  officerGender?: OfficerGender | null;
   pointsAwarded: number;
   likeCount?: number;
   giftName?: string;
@@ -86,10 +93,19 @@ export interface SseSnapshot {
 }
 
 export interface StageSyncPayload {
-  phase: "start_viewer" | "show_reply" | "ai_done";
+  phase:
+    | "start_viewer"
+    | "show_reply"
+    | "ai_done"
+    | "admin_speak"
+    | "admin_done"
+    | "set_paused";
   eventId: string;
   reply?: string;
   source?: string;
+  message?: string;
+  voice?: OfficerGender;
+  paused?: boolean;
 }
 
 export type SsePayload =

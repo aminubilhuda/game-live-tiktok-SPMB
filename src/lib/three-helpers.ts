@@ -1507,7 +1507,7 @@ export interface HeroOfficerParts {
   badgeSprite: THREE.Sprite;
   emotionSprite: THREE.Sprite;
   shirtMat: THREE.MeshToonMaterial;
-  applyPersonality: (officerIndex: number) => void;
+  applyPersonality: (officerIndex: number, shirtHex?: string) => void;
   setExpression: (expr: OfficerExpression) => void;
 }
 
@@ -1922,9 +1922,13 @@ export function createHeroOfficerMesh(
 
   const SHIRT_BY_OFFICER = [0x059669, 0x1d4ed8, 0xbe123c];
 
-  const applyPersonality = (officerIndex: number) => {
+  const applyPersonality = (officerIndex: number, shirtHex?: string) => {
     const idx = officerIndex === 0 || officerIndex === 2 ? officerIndex : 1;
-    shirtMat.color.setHex(SHIRT_BY_OFFICER[idx]);
+    if (shirtHex && /^#[0-9a-fA-F]{6}$/.test(shirtHex)) {
+      shirtMat.color.set(shirtHex);
+    } else {
+      shirtMat.color.setHex(SHIRT_BY_OFFICER[idx]);
+    }
     shirtMat.needsUpdate = true;
     ramahAccessories.visible = idx === 0;
     telitiAccessories.visible = idx === 1;

@@ -8,7 +8,9 @@ import {
 import type {
   IncomingTikTokPayload,
   MajorConfig,
+  OfficerGender,
   OfficerMode,
+  OfficerProfile,
   RegistrationDecision,
   RejectionStyle,
   SchoolConfig,
@@ -105,6 +107,42 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
     majors.push({ ...def, keywords: [...def.keywords] });
   }
 
+  // Sanitize 3 customizable Officers (Bu Ramah, Kak Teliti, Pak Galak — or custom names/personas!)
+  const officers: OfficerProfile[] = fallback.officers.map((def, idx) => {
+    const rawOff = Array.isArray(raw.officers) ? raw.officers[idx] : undefined;
+    const cleanName = String(rawOff?.name ?? def.name).trim().slice(0, 28) || def.name;
+    const cleanEmoji = String(rawOff?.emoji ?? def.emoji).trim().slice(0, 6) || def.emoji;
+    const cleanGender: OfficerGender =
+      rawOff?.gender === "female" ||
+      rawOff?.gender === "male" ||
+      rawOff?.gender === "neutral"
+        ? rawOff.gender
+        : def.gender;
+    const cleanShirt =
+      typeof rawOff?.shirtColor === "string" &&
+      /^#[0-9a-fA-F]{6}$/.test(rawOff.shirtColor.trim())
+        ? rawOff.shirtColor.trim()
+        : def.shirtColor;
+    const cleanPersonality =
+      String(rawOff?.personality ?? def.personality).trim().slice(0, 260) ||
+      def.personality;
+    const rawRate = Number(rawOff?.baseAcceptRate);
+    const cleanRate = Number.isFinite(rawRate)
+      ? Math.max(0.1, Math.min(1, rawRate))
+      : def.baseAcceptRate;
+
+    return {
+      index: idx,
+      name: cleanName,
+      emoji: cleanEmoji,
+      gender: cleanGender,
+      shirtColor: cleanShirt,
+      personality: cleanPersonality,
+      baseAcceptRate: cleanRate,
+      laneIndices: [...def.laneIndices],
+    };
+  });
+
   return {
     schoolName:
       String(raw.schoolName ?? fallback.schoolName).trim().slice(0, 80) ||
@@ -132,6 +170,7 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
       String(raw.aiSystemPrompt ?? fallback.aiSystemPrompt)
         .trim()
         .slice(0, 4000) || fallback.aiSystemPrompt,
+    officers,
     majors,
   };
 }
@@ -443,6 +482,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
   let rejectionStyle: RejectionStyle | null = null;
   let officerIndex: number | null = null;
   let officerName: string | null = null;
+  let officerGender: OfficerGender | null = null;
   let pointsAwarded = 0;
   let likeCount: number | undefined;
   let giftName: string | undefined;
@@ -470,29 +510,41 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     }
 
     if (!selectedMajor && commentText) {
-      // Every commenter STILL spawns a 3D character! Officer answers hilariously/wisely then escorts them out (kick/cage/ufo)!
+      // Every commenter STILL spawns a 3D character! Match custom officer names OR Pak/Bu/Kak!
       const low = commentText.toLowerCase();
-      if (/\b(pak|bapak|galak|galah|om|mas|bang|kumis)\b/i.test(low)) {
-        officerIndex = 2;
-        officerName = "Pak Galak 😡";
-      } else if (/\b(bu|ibu|ramah|mbak|konde)\b/i.test(low)) {
-        officerIndex = 0;
-        officerName = "Bu Ramah 😊";
-      } else if (/\b(teliti|kacamata)\b/i.test(low)) {
-        officerIndex = 1;
-        officerName = "Kak Teliti 🧐";
-      } else {
-        // Rotate naturally across the 3 officers so live banter stays lively!
-        const pickIdx = store.eventSeq % 3;
-        const off =
-          pickIdx === 0
-            ? { index: 0, label: "Bu Ramah 😊" }
-            : pickIdx === 1
-              ? { index: 1, label: "Kak Teliti 🧐" }
-              : { index: 2, label: "Pak Galak 😡" };
-        officerIndex = off.index;
-        officerName = off.label;
+      const customOfficers = config.officers;
+
+      // 1) Try matching a custom officer's distinctive name word directly (e.g. "pak budi", "bu rina")
+      let chosenOfficer: OfficerProfile | null = null;
+      for (const off of customOfficers) {
+        const nameWords = off.name
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((w) => w.length >= 3 && !["pak", "bu", "ibu", "kak", "mas", "mbak"].includes(w));
+        if (nameWords.some((w) => low.includes(w))) {
+          chosenOfficer = off;
+          break;
+        }
       }
+
+      // 2) Fallback to addressing by title/gender ("pak"/"bu"/"kak")
+      if (!chosenOfficer) {
+        if (/\b(pak|bapak|galak|galah|om|mas|bang|kumis)\b/i.test(low)) {
+          chosenOfficer =
+            customOfficers.find((o) => o.gender === "male") ?? customOfficers[2];
+        } else if (/\b(bu|ibu|ramah|mbak|konde)\b/i.test(low)) {
+          chosenOfficer =
+            customOfficers.find((o) => o.gender === "female") ?? customOfficers[0];
+        } else if (/\b(teliti|kacamata)\b/i.test(low)) {
+          chosenOfficer = customOfficers[1];
+        } else {
+          chosenOfficer = customOfficers[store.eventSeq % customOfficers.length];
+        }
+      }
+
+      officerIndex = chosenOfficer.index;
+      officerName = `${chosenOfficer.name} ${chosenOfficer.emoji}`;
+      officerGender = chosenOfficer.gender;
 
       decision = "rejected";
       stats.totalRejected += 1;
@@ -514,9 +566,10 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
         0,
         config.majors.findIndex((m) => m.id === selectedMajor!.id)
       );
-      const officer = getOfficerForLane(laneIdx);
+      const officer = getOfficerForLane(laneIdx, config.officers);
       officerIndex = officer.index;
       officerName = `${officer.name} ${officer.emoji}`;
+      officerGender = officer.gender;
 
       // Save user's preferred major even if rejected so they can come back via VIP!
       store.userLastMajor.set(uniqueIdRaw.toLowerCase(), selectedMajor.id);
@@ -621,6 +674,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     rejectionStyle,
     officerIndex,
     officerName,
+    officerGender,
     pointsAwarded,
     likeCount,
     giftName,

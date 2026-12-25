@@ -39,8 +39,16 @@ export function detectVoiceGenderHint(name: string): TtsGender {
  */
 export function resolveOfficerGender(
   officerName?: string | null,
-  officerIndex?: number | null
+  officerIndex?: number | null,
+  explicitGender?: TtsGender | null
 ): TtsGender {
+  if (
+    explicitGender === "female" ||
+    explicitGender === "male" ||
+    explicitGender === "neutral"
+  ) {
+    return explicitGender;
+  }
   const name = (officerName || "").toLowerCase().trim();
   if (/(^|\s)(bu|ibu|mbak|teteh|teh|neng)(\s|$)/i.test(name)) return "female";
   if (/(^|\s)(pak|bapak|mas|bang|om|kang)(\s|$)/i.test(name)) return "male";
@@ -710,6 +718,52 @@ class IndonesianTtsEngine {
 
     if (!this.speaking) {
       void this.pump();
+    }
+  }
+
+  /**
+   * Priority Admin Live Announcement: IMMEDIATELY interrupts any ongoing TTS/queue,
+   * ducks BGM, speaks the Admin's exact text completely to the last syllable, then resolves!
+   */
+  public async speakAdminAnnouncementAndWait(
+    text: string,
+    gender: TtsGender = "female"
+  ): Promise<void> {
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (!clean || typeof window === "undefined") return;
+
+    this.playSeq += 1;
+    const mySeq = this.playSeq;
+    this.queue = [];
+    this.stopCurrentAudio();
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (!this.enabled) {
+      await new Promise((r) => setTimeout(r, 2200));
+      return;
+    }
+
+    this.speaking = true;
+    audioEngine.setBgmDucked(true);
+
+    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const parts = splitIntoCleanSpeechChunks(clean, maxChunkLen);
+    const chunkPromises =
+      this.engineMode === "browser"
+        ? []
+        : parts.map((p) => this.fetchServerAudio(p, gender));
+
+    await this.playChunkSequence(chunkPromises, clean, gender, false, mySeq);
+
+    if (mySeq === this.playSeq) {
+      this.speaking = false;
+      audioEngine.setBgmDucked(false);
     }
   }
 

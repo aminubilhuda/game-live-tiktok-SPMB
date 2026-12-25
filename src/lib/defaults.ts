@@ -5,6 +5,10 @@ export const OFFICER_PROFILES: OfficerProfile[] = [
     index: 0,
     name: "Bu Ramah",
     emoji: "😊",
+    gender: "female",
+    shirtColor: "#059669",
+    personality:
+      "Ramah banget, keibuan, hangat, gemes, suka nyemangatin penonton tapi tetap asyik diajak bercanda santai.",
     baseAcceptRate: 0.8,
     laneIndices: [0, 1],
   },
@@ -12,6 +16,10 @@ export const OFFICER_PROFILES: OfficerProfile[] = [
     index: 1,
     name: "Kak Teliti",
     emoji: "🧐",
+    gender: "neutral",
+    shirtColor: "#1d4ed8",
+    personality:
+      "Super perfeksionis, detail banget, suka ngecek berkas dan aturan sampai hal receh tapi dengan gaya kocak dan santai.",
     baseAcceptRate: 0.65,
     laneIndices: [2],
   },
@@ -19,14 +27,23 @@ export const OFFICER_PROFILES: OfficerProfile[] = [
     index: 2,
     name: "Pak Galak",
     emoji: "😡",
+    gender: "male",
+    shirtColor: "#be123c",
+    personality:
+      "Galak-galak lucu, posesif sama jabatan meja loket, gampang nyolot kocak tapi aslinya receh dan akrab sama anak muda.",
     baseAcceptRate: 0.45,
     laneIndices: [3, 4],
   },
 ];
 
-export function getOfficerForLane(laneIndex: number): OfficerProfile {
+export function getOfficerForLane(
+  laneIndex: number,
+  officers: OfficerProfile[] = OFFICER_PROFILES
+): OfficerProfile {
+  const list = officers && officers.length >= 3 ? officers : OFFICER_PROFILES;
   return (
-    OFFICER_PROFILES.find((o) => o.laneIndices.includes(laneIndex)) ??
+    list.find((o) => o.laneIndices.includes(laneIndex)) ??
+    list[1] ??
     OFFICER_PROFILES[1]
   );
 }
@@ -68,6 +85,10 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   geminiApiKey: "",
   geminiModel: "gemini-2.5-flash",
   aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+  officers: OFFICER_PROFILES.map((o) => ({
+    ...o,
+    laneIndices: [...o.laneIndices],
+  })),
   majors: [
     {
       id: "bd",
@@ -115,6 +136,10 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
 export function cloneDefaultConfig(): SchoolConfig {
   return {
     ...DEFAULT_SCHOOL_CONFIG,
+    officers: DEFAULT_SCHOOL_CONFIG.officers.map((o) => ({
+      ...o,
+      laneIndices: [...o.laneIndices],
+    })),
     majors: DEFAULT_SCHOOL_CONFIG.majors.map((m) => ({
       ...m,
       keywords: [...m.keywords],

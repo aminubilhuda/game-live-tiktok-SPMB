@@ -12,8 +12,10 @@ import {
   Gift,
   Globe,
   Heart,
+  Megaphone,
   MessageSquare,
   Music,
+  Pause,
   Play,
   RefreshCw,
   RotateCcw,
@@ -24,6 +26,7 @@ import {
   Sparkles,
   Square,
   Tv,
+  UserCheck,
   UserPlus,
   Volume2,
   VolumeX,
@@ -56,7 +59,9 @@ import {
 } from "@/lib/tts-engine";
 import type {
   MajorConfig,
+  OfficerGender,
   OfficerMode,
+  OfficerProfile,
   RejectionStyle,
   SchoolConfig,
   SpmbEvent,
@@ -109,6 +114,18 @@ export default function StudioControlPage() {
   const [customUser, setCustomUser] = useState("Rani Tuban");
   const [customComment, setCustomComment] = useState("Daftar RPL kak!");
   const [sending, setSending] = useState(false);
+
+  // Admin Priority Live Talk (Interrupt & Pause Queue!)
+  const [adminText, setAdminText] = useState("");
+  const [adminVoice, setAdminVoice] = useState<OfficerGender>("female");
+  const [adminSpeaking, setAdminSpeaking] = useState(false);
+  const [adminAnnouncement, setAdminAnnouncement] = useState<string | null>(null);
+  const [stagePaused, setStagePaused] = useState(false);
+  const [keepPausedAfterAdmin, setKeepPausedAfterAdmin] = useState(false);
+  const keepPausedRef = useRef(keepPausedAfterAdmin);
+  useEffect(() => {
+    keepPausedRef.current = keepPausedAfterAdmin;
+  }, [keepPausedAfterAdmin]);
 
   // Live HUD banners in preview
   const [vipBannerEvent, setVipBannerEvent] = useState<SpmbEvent | null>(null);
@@ -275,8 +292,16 @@ export default function StudioControlPage() {
   });
 
   const openCustomizeTab = () => {
+    const officersSource =
+      config.officers && config.officers.length >= 3
+        ? config.officers
+        : OFFICER_PROFILES;
     setDraftConfig({
       ...config,
+      officers: officersSource.map((o) => ({
+        ...o,
+        laneIndices: [...o.laneIndices],
+      })),
       majors: config.majors.map((m) => ({ ...m, keywords: [...m.keywords] })),
     });
     const kwMap: Record<string, string> = {};
@@ -331,7 +356,11 @@ export default function StudioControlPage() {
   }, []);
 
   const prepareApplicantDialog = useCallback((event: SpmbEvent) => {
-    const gender = resolveOfficerGender(event.officerName, event.officerIndex);
+    const gender = resolveOfficerGender(
+      event.officerName,
+      event.officerIndex,
+      event.officerGender
+    );
     const cleanName = (event.nickname || event.uniqueId)
       .replace(/[@_]+/g, " ")
       .slice(0, 24)
@@ -498,6 +527,66 @@ export default function StudioControlPage() {
     }
   };
 
+  const handleTogglePause = () => {
+    const next = !stagePaused;
+    setStagePaused(next);
+    sceneRef.current?.setPaused(next);
+    sendStageSync({
+      phase: "set_paused",
+      eventId: `pause_${Date.now()}`,
+      paused: next,
+    });
+  };
+
+  const handleAdminSpeak = async (overrideMessage?: string) => {
+    const msg = (overrideMessage ?? adminText).trim();
+    if (!msg) return;
+    audioEngine.unlock();
+    setAudioUnlocked(true);
+
+    const announceId = `admin_${Date.now()}`;
+    setAdminSpeaking(true);
+    setAdminAnnouncement(msg);
+    setStagePaused(true);
+    sceneRef.current?.setPaused(true);
+
+    // Broadcast immediate pause + announcement banner to /overlay (~4ms)
+    sendStageSync({
+      phase: "admin_speak",
+      eventId: announceId,
+      message: msg,
+      voice: adminVoice,
+      paused: true,
+    });
+
+    if (sfxRef.current) {
+      audioEngine.playAdminChime();
+      await new Promise((r) => setTimeout(r, 260));
+    }
+
+    // Interrupt any active TTS and speak Admin's message completely!
+    await ttsEngine.speakAdminAnnouncementAndWait(msg, adminVoice);
+
+    // Brief visual hold so viewers finish reading the banner cleanly
+    await new Promise((r) => setTimeout(r, 650));
+
+    setAdminAnnouncement(null);
+    setAdminSpeaking(false);
+
+    const stayPaused = keepPausedRef.current;
+    setStagePaused(stayPaused);
+    sceneRef.current?.setPaused(stayPaused);
+    sendStageSync({
+      phase: "admin_done",
+      eventId: announceId,
+      paused: stayPaused,
+    });
+
+    if (!overrideMessage) {
+      setAdminText("");
+    }
+  };
+
   const handleCustomCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customComment.trim() || sending) return;
@@ -525,6 +614,21 @@ export default function StudioControlPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "reset_session" }),
+    });
+  };
+
+  const handleUpdateOfficerDraft = (
+    idx: number,
+    patch: Partial<OfficerProfile>
+  ) => {
+    setDraftConfig((prev) => {
+      if (!prev) return prev;
+      const base =
+        prev.officers && prev.officers.length >= 3
+          ? prev.officers
+          : OFFICER_PROFILES;
+      const officers = base.map((o, i) => (i === idx ? { ...o, ...patch } : o));
+      return { ...prev, officers };
     });
   };
 
@@ -586,6 +690,10 @@ export default function StudioControlPage() {
         if (data.config) {
           setDraftConfig({
             ...data.config,
+            officers: (data.config.officers ?? OFFICER_PROFILES).map((o) => ({
+              ...o,
+              laneIndices: [...o.laneIndices],
+            })),
             majors: data.config.majors.map((m) => ({
               ...m,
               keywords: [...m.keywords],
@@ -695,8 +803,123 @@ export default function StudioControlPage() {
 
       {/* Main 3-Column Studio Workspace */}
       <div className="mx-auto grid w-full max-w-[1680px] flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[330px_minmax(0,1fr)_370px]">
-        {/* === LEFT COLUMN: Simulator, Quick Tests, Custom Comment, Audio & TTS === */}
+        {/* === LEFT COLUMN: Admin Talk, Simulator, Quick Tests, Custom Comment, Audio & TTS === */}
         <aside className="flex flex-col gap-3.5">
+          {/* Admin Priority Live Announcement (Interrupt & Pause!) */}
+          <section className="rounded-2xl border-2 border-rose-500/45 bg-gradient-to-b from-rose-950/60 to-slate-900/90 p-3.5 shadow-lg">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-rose-200">
+                <Megaphone className="h-3.5 w-3.5 text-amber-300" />
+                Admin Bicara Live (Interupsi)
+              </h2>
+              <button
+                type="button"
+                onClick={handleTogglePause}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-extrabold transition ${
+                  stagePaused
+                    ? "border-emerald-400 bg-emerald-500 text-slate-950 shadow"
+                    : "border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+                }`}
+              >
+                {stagePaused ? (
+                  <>
+                    <Play className="h-3 w-3" />
+                    <span>Lanjut</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="h-3 w-3" />
+                    <span>Jeda</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleAdminSpeak();
+              }}
+              className="space-y-2"
+            >
+              <textarea
+                rows={2}
+                value={adminText}
+                onChange={(e) => setAdminText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleAdminSpeak();
+                  }
+                }}
+                placeholder="Ketik pesan admin (misal: Stop dulu yaa, jangan lupa cek website sekolah!)"
+                className="w-full resize-none rounded-xl border border-rose-400/35 bg-slate-950/90 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              />
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAdminVoice("female")}
+                  className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold transition ${
+                    adminVoice === "female"
+                      ? "border-pink-400 bg-pink-500/25 text-pink-100"
+                      : "border-slate-700 bg-slate-950 text-slate-400"
+                  }`}
+                >
+                  👩 Cewek
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminVoice("male")}
+                  className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold transition ${
+                    adminVoice === "male"
+                      ? "border-sky-400 bg-sky-500/25 text-sky-100"
+                      : "border-slate-700 bg-slate-950 text-slate-400"
+                  }`}
+                >
+                  👨 Cowok
+                </button>
+                <button
+                  type="submit"
+                  disabled={!adminText.trim() || adminSpeaking}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 shadow transition hover:brightness-105 disabled:opacity-50"
+                >
+                  <Megaphone className="h-3.5 w-3.5" />
+                  <span>{adminSpeaking ? "Sedang Bicara..." : "Bicara Sekarang"}</span>
+                </button>
+              </div>
+
+              {/* Quick 1-click live host shoutouts */}
+              <div className="grid grid-cols-3 gap-1">
+                {[
+                  { label: "✋ Stop dulu", text: "Stop dulu yaa gaes, sebentar admin mau kasih info penting nih!" },
+                  { label: "🌐 Cek Web", text: `Yuk gaes, buat daftar resmi langsung aja cek website ${config.schoolWebsite} ya!` },
+                  { label: "❤️ Tap Layar", text: "Ayo gaes bantu tap-tap layarnya biar mood petugas makin bagus dan cepet diterima!" },
+                ].map((q) => (
+                  <button
+                    key={q.label}
+                    type="button"
+                    disabled={adminSpeaking}
+                    onClick={() => void handleAdminSpeak(q.text)}
+                    className="rounded-lg border border-slate-700/80 bg-slate-950/70 px-1.5 py-1 text-[10px] font-bold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50"
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex cursor-pointer items-center justify-between text-[10px] text-slate-300">
+                <span>Tahan jeda antrean setelah admin selesai bicara</span>
+                <input
+                  type="checkbox"
+                  checked={keepPausedAfterAdmin}
+                  onChange={(e) => setKeepPausedAfterAdmin(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-amber-400"
+                />
+              </label>
+            </form>
+          </section>
+
           {/* Auto Demo Simulator */}
           <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
             <div className="mb-2.5 flex items-center justify-between">
@@ -886,7 +1109,10 @@ export default function StudioControlPage() {
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 text-center">
-              {OFFICER_PROFILES.map((o) => {
+              {(config.officers && config.officers.length >= 3
+                ? config.officers
+                : OFFICER_PROFILES
+              ).map((o) => {
                 const pct = Math.round(
                   computeOfficerAcceptRate(o, stats.officerMode, stats.spiritMeter) *
                     100
@@ -1281,6 +1507,8 @@ export default function StudioControlPage() {
                     stage={stage}
                     vipBannerEvent={vipBannerEvent}
                     quotaBannerMajorName={quotaBannerMajorName}
+                    adminAnnouncement={adminAnnouncement}
+                    stagePaused={stagePaused}
                     embedded
                   />
                 </div>
@@ -1726,6 +1954,112 @@ export default function StudioControlPage() {
                         {aiTestResult}
                       </p>
                     )}
+                  </div>
+
+                  {/* Custom 3 Officers Editor (Nama, Emoji, Gender Suara, Warna Baju 3D, Peluang & Karakter AI) */}
+                  <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-slate-950/75 p-3">
+                    <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                      <UserCheck className="h-3.5 w-3.5" />
+                      Kustomisasi 3 Petugas Panitia
+                    </h3>
+                    <p className="text-[10px] leading-snug text-slate-400">
+                      Nama, warna baju 3D, gender suara TTS, peluang terima, dan gaya
+                      bicara AI langsung tersinkron ke papan meja 3D &amp; `/overlay`.
+                    </p>
+                    {(draftConfig.officers && draftConfig.officers.length >= 3
+                      ? draftConfig.officers
+                      : OFFICER_PROFILES
+                    ).map((off, idx) => (
+                      <div
+                        key={off.index}
+                        className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/80 p-2.5"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="color"
+                            value={off.shirtColor}
+                            onChange={(e) =>
+                              handleUpdateOfficerDraft(idx, {
+                                shirtColor: e.target.value,
+                              })
+                            }
+                            className="h-7 w-8 shrink-0 cursor-pointer rounded border border-slate-700 bg-transparent"
+                            title="Warna baju petugas 3D"
+                          />
+                          <input
+                            type="text"
+                            value={off.emoji}
+                            onChange={(e) =>
+                              handleUpdateOfficerDraft(idx, {
+                                emoji: e.target.value,
+                              })
+                            }
+                            placeholder="😊"
+                            className="w-10 rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-1 text-center text-xs text-white focus:border-emerald-400 focus:outline-none"
+                            title="Emoji petugas"
+                          />
+                          <input
+                            type="text"
+                            value={off.name}
+                            onChange={(e) =>
+                              handleUpdateOfficerDraft(idx, {
+                                name: e.target.value,
+                              })
+                            }
+                            placeholder="Nama petugas..."
+                            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-bold text-white focus:border-emerald-400 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <select
+                            value={off.gender}
+                            onChange={(e) =>
+                              handleUpdateOfficerDraft(idx, {
+                                gender: e.target.value as OfficerGender,
+                              })
+                            }
+                            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-semibold text-slate-200 focus:border-emerald-400 focus:outline-none"
+                          >
+                            <option value="female">👩 Suara Cewek</option>
+                            <option value="male">👨 Suara Cowok</option>
+                            <option value="neutral">🧑 Suara Netral</option>
+                          </select>
+                          <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1">
+                            <span className="text-[10px] text-slate-400">Terima</span>
+                            <input
+                              type="number"
+                              min={10}
+                              max={100}
+                              value={Math.round(off.baseAcceptRate * 100)}
+                              onChange={(e) => {
+                                const pct = Math.max(
+                                  10,
+                                  Math.min(100, Number(e.target.value) || 50)
+                                );
+                                handleUpdateOfficerDraft(idx, {
+                                  baseAcceptRate: pct / 100,
+                                });
+                              }}
+                              className="w-full bg-transparent text-right font-mono text-xs font-bold text-emerald-300 focus:outline-none"
+                            />
+                            <span className="text-[10px] text-slate-400">%</span>
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={off.personality}
+                          onChange={(e) =>
+                            handleUpdateOfficerDraft(idx, {
+                              personality: e.target.value,
+                            })
+                          }
+                          placeholder="Karakter / gaya bicara AI petugas..."
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 focus:border-emerald-400 focus:outline-none"
+                        />
+                      </div>
+                    ))}
                   </div>
 
                   {/* 5 Majors Editor */}

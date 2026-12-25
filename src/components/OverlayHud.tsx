@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bot, Crown, Flame, Globe, Sparkles, Trophy } from "lucide-react";
+import {
+  Bot,
+  Crown,
+  Flame,
+  Globe,
+  Megaphone,
+  Pause,
+  Sparkles,
+  Trophy,
+} from "lucide-react";
 import type { StageStatusSnapshot } from "@/components/SpmbScene3D";
 import { resolveAvatarSrc } from "@/lib/avatar";
 import type { SchoolConfig, SessionStats, SpmbEvent } from "@/lib/types";
@@ -12,6 +21,8 @@ interface OverlayHudProps {
   stage: StageStatusSnapshot;
   vipBannerEvent: SpmbEvent | null;
   quotaBannerMajorName: string | null;
+  adminAnnouncement?: string | null;
+  stagePaused?: boolean;
   /** True when rendered inside the 9:16 preview box in `/` rather than full-bleed `/overlay` */
   embedded?: boolean;
 }
@@ -25,6 +36,8 @@ export function OverlayHud({
   stage,
   vipBannerEvent,
   quotaBannerMajorName,
+  adminAnnouncement = null,
+  stagePaused = false,
   embedded = false,
 }: OverlayHudProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -321,7 +334,34 @@ export function OverlayHud({
             </div>
           </div>
 
-          {/* 3. TRANSIENT VIP CELEBRATION TOAST */}
+          {/* 3. PRIORITY ADMIN LIVE ANNOUNCEMENT BANNER (Interrupts & Pauses Queue!) */}
+          {adminAnnouncement && (
+            <div className="animate-vip-banner mt-[14px] rounded-[26px] border-4 border-amber-300 bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 px-[26px] py-[18px] text-white shadow-[0_18px_50px_rgba(225,29,72,0.55)]">
+              <div className="mb-[6px] flex items-center gap-[12px]">
+                <span className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white text-rose-600 shadow">
+                  <Megaphone className="h-[24px] w-[24px]" />
+                </span>
+                <span className="text-[20px] font-black uppercase tracking-[0.14em] text-amber-200">
+                  📢 PENGUMUMAN ADMIN LIVE
+                </span>
+              </div>
+              <p className="break-words text-[28px] font-black leading-snug text-white drop-shadow">
+                “{adminAnnouncement}”
+              </p>
+            </div>
+          )}
+
+          {/* Slim Pause Indicator when queue is manually paused without active banner */}
+          {stagePaused && !adminAnnouncement && (
+            <div className="animate-vip-banner mt-[12px] inline-flex self-start items-center gap-[10px] rounded-[18px] border-2 border-amber-300/80 bg-slate-950/90 px-[20px] py-[10px] text-amber-300 shadow-xl backdrop-blur-md">
+              <Pause className="h-[24px] w-[24px]" />
+              <span className="text-[22px] font-black tracking-wide">
+                ANTREAN DIJEDA SEMENTARA
+              </span>
+            </div>
+          )}
+
+          {/* 4. TRANSIENT VIP CELEBRATION TOAST */}
           {vipBannerEvent && (
             <div className="animate-vip-banner mt-[12px] self-start rounded-[22px] border-2 border-amber-200 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-[22px] py-[12px] text-stone-950 shadow-2xl">
               <div className="flex items-center gap-[14px]">

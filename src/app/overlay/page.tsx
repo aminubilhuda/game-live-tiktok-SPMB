@@ -43,6 +43,8 @@ export default function OverlayPage() {
   const [quotaBannerMajorName, setQuotaBannerMajorName] = useState<string | null>(
     null
   );
+  const [adminAnnouncement, setAdminAnnouncement] = useState<string | null>(null);
+  const [stagePaused, setStagePaused] = useState(false);
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiPromisesRef = useRef<Map<string, Promise<PreparedOverlayDialog>>>(
@@ -114,9 +116,40 @@ export default function OverlayPage() {
     }
   }, []);
 
-  // Receive exact 1:1 dialogue & verdict cues broadcast from Studio Control (`/`)!
+  // Receive exact 1:1 dialogue, verdict & Admin Live Interrupt cues broadcast from Studio Control (`/`)!
   const handleStageSync = useCallback((sync: StageSyncPayload) => {
-    // If /overlay has its own local ?tts=1 audio enabled, let it drive its own timing
+    if (sync.phase === "admin_speak" && sync.message) {
+      setAdminAnnouncement(sync.message);
+      setStagePaused(true);
+      sceneRef.current?.setPaused(true);
+      if (audioFlagsRef.current.sfx) {
+        audioEngine.playAdminChime();
+      }
+      if (audioFlagsRef.current.tts) {
+        void ttsEngine.speakAdminAnnouncementAndWait(
+          sync.message,
+          sync.voice ?? "female"
+        );
+      }
+      return;
+    }
+
+    if (sync.phase === "admin_done") {
+      setAdminAnnouncement(null);
+      const keepPaused = Boolean(sync.paused);
+      setStagePaused(keepPaused);
+      sceneRef.current?.setPaused(keepPaused);
+      return;
+    }
+
+    if (sync.phase === "set_paused") {
+      const nextPaused = Boolean(sync.paused);
+      setStagePaused(nextPaused);
+      sceneRef.current?.setPaused(nextPaused);
+      return;
+    }
+
+    // If /overlay has its own local ?tts=1 audio enabled, let it drive its own applicant timing
     if (audioFlagsRef.current.tts) return;
 
     if (sync.phase === "start_viewer") {
@@ -184,7 +217,11 @@ export default function OverlayPage() {
   });
 
   const prepareOverlayDialog = useCallback((event: SpmbEvent) => {
-    const gender = resolveOfficerGender(event.officerName, event.officerIndex);
+    const gender = resolveOfficerGender(
+      event.officerName,
+      event.officerIndex,
+      event.officerGender
+    );
     const cleanName = (event.nickname || event.uniqueId)
       .replace(/[@_]+/g, " ")
       .slice(0, 24)
@@ -324,13 +361,15 @@ export default function OverlayPage() {
         className="h-full w-full"
       />
 
-      {/* Minimalist Reference-Style 1080×1920 HUD with Website Link & AI Bubble */}
+      {/* Minimalist Reference-Style 1080×1920 HUD with Website Link, AI Bubble & Admin Interrupt */}
       <OverlayHud
         config={config}
         stats={stats}
         stage={stage}
         vipBannerEvent={vipBannerEvent}
         quotaBannerMajorName={quotaBannerMajorName}
+        adminAnnouncement={adminAnnouncement}
+        stagePaused={stagePaused}
       />
     </main>
   );

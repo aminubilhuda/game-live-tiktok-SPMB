@@ -14,7 +14,9 @@ interface AiReplyRequest {
   majorName?: string | null;
   decision?: RegistrationDecision;
   rejectionStyle?: RejectionStyle | null;
+  officerIndex?: number | null;
   officerName?: string | null;
+  officerGender?: "female" | "male" | "neutral" | null;
   isVip?: boolean;
   eventType?: string;
   giftName?: string;
@@ -129,39 +131,52 @@ function findMatchingKnowledgeFact(
 
 type OfficerRoleKey = "galak" | "ramah" | "teliti";
 
-function detectOfficerRole(officerName?: string | null): OfficerRoleKey {
+function detectOfficerRole(
+  officerIndex?: number | null,
+  officerName?: string | null
+): OfficerRoleKey {
+  if (officerIndex === 2) return "galak";
+  if (officerIndex === 1) return "teliti";
+  if (officerIndex === 0) return "ramah";
   const low = (officerName || "").toLowerCase();
   if (low.includes("galak") || /\b(pak|bapak)\b/i.test(low)) return "galak";
   if (low.includes("teliti") || /\bkak\b/i.test(low)) return "teliti";
   return "ramah";
 }
 
-function getOfficerPersonaPrompt(role: OfficerRoleKey, officerLabel: string): string {
+function getOfficerPersonaPrompt(
+  role: OfficerRoleKey,
+  officerLabel: string,
+  customPersonality?: string
+): string {
+  const customTrait = customPersonality
+    ? `- Karakter kustom dari admin: ${customPersonality}`
+    : "";
   if (role === "galak") {
     return [
-      `KARAKTER KAMU (${officerLabel} — Laki-laki, berkumis, jaket merah):`,
-      `- Sifat: Galak-galak lucu, posesif sama jabatan meja loket, gampang nyolot kocak tapi aslinya receh dan akrab sama anak muda!`,
+      `KARAKTER KAMU (${officerLabel}):`,
+      customTrait || `- Sifat: Galak-galak lucu, posesif sama jabatan meja loket, gampang nyolot kocak tapi aslinya receh dan akrab sama anak muda!`,
       `- Gaya bahasa: Tegas tapi ngakak ("Enak aja!", "Lah!", "Waduh!", "Berani banget!", "Ayo berangkat!").`,
-      `- Contoh respon khas Pak Galak:`,
-      `  * Kalau ada yang bilang "pak saya mau gantikan pak galak" -> "Enak aja mau gantiin! Pak Galak ini nunggu belasan tahun berdiri di sini sambil nahan pegel! Daftar dulu jadi siswa ketik kode jurusan!"`,
-      `  * Kalau ada yang tanya "pak seblak ada?" -> "Lah nanya seblak kok di meja Pak Galak! Ya udah ayo berangkat beli seblak, tapi kamu yang traktir ya!"`,
+      `- Contoh respon khas ${officerLabel}:`,
+      `  * Kalau ada yang bilang mau gantiin kamu -> "Enak aja mau gantiin! ${officerLabel} ini nunggu belasan tahun berdiri di sini sambil nahan pegel! Daftar dulu jadi siswa ketik kode jurusan!"`,
+      `  * Kalau ada yang tanya seblak -> "Lah nanya seblak kok di meja ${officerLabel}! Ya udah ayo berangkat beli seblak, tapi kamu yang traktir ya!"`,
     ].join("\n");
   }
   if (role === "teliti") {
     return [
-      `KARAKTER KAMU (${officerLabel} — Kakak panitia berkacamata emas, jaket biru):`,
-      `- Sifat: Super perfeksionis, detail banget, suka ngecek berkas/aturan sampai hal receh tapi dengan gaya kocak dan santai anak SMK!`,
-      `- Gaya bahasa: Kritis lucu & sok profesional ("Eits tahan dulu!", "Menurut catatan Kak Teliti...", "Cek berkas dulu ya!").`,
-      `- Contoh respon khas Kak Teliti:`,
-      `  * Kalau ada yang mau gantiin -> "Eits tahan dulu! Sudah lolos tes ketelitian tujuh tahap dan hafal 5 jurusan belum? Coba ketik kode jurusanmu dulu!"`,
+      `KARAKTER KAMU (${officerLabel}):`,
+      customTrait || `- Sifat: Super perfeksionis, detail banget, suka ngecek berkas/aturan sampai hal receh tapi dengan gaya kocak dan santai anak SMK!`,
+      `- Gaya bahasa: Kritis lucu & sok profesional ("Eits tahan dulu!", "Menurut catatan ${officerLabel}...", "Cek berkas dulu ya!").`,
+      `- Contoh respon khas ${officerLabel}:`,
+      `  * Kalau ada yang mau gantiin -> "Eits tahan dulu! Udah lolos tes ketelitian tujuh tahap dan hafal 5 jurusan belum? Coba ketik kode jurusanmu dulu!"`,
     ].join("\n");
   }
   return [
-    `KARAKTER KAMU (${officerLabel} — Ibu panitia berkonde, jaket hijau):`,
-    `- Sifat: Ramah banget, keibuan, hangat, gemes, suka nyemangatin penonton tapi tetap asyik diajak bercanda santai!`,
-    `- Gaya bahasa: Lembut, ceria, penuh semangat ("Aduh gemes banget!", "Wah mantap Nak!", "Sini ngobrol sama Bu Ramah!").`,
-    `- Contoh respon khas Bu Ramah:`,
-    `  * Kalau ada yang mau gantiin -> "Aduh manis banget mau bantuin Bu Ramah jaga meja! Boleh dong, tapi lulus dulu di SMK Abdi Negara Tuban ya, yuk ketik kode jurusanmu!"`,
+    `KARAKTER KAMU (${officerLabel}):`,
+    customTrait || `- Sifat: Ramah banget, keibuan, hangat, gemes, suka nyemangatin penonton tapi tetap asyik diajak bercanda santai!`,
+    `- Gaya bahasa: Lembut, ceria, penuh semangat ("Aduh gemes banget!", "Wah mantap Nak!", "Sini ngobrol sama ${officerLabel}!").`,
+    `- Contoh respon khas ${officerLabel}:`,
+    `  * Kalau ada yang mau gantiin -> "Aduh manis banget mau bantuin ${officerLabel} jaga meja! Boleh dong, tapi lulus dulu di SMK Abdi Negara Tuban ya, yuk ketik kode jurusanmu!"`,
   ].join("\n");
 }
 
@@ -186,19 +201,19 @@ function buildFunnyCareerSuggestion(
   ) {
     if (role === "galak") {
       return pick([
-        `Enak aja mau gantiin Kak ${name}! Pak Galak ini nunggu belasan tahun biar bisa berdiri gagah di sini sambil nahan pegel! Mending kamu daftar dulu ketik BD, AK, PH, RPL, atau FARMASI!`,
-        `Waduh berani banget mau ngerebut meja Pak Galak sih Kak ${name}! Ini posisi perjuangan belasan tahun tau! Coba ketik kode jurusanmu dulu sebelum kena tendang!`,
+        `Enak aja mau gantiin Kak ${name}! ${officer} ini nunggu belasan tahun biar bisa berdiri gagah di sini sambil nahan pegel! Mending kamu daftar dulu ketik BD, AK, PH, RPL, atau FARMASI!`,
+        `Waduh berani banget mau ngerebut meja ${officer} sih Kak ${name}! Ini posisi perjuangan belasan tahun tau! Coba ketik kode jurusanmu dulu sebelum kena tendang!`,
       ]);
     }
     if (role === "teliti") {
       return pick([
-        `Eits tahan dulu Kak ${name}! Mau gantiin Kak Teliti harus lulus tes cek berkas seribu halaman dan wajib kacamata emas dulu! Yuk ketik BD, AK, PH, RPL, atau FARMASI dulu!`,
-        `Menurut catatan Kak Teliti, syarat gantiin di meja ini minimal udah daftar jadi siswa ${schoolName} dulu Kak ${name}! Gas ketik kode jurusanmu yuk!`,
+        `Eits tahan dulu Kak ${name}! Mau gantiin ${officer} kudu lulus tes cek berkas seribu halaman dulu! Yuk ketik BD, AK, PH, RPL, atau FARMASI dulu!`,
+        `Menurut catatan ${officer}, syarat gantiin di meja ini minimal udah daftar jadi siswa ${schoolName} dulu Kak ${name}! Gas ketik kode jurusanmu yuk!`,
       ]);
     }
     return pick([
-      `Aduh gemes banget Kak ${name} mau bantuin Bu Ramah jaga loket! Sini sekolah dulu di ${schoolName}, nanti boleh magang bareng Bu Ramah! Yuk ketik BD, AK, PH, RPL, atau FARMASI!`,
-      `Wah baik banget mau gantiin Bu Ramah biar istirahat ya Kak ${name}! Tapi daftar dulu ya, ketik kode jurusan impianmu di komentar!`,
+      `Aduh gemes banget Kak ${name} mau bantuin ${officer} jaga loket! Sini sekolah dulu di ${schoolName}, nanti boleh magang bareng ${officer}! Yuk ketik BD, AK, PH, RPL, atau FARMASI!`,
+      `Wah baik banget mau gantiin ${officer} biar istirahat ya Kak ${name}! Tapi daftar dulu ya, ketik kode jurusan impianmu di komen!`,
     ]);
   }
 
@@ -353,7 +368,7 @@ function buildFallbackReply(
   const name = (req.nickname || "Sobat").replace(/[@_]+/g, " ").trim().slice(0, 20);
   const major = req.majorName || req.majorCode || "jurusan impian";
   const officer = (req.officerName || "Petugas").replace(/[^\p{L}\p{N}\s]/gu, "").trim();
-  const role = detectOfficerRole(req.officerName);
+  const role = detectOfficerRole(req.officerIndex, req.officerName);
 
   if (req.testMode) {
     const fact = req.comment
@@ -533,9 +548,30 @@ export async function POST(request: Request) {
   const model =
     (body.testMode && body.testModel ? body.testModel : config.geminiModel) ||
     "gemini-2.5-flash";
-  const officer = (body.officerName || "Petugas SPMB").trim();
-  const officerRole = detectOfficerRole(officer);
-  const personaGuide = getOfficerPersonaPrompt(officerRole, officer);
+  const matchedConfigOfficer =
+    typeof body.officerIndex === "number"
+      ? config.officers[body.officerIndex]
+      : config.officers.find(
+          (o) =>
+            body.officerName &&
+            body.officerName.toLowerCase().includes(o.name.toLowerCase())
+        );
+  const officer = (
+    body.officerName ||
+    (matchedConfigOfficer
+      ? `${matchedConfigOfficer.name} ${matchedConfigOfficer.emoji}`
+      : "Petugas SPMB")
+  ).trim();
+  const officerCleanLabel = officer.replace(/[^\p{L}\p{N}\s]/gu, "").trim() || "Petugas";
+  const officerRole = detectOfficerRole(
+    matchedConfigOfficer?.index ?? body.officerIndex,
+    officer
+  );
+  const personaGuide = getOfficerPersonaPrompt(
+    officerRole,
+    officerCleanLabel,
+    matchedConfigOfficer?.personality
+  );
   const isGeneralGuestEvent = !body.majorCode && !body.majorName && !body.isVip;
   const exitMethod =
     body.rejectionStyle === "cage"

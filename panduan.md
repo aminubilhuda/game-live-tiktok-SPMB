@@ -57,7 +57,8 @@ Server akan berjalan pada alamat **`0.0.0.0:3000`** dan dapat diakses melalui:
 
 Buka **`http://localtest.me:3000`** di browser Anda.
 
-### Panel Kiri (Kontrol Live, Demo & Audio)
+### Panel Kiri (Admin Bicara Live, Kontrol Demo & Audio)
+- **📢 Admin Bicara Live (Interupsi Prioritas):** Ketik pesan langsung (misal *"Stop dulu yaa, cek website sekolah!"*), pilih suara **👩 Cewek** / **👨 Cowok**, lalu tekan `Enter` atau klik **`Bicara Sekarang`**. Seluruh antrean & suara AI lain otomatis langsung dijeda, bunyi bel pengumuman, tampil banner **`📢 PENGUMUMAN ADMIN LIVE`** di `/` & `/overlay`, lalu pesan admin dibacakan tuntas. Tersedia tombol 1-klik (`✋ Stop dulu`, `🌐 Cek Web`, `❤️ Tap Layar`), tombol **`⏸️ Jeda / ▶️ Lanjut`**, serta opsi **`Tahan jeda setelah selesai bicara`**.
 - **Mode Demo Otomatis (`Stop` / `Santai` / `Ramai` / `Viral`):** Simulasi pendaftar otomatis untuk mengetes tampilan sebelum Live.
 - **Tombol Tes Interaksi:**
   - `+BD`, `+AK`, `+PH`, `+RPL`, `+FARMASI` — tes komentar pendaftar per jurusan.
@@ -83,6 +84,7 @@ Buka **`http://localtest.me:3000`** di browser Anda.
 - **Tab Kustomisasi:**
   - Mengubah **Nama Sekolah**, **Judul Papan 3D**, **Link Website Sekolah** (langsung tampil sebagai badge resmi `🌐` di bagian atas layar `/overlay` dan di **Kartu Pelajar SPMB**), **Handle TikTok**, serta kode, nama, warna, kuota, dan kata kunci untuk 5 jurusan.
   - **AI Petugas Jawab Komen (Gemini) + Custom Prompt Data Sekolah:** Aktifkan agar setiap pendaftar yang maju ke loket langsung dijawab komentarnya secara otomatis oleh petugas (tampil di balon dialog komik + dibacakan TTS Cewek/Cowok sesuai petugas) **sebelum** masuk ke adegan keputusan berikutnya. Anda bisa mengedit **Custom Prompt & Data Sekolah** (alamat, biaya, syarat, jadwal SPMB, keunggulan 5 jurusan **SMK Abdi Negara Tuban**), memasukkan **Gemini API Key** (gratis dari [aistudio.google.com](https://aistudio.google.com/apikey)), lalu mengetik **Pertanyaan Uji Coba AI** dan klik **`Tes AI`**.
+  - **Kustomisasi 3 Petugas Panitia:** Bebas ubah **Nama Petugas** (langsung berubah di papan meja 3D, HUD, dan panggilan AI), **Emoji**, **Suara Gender (`Cewek/Cowok/Netral`)**, **Warna Baju 3D**, **Peluang Terima (%)**, dan **Karakter / Gaya Bicara AI** untuk ketiga petugas!
   - **Foto Profil User 3D & Ekspresi Petugas Dinamis:** Foto profil TikTok penonton otomatis tampil bulat di atas kepala karakter 3D, di kartu pendaftar, dan di Kartu Pelajar SPMB (melalui proxy lokal `/api/avatar`), sementara petugas 3D otomatis berganti 6 ekspresi wajah + balon emosi komik (`💢`, `🧐`, `✨`, `😱`, `😆`).
   - Klik **Simpan & Sinkron** — perubahan langsung tersimpan aman di file lokal `data/spmb-config.json` (tidak ikut ter-push ke GitHub) dan otomatis sinkron ke `/overlay`.
 

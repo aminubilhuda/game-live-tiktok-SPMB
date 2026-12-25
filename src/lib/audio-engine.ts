@@ -539,6 +539,13 @@ class SpmbAudioEngine {
     this.playTone(1318.5, 0.25, 0.2, "sine", 0.1);
     this.playTone(1760.0, 0.31, 0.22, "sine", 0.09);
   }
+
+  /** Warm 2-note school PA / live host broadcast ding-dong chime before Admin speaks! */
+  public playAdminChime(): void {
+    if (!this.enabled) return;
+    this.playTone(880.0, 0.0, 0.28, "sine", 0.18);
+    this.playTone(659.25, 0.16, 0.42, "sine", 0.2);
+  }
 }
 
 export const audioEngine = new SpmbAudioEngine();
