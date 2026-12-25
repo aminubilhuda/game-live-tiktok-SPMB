@@ -462,13 +462,13 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     if (!selectedMajor && commentText) {
       // Pick which officer responds to general/funny chat based on who the viewer addressed ("pak"/"bu"/"kak")!
       const low = commentText.toLowerCase();
-      if (/\b(pak|bapak|galak|om|mas|bang)\b/i.test(low)) {
+      if (/\b(pak|bapak|galak|galah|om|mas|bang|kumis)\b/i.test(low)) {
         officerIndex = 2;
         officerName = "Pak Galak 😡";
-      } else if (/\b(bu|ibu|ramah|mbak)\b/i.test(low)) {
+      } else if (/\b(bu|ibu|ramah|mbak|konde)\b/i.test(low)) {
         officerIndex = 0;
         officerName = "Bu Ramah 😊";
-      } else if (/\b(teliti)\b/i.test(low)) {
+      } else if (/\b(teliti|kacamata)\b/i.test(low)) {
         officerIndex = 1;
         officerName = "Kak Teliti 🧐";
       } else {

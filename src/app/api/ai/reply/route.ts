@@ -127,18 +127,98 @@ function findMatchingKnowledgeFact(
   return bestScore >= 2 && bestLine ? bestLine.slice(0, 160) : null;
 }
 
+type OfficerRoleKey = "galak" | "ramah" | "teliti";
+
+function detectOfficerRole(officerName?: string | null): OfficerRoleKey {
+  const low = (officerName || "").toLowerCase();
+  if (low.includes("galak") || /\b(pak|bapak)\b/i.test(low)) return "galak";
+  if (low.includes("teliti") || /\bkak\b/i.test(low)) return "teliti";
+  return "ramah";
+}
+
+function getOfficerPersonaPrompt(role: OfficerRoleKey, officerLabel: string): string {
+  if (role === "galak") {
+    return [
+      `KARAKTER KAMU (${officerLabel} — Laki-laki, berkumis, jaket merah):`,
+      `- Sifat: Galak-galak lucu, posesif sama jabatan meja loket, gampang nyolot kocak tapi aslinya receh dan akrab sama anak muda!`,
+      `- Gaya bahasa: Tegas tapi ngakak ("Enak aja!", "Lah!", "Waduh!", "Berani banget!", "Ayo berangkat!").`,
+      `- Contoh respon khas Pak Galak:`,
+      `  * Kalau ada yang bilang "pak saya mau gantikan pak galak" -> "Enak aja mau gantiin! Pak Galak ini nunggu belasan tahun berdiri di sini sambil nahan pegel! Daftar dulu jadi siswa ketik kode jurusan!"`,
+      `  * Kalau ada yang tanya "pak seblak ada?" -> "Lah nanya seblak kok di meja Pak Galak! Ya udah ayo berangkat beli seblak, tapi kamu yang traktir ya!"`,
+    ].join("\n");
+  }
+  if (role === "teliti") {
+    return [
+      `KARAKTER KAMU (${officerLabel} — Kakak panitia berkacamata emas, jaket biru):`,
+      `- Sifat: Super perfeksionis, detail banget, suka ngecek berkas/aturan sampai hal receh tapi dengan gaya kocak dan santai anak SMK!`,
+      `- Gaya bahasa: Kritis lucu & sok profesional ("Eits tahan dulu!", "Menurut catatan Kak Teliti...", "Cek berkas dulu ya!").`,
+      `- Contoh respon khas Kak Teliti:`,
+      `  * Kalau ada yang mau gantiin -> "Eits tahan dulu! Sudah lolos tes ketelitian tujuh tahap dan hafal 5 jurusan belum? Coba ketik kode jurusanmu dulu!"`,
+    ].join("\n");
+  }
+  return [
+    `KARAKTER KAMU (${officerLabel} — Ibu panitia berkonde, jaket hijau):`,
+    `- Sifat: Ramah banget, keibuan, hangat, gemes, suka nyemangatin penonton tapi tetap asyik diajak bercanda santai!`,
+    `- Gaya bahasa: Lembut, ceria, penuh semangat ("Aduh gemes banget!", "Wah mantap Nak!", "Sini ngobrol sama Bu Ramah!").`,
+    `- Contoh respon khas Bu Ramah:`,
+    `  * Kalau ada yang mau gantiin -> "Aduh manis banget mau bantuin Bu Ramah jaga meja! Boleh dong, tapi lulus dulu di SMK Abdi Negara Tuban ya, yuk ketik kode jurusanmu!"`,
+  ].join("\n");
+}
+
 /**
- * Super relaxed, hilarious, non-stiff Indonesian TikTok Live banter engine!
- * Reacts naturally to random jokes (seblak, bakso, pinjem seratus, mabar, jodoh, dokter, etc.)
- * and weaves in a fun major recommendation without sounding robotic.
+ * Super relaxed, hilarious, character-faithful Indonesian TikTok Live banter engine!
+ * Every officer (Pak Galak, Bu Ramah, Kak Teliti) reacts strictly IN CHARACTER.
  */
 function buildFunnyCareerSuggestion(
   comment: string,
   name: string,
   officer: string,
+  role: OfficerRoleKey,
   schoolName: string
 ): string | null {
   const c = comment.toLowerCase();
+
+  // 0. Mau gantiin / rebut jabatan / jaga meja / pecat petugas!
+  if (
+    /\b(gantiin|gantikan|menggantikan|ganti|rebut|pecat|geser|kursi|jabatan|jadi petugas|jadi panitia|jaga meja|jaga loket|tuker|tukar|ambil alih)\b/i.test(
+      c
+    )
+  ) {
+    if (role === "galak") {
+      return pick([
+        `Enak aja mau gantiin Kak ${name}! Pak Galak ini nunggu belasan tahun biar bisa berdiri gagah di sini sambil nahan pegel! Mending kamu daftar dulu ketik BD, AK, PH, RPL, atau FARMASI!`,
+        `Waduh berani banget mau ngerebut meja Pak Galak sih Kak ${name}! Ini posisi perjuangan belasan tahun tau! Coba ketik kode jurusanmu dulu sebelum kena tendang!`,
+      ]);
+    }
+    if (role === "teliti") {
+      return pick([
+        `Eits tahan dulu Kak ${name}! Mau gantiin Kak Teliti harus lulus tes cek berkas seribu halaman dan wajib kacamata emas dulu! Yuk ketik BD, AK, PH, RPL, atau FARMASI dulu!`,
+        `Menurut catatan Kak Teliti, syarat gantiin di meja ini minimal udah daftar jadi siswa ${schoolName} dulu Kak ${name}! Gas ketik kode jurusanmu yuk!`,
+      ]);
+    }
+    return pick([
+      `Aduh gemes banget Kak ${name} mau bantuin Bu Ramah jaga loket! Sini sekolah dulu di ${schoolName}, nanti boleh magang bareng Bu Ramah! Yuk ketik BD, AK, PH, RPL, atau FARMASI!`,
+      `Wah baik banget mau gantiin Bu Ramah biar istirahat ya Kak ${name}! Tapi daftar dulu ya, ketik kode jurusan impianmu di komentar!`,
+    ]);
+  }
+
+  // 0b. Ngomentarin penampilan/sifat petugas (galak, kumis, kacamata, ramah, cantik, ganteng)
+  if (
+    /\b(galak amat|kok galak|jangan galak|kumis|kacamata|konde|sombong|jahat|pelit|serem|takut)\b/i.test(
+      c
+    )
+  ) {
+    if (role === "galak") {
+      return pick([
+        `Lah kumis Pak Galak ini simbol wibawa tau Kak ${name}, bukan galak beneran kok, cuma dikit doang! Kalau berani coba ketik kode jurusanmu sekarang!`,
+        `Enak aja bilang Pak Galak serem Kak ${name}! Aslinya Pak Galak ini baik lho, apalagi kalau kamu follow biar auto VIP! Gas ketik jurusanmu yuk!`,
+      ]);
+    }
+    if (role === "teliti") {
+      return `Jelas dong Kak ${name}, kacamata emas Kak Teliti ini anti buram, salah ketik satu huruf langsung ketahuan! Yuk tes ketik BD, AK, PH, RPL, atau FARMASI!`;
+    }
+    return `Ih santai aja Kak ${name}, sama Bu Ramah mah aman dan ramah banget kok! Yuk buruan ketik jurusan favoritmu di komentar!`;
+  }
 
   // 1. Jajanan / Makanan / Minuman (seblak, bakso, mie ayam, es teh, kopi, geprek, dll!)
   const foodMatch = c.match(
@@ -146,27 +226,38 @@ function buildFunnyCareerSuggestion(
   );
   if (foodMatch || /\b(laper|lapar|jajan|makan|warung|kantin)\b/i.test(c)) {
     const food = foodMatch ? foodMatch[1].toLowerCase() : "jajanan enak";
-    return pick([
-      `Lah nanya ${food} kok di sini sih Kak ${name}! Ya udah ayo berangkat beli ${food} bareng ${officer}, tapi kamu yang bayarin ya! Habis makan ketik PH Perhotelan yuk!`,
-      `Waduh Kak ${name}, ini loket SPMB bukan warung ${food}! Tapi boleh juga tuh, ayo gas bareng ${officer} cari ${food} yang pedes! Jangan lupa ketik PH atau BD ya!`,
-      `Hahaha lagi ngidam ${food} ya Kak ${name}? Bilang aja dari tadi, ${officer} juga laper nih, ayo meluncur! Kalau hobi kuliner cocok banget masuk PH Perhotelan lho!`,
-    ]);
+    if (role === "galak") {
+      return pick([
+        `Lah nanya ${food} kok di sini sih Kak ${name}! Ya udah ayo berangkat beli ${food} sama Pak Galak, tapi kamu yang traktir ya! Habis makan ketik PH Perhotelan!`,
+        `Waduh Kak ${name}, ini loket SPMB bukan warung ${food}! Tapi kebetulan Pak Galak lagi laper nih, ayo gas meluncur! Jangan lupa ketik PH atau BD ya!`,
+      ]);
+    }
+    if (role === "teliti") {
+      return `Hmm menurut daftar resmi Kak Teliti, belum ada menu ${food} di loket SPMB nih Kak ${name}! Tapi kalau hobi kuliner, PH Perhotelan cocok banget lho, ketik PH yuk!`;
+    }
+    return `Aduh Kak ${name} bikin Bu Ramah ikut ngiler pengen ${food} nih! Sambil ngemil, kalau suka masak dan kuliner cocok banget masuk PH Perhotelan, ketik PH ya!`;
   }
 
   // 2. Pinjem duit / Utang / Tanggal tua / Cuan
   if (/\b(pinjem|pinjam|seratus|utang|hutang|bokek|tanggal tua|miskin|duitnya)\b/i.test(c)) {
-    return pick([
-      `Waduh pinjem seratus ke ${officer} nih Kak ${name}? Dompet ${officer} aja isinya cuma struk indomaret! Mending masuk AK Akuntansi biar jago ngatur cuan, ketik AK yuk!`,
-      `Haha sabar dulu Kak ${name}, ${officer} juga lagi nunggu cair! Biar masa depan anti bokek, gas pilih jurusan AK atau BD di komentar yuk!`,
-    ]);
+    if (role === "galak") {
+      return `Enak aja pinjem seratus ke Pak Galak Kak ${name}! Dompet Pak Galak aja isinya cuma struk parkir! Mending masuk AK Akuntansi biar jago ngatur cuan, ketik AK yuk!`;
+    }
+    if (role === "teliti") {
+      return `Eits Kak ${name}, pengajuan pinjem seratus ditolak karena berkas jaminannya belum ada! Mending belajar kelola keuangan di AK Akuntansi, ketik AK yuk!`;
+    }
+    return `Aduh sabar ya Kak ${name}, Bu Ramah juga lagi nunggu tanggal muda nih! Biar nanti sukses dan anti bokek, yuk pilih jurusan AK atau BD di komentar!`;
   }
 
   // 3. Jodoh / Pacar / Mantan / Jomblo / Bucin / Nikah
   if (/\b(jodoh|pacar|jomblo|mantan|galau|bucin|nikah|gebetan|crush|ganteng|cantik|sayang|cinta)\b/i.test(c)) {
-    return pick([
-      `Walah nyari jodoh kok di loket pendaftaran sih Kak ${name}! Sini ikut antrean dulu sama ${officer}, siapa tau ketemu temen sekelas yang cocok! Ketik BD, AK, PH, RPL, atau FARMASI yuk!`,
-      `Hahaha santai Kak ${name}, urusan hati nanti dulu, sekarang kejar masa depan kece bareng ${officer}! Coba ketik kode jurusanmu di komentar!`,
-    ]);
+    if (role === "galak") {
+      return `Walah nyari jodoh kok di meja Pak Galak sih Kak ${name}! Ini loket SPMB bukan biro jodoh! Daftar dulu ketik BD, AK, PH, RPL, atau FARMASI biar masa depan cerah!`;
+    }
+    if (role === "teliti") {
+      return `Menurut pengecekan Kak Teliti, status jodoh belum masuk syarat pendaftaran nih Kak ${name}! Yuk fokus pilih jurusan dulu, ketik BD, AK, PH, RPL, atau FARMASI!`;
+    }
+    return `Hahaha aduh gemes banget Kak ${name} curhat soal jodoh di sini! Sini masuk ${schoolName} dulu, siapa tau ketemu temen sekelas yang seru! Ketik kode jurusanmu yuk!`;
   }
 
   // 4. Kesehatan / Dokter / Perawat / Bidan -> FARMASI (LPKKK)
@@ -175,10 +266,13 @@ function buildFunnyCareerSuggestion(
       c
     )
   ) {
-    return pick([
-      `Haha siap Dokter masa depan Kak ${name}! Biar gak salah kasih resep parasetamol, pemanasan dulu dong di jurusan FARMASI bareng ${officer}! Gas ketik FARMASI di komentar!`,
-      `Wih keren banget Kak ${name} mau jadi dokter! Langkah awalnya cocok banget nih masuk FARMASI di ${schoolName}, yuk ketik FARMASI biar langsung maju ke loket!`,
-    ]);
+    if (role === "galak") {
+      return `Wih mantap mau jadi dokter Kak ${name}! Biar gak salah kasih parasetamol ke Pak Galak, mulai dulu dari jurusan FARMASI! Gas ketik FARMASI di komentar!`;
+    }
+    if (role === "teliti") {
+      return `Cek profil dulu nih Kak ${name}: cita-cita dokter cocok banget seratus persen mulai dari jurusan FARMASI di ${schoolName}! Yuk ketik FARMASI sekarang!`;
+    }
+    return `Wah keren banget cita-citanya Kak ${name} mau jadi dokter! Langkah awalnya pas banget masuk jurusan FARMASI bareng Bu Ramah, ketik FARMASI yuk!`;
   }
 
   // 5. Game / Mabar / Push Rank / Hacker / Coding -> RPL
@@ -187,10 +281,13 @@ function buildFunnyCareerSuggestion(
       c
     )
   ) {
-    return pick([
-      `Wuih anak mabar hadir nih Kak ${name}! Daripada kalah mulu ketemu dark system, mending bikin gamenya sendiri di jurusan RPL bareng ${officer}! Gas ketik RPL yuk!`,
-      `Haha siap calon suhu IT Kak ${name}! Kalau suka ngoprek game atau coding, RPL cocok banget buat kamu! Coba ketik RPL di komentar sekarang!`,
-    ]);
+    if (role === "galak") {
+      return `Wuih anak push rank nongol nih Kak ${name}! Daripada emosi mulu ketemu dark system, mending bikin gamenya sendiri di jurusan RPL! Gas ketik RPL sekarang!`;
+    }
+    if (role === "teliti") {
+      return `Catat ya Kak ${name}, bakat gaming dan ngoprek IT paling akurat diarahkan ke jurusan RPL! Coba ketik RPL di komentar biar masuk antrean!`;
+    }
+    return `Haha seru banget Kak ${name} suka game dan teknologi! Cocok banget masuk jurusan RPL di ${schoolName} biar jago bikin aplikasi, ketik RPL yuk!`;
   }
 
   // 6. Bisnis / Pengusaha / Konten Kreator / TikToker -> BD (Bisnis Digital)
@@ -199,10 +296,10 @@ function buildFunnyCareerSuggestion(
       c
     )
   ) {
-    return pick([
-      `Aamiin calon sultan muda nih Kak ${name}! Biar kontennya FYP terus gak cuma lewat beranda sendiri, cocok banget masuk BD Bisnis Digital! Yuk ketik BD sekarang!`,
-      `Wih aura bos besarnya udah berasa banget Kak ${name}! Ayo ngobrol bareng ${officer}, jurusan BD pas banget buat kamu, ketik BD yuk!`,
-    ]);
+    if (role === "galak") {
+      return `Aamiin calon sultan nih Kak ${name}! Biar gak cuma halu doang, pelajari ilmunya di jurusan BD Bisnis Digital! Gas ketik BD di komentar!`;
+    }
+    return `Wih aura calon pengusaha dan kreator suksesnya udah kerasa Kak ${name}! Jurusan BD Bisnis Digital pas banget buat kamu, ketik BD yuk!`;
   }
 
   // 7. Keuangan / Bank / Uang / Hitung -> AK (Akuntansi)
@@ -211,10 +308,10 @@ function buildFunnyCareerSuggestion(
       c
     )
   ) {
-    return pick([
-      `Haha yang penting cuannya ngalir terus ya Kak ${name}! Kalau hobi ngitung duit, jurusan AK Akuntansi cocok banget tuh! Gas ketik AK di komentar!`,
-      `Wih calon bos bank hadir nih Kak ${name}! Langsung gas masuk jurusan AK Akuntansi bareng ${officer}, ketik AK yuk!`,
-    ]);
+    if (role === "galak") {
+      return `Haha ngomongin duit langsung semangat ya Kak ${name}! Kalau jago hitung cuan, gas masuk jurusan AK Akuntansi sekarang, ketik AK di komentar!`;
+    }
+    return `Keren Kak ${name}! Kalau suka dunia bank dan ngatur keuangan, jurusan AK Akuntansi di ${schoolName} cocok banget buat kamu! Yuk ketik AK!`;
   }
 
   // 8. Perhotelan / Chef / Masak / Kapal Pesiar / Travel -> PH (Perhotelan)
@@ -223,10 +320,10 @@ function buildFunnyCareerSuggestion(
       c
     )
   ) {
-    return pick([
-      `Wih keren banget Kak ${name}, siap jalan-jalan sambil kerja kece! Cocok banget masuk jurusan PH Perhotelan, ayo ketik PH di komentar!`,
-      `Haha mantap Kak ${name}! Biar makin jago gaya pelayanan hotel bintang lima, langsung gas pilih PH Perhotelan ya, ketik PH sekarang!`,
-    ]);
+    if (role === "galak") {
+      return `Wih gaya banget mau kerja di hotel bintang lima Kak ${name}! Boleh tuh, kalau udah jadi chef bikinin makanan buat Pak Galak ya! Gas ketik PH sekarang!`;
+    }
+    return `Keren banget Kak ${name}, siap kerja kece sambil keliling dunia! Cocok banget masuk jurusan PH Perhotelan, ayo ketik PH di komentar!`;
   }
 
   // 9. Rebahan / Gabut / Ngantuk / Cita-cita kocak lain
@@ -235,10 +332,13 @@ function buildFunnyCareerSuggestion(
       c
     )
   ) {
-    return pick([
-      `Haha santai banget nih Kak ${name}! Daripada rebahan doang, mending ikut seru-seruan di loket bareng ${officer}! Coba ketik BD, AK, PH, RPL, atau FARMASI yuk!`,
-      `Waduh ada-ada aja nih Kak ${name}, ${officer} sampai ngakak bacanya! Ayo tes hoki kamu sekarang, ketik BD, AK, PH, RPL, atau FARMASI di komentar!`,
-    ]);
+    if (role === "galak") {
+      return `Waduh rebahan mulu nih Kak ${name}, bangun woy! Mending tes nyali di loket Pak Galak, ketik BD, AK, PH, RPL, atau FARMASI sekarang!`;
+    }
+    if (role === "teliti") {
+      return `Hmm Kak Teliti deteksi kadar gabut kamu sudah seratus persen nih Kak ${name}! Yuk isi kegiatan seru dengan ketik BD, AK, PH, RPL, atau FARMASI!`;
+    }
+    return `Haha santai banget nih Kak ${name}! Biar gak gabut, yuk ikutan seru-seruan antre 3D bareng Bu Ramah, ketik BD, AK, PH, RPL, atau FARMASI ya!`;
   }
 
   return null;
@@ -253,6 +353,7 @@ function buildFallbackReply(
   const name = (req.nickname || "Sobat").replace(/[@_]+/g, " ").trim().slice(0, 20);
   const major = req.majorName || req.majorCode || "jurusan impian";
   const officer = (req.officerName || "Petugas").replace(/[^\p{L}\p{N}\s]/gu, "").trim();
+  const role = detectOfficerRole(req.officerName);
 
   if (req.testMode) {
     const fact = req.comment
@@ -305,12 +406,13 @@ function buildFallbackReply(
     ]);
   }
 
-  // Unmatched general chat / Q&A -> 1) funny banter/career suggestion, 2) custom school knowledge fact!
+  // Unmatched general chat / Q&A -> 1) character-faithful funny banter, 2) custom school knowledge fact!
   if (req.comment) {
     const careerJoke = buildFunnyCareerSuggestion(
       req.comment,
       name,
       officer,
+      role,
       schoolName
     );
     if (careerJoke) {
@@ -340,11 +442,26 @@ function buildFallbackReply(
   }
 
   const shortComment = (req.comment || "").trim().slice(0, 38);
+  if (role === "galak") {
+    return pick([
+      shortComment
+        ? `Lah bilang ${shortComment} ke Pak Galak nih Kak ${name}! Santai dulu bos, kalau berani coba ketik BD, AK, PH, RPL, atau FARMASI di komentar!`
+        : `Heh Kak ${name}! Jangan cuma nonton doang, tes nyali di meja Pak Galak yuk, ketik kode jurusanmu sekarang!`,
+      `Waduh ada-ada aja nih Kak ${name}! Pak Galak masih mantau lho, coba ketik BD, AK, PH, RPL, atau FARMASI kalau berani!`,
+    ]);
+  }
+  if (role === "teliti") {
+    return pick([
+      shortComment
+        ? `Hmm Kak Teliti catat komen ${shortComment} dari Kak ${name} ya! Biar resmi masuk data, ketik BD, AK, PH, RPL, atau FARMASI yuk!`
+        : `Halo Kak ${name}, Kak Teliti siap cek berkasmu nih! Ketik kode jurusan pilihanmu di komentar ya!`,
+    ]);
+  }
   return pick([
     shortComment
-      ? `Haha santai banget nih Kak ${name} bilang ${shortComment}! Ayo ngobrol bareng ${officer}, sekalian tes hoki ketik BD, AK, PH, RPL, atau FARMASI yuk!`
-      : `Halo Kak ${name}! Santai dulu di live bareng ${officer}, yuk ketik jurusan favoritmu di komentar biar karaktermu maju!`,
-    `Waduh ada-ada aja nih Kak ${name}, ${officer} sampai senyum-senyum bacanya! Coba dong ketik BD, AK, PH, RPL, atau FARMASI di komentar!`,
+      ? `Haha asyik banget nih Kak ${name} bilang ${shortComment}! Sini ngobrol bareng Bu Ramah, sekalian ketik BD, AK, PH, RPL, atau FARMASI yuk!`
+      : `Halo Kak ${name}! Santai dulu di live bareng Bu Ramah, yuk ketik jurusan favoritmu di komentar biar karaktermu maju!`,
+    `Aduh seru banget sih Kak ${name}, Bu Ramah sampai senyum-senyum bacanya! Yuk coba ketik BD, AK, PH, RPL, atau FARMASI di komentar!`,
   ]);
 }
 
@@ -412,6 +529,8 @@ export async function POST(request: Request) {
     (body.testMode && body.testModel ? body.testModel : config.geminiModel) ||
     "gemini-2.5-flash";
   const officer = (body.officerName || "Petugas SPMB").trim();
+  const officerRole = detectOfficerRole(officer);
+  const personaGuide = getOfficerPersonaPrompt(officerRole, officer);
   const verdictDesc = body.testMode
     ? "Menjawab pertanyaan uji coba dari operator studio berdasarkan data resmi sekolah."
     : body.isVip
@@ -429,8 +548,9 @@ export async function POST(request: Request) {
           : "Komentar umum / pertanyaan penonton (belum menyebut jurusan).";
 
   const prompt = [
-    `Kamu adalah "${officer}", petugas panitia SPMB 3D yang kocak, ekspresif, dan informatif di TikTok Live milik ${config.schoolName}.`,
+    `Kamu adalah "${officer}", petugas panitia SPMB 3D di TikTok Live milik ${config.schoolName}.`,
     `Website resmi pendaftaran sekolah: ${config.schoolWebsite}.`,
+    personaGuide,
     activeSystemPrompt
       ? `\n=== BASIS PENGETAHUAN & INSTRUKSI KHUSUS SEKOLAH (WAJIB DIIKUTI) ===\n${activeSystemPrompt}\n=== AKHIR DATA SEKOLAH ===\n`
       : "",
@@ -438,11 +558,9 @@ export async function POST(request: Request) {
     `Komentar / pertanyaan penonton: "${body.comment || "(tidak ada komentar)"}"`,
     `Konteks adegan saat ini: ${verdictDesc}`,
     `Aturan balasan WAJIB:`,
-    `- WAJIB santai, lucu, enjoy, akrab, dan TIDAK kaku! Jangan pernah pakai bahasa formal robot seperti "Terima kasih telah berkunjung" atau "Silakan mengunjungi tautan berikut".`,
-    `- Pakai gaya obrolan TikTok Live Indonesia yang natural dan seru (misal pakai "Lah", "Waduh", "Haha", "Gas", "Ayo", "Yuk"), tetap sopan dan ramah anak SMK.`,
-    `- Contoh gaya balasan yang disukai: kalau ada yang komen nyeleneh seperti "pak seblak ada?" -> balas santai kayak "Lah nanya seblak kok di sini sih Kak, ayo berangkat beli seblak sama Pak Galak! Tapi sambil jalan pilih jurusan dulu ya!".`,
-    `- Jika penonton bertanya info sekolah (jurusan, syarat, alamat, pendaftaran, beasiswa), jawab AKURAT sesuai Data Resmi Sekolah di atas dengan nada santai; jangan mengarang data yang tidak tertulis — arahkan ke ${config.schoolWebsite}.`,
-    `- Jika penonton berkomentar soal cita-cita, makanan, curhat, mabar, atau hal receh tanpa menyebut jurusan, ikutin candaannya dulu biar ngakak, lalu selipkan saran jurusan yang paling pas di ${config.schoolName} (dokter/kesehatan -> FARMASI, gamer/coding -> RPL, pengusaha/konten -> BD, bank/duit -> AK, chef/jajanan/travel -> PH) dan ajak ketik kode jurusannya!`,
+    `- WAJIB menjawab 100% SESUAI KARAKTER ${officer} di atas — santai, lucu, enjoy, akrab, dan TIDAK kaku! Jangan pernah pakai bahasa formal robot.`,
+    `- Jika penonton bertanya info sekolah (jurusan, syarat, alamat, pendaftaran, beasiswa), jawab AKURAT sesuai Data Resmi Sekolah di atas dengan gaya khas ${officer}; jangan mengarang data yang tidak tertulis — arahkan ke ${config.schoolWebsite}.`,
+    `- Jika penonton bercanda, menggoda petugas, mau gantiin petugas, tanya makanan/seblak, curhat, mabar, atau sebut cita-cita tanpa menyebut jurusan, tanggapi dulu dengan sangat lucu sesuai sifat ${officer}, lalu selipkan saran jurusan yang cocok di ${config.schoolName} (dokter/kesehatan -> FARMASI, gamer/coding -> RPL, pengusaha/konten -> BD, bank/duit -> AK, chef/jajanan/travel -> PH) dan ajak ketik kode jurusannya!`,
     `- Maksimal 1-2 kalimat pendek (maks 30 kata) agar enak langsung dibacakan suara TTS.`,
     `- Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
     `- Jika ditolak, goda dengan alasan lucu singkat sesuai karakter ${officer} lalu sebutkan nasib kocaknya (ditendang / masuk kurungan / dijemput UFO).`,

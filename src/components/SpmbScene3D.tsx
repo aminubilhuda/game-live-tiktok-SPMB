@@ -1197,7 +1197,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           runtime.aiReply = reply;
           runtime.aiReplySource = source;
           runtime.officerSwapHop = 1.0;
-          runtime.officerState = "cheering";
+          // Match officer body pose to character: Pak Galak protests/banters, Kak Teliti inspects, Bu Ramah cheers!
+          runtime.officerState =
+            offIdx === 2
+              ? "inspecting"
+              : offIdx === 1
+                ? "inspecting"
+                : "cheering";
           runtime.officerTimer = 0;
           emitStageSnapshot(runtime.generalChatEvent, "reviewing");
         },
@@ -1514,8 +1520,19 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         } else if (oState === "cheering" || oState === "dancing") {
           off.setExpression("excited");
         } else if (oState === "inspecting") {
-          if (runtime.activeOfficerIdx === 2 && act?.decision === "rejected") {
-            off.setExpression("angry");
+          if (runtime.activeOfficerIdx === 2) {
+            // Pak Galak looks hilariously indignant (💢) when protesting general banter or rejecting!
+            if (runtime.generalChatEvent) {
+              const cheeky =
+                /(ganti|pecat|rebut|galak|galah|pinjem|pinjam|utang|jodoh|serem|sombong|geser|kursi|jabatan)/i.test(
+                  runtime.generalChatEvent.comment || ""
+                );
+              off.setExpression(cheeky ? "angry" : "smug");
+            } else if (act?.decision === "rejected") {
+              off.setExpression("angry");
+            } else {
+              off.setExpression("thinking");
+            }
           } else if (runtime.activeOfficerIdx === 0 && act?.decision === "accepted") {
             off.setExpression("happy");
           } else {
