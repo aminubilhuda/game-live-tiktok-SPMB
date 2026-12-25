@@ -392,13 +392,9 @@ export default function StudioControlPage() {
       event.officerIndex,
       event.officerGender
     );
-    const cleanName = (event.nickname || event.uniqueId)
-      .replace(/[@_]+/g, " ")
-      .slice(0, 24)
-      .trim();
     const viewerLine =
       event.type === "comment" && event.comment
-        ? `Nih kata Kak ${cleanName}, ${event.comment.slice(0, 90)}`
+        ? event.comment.trim().slice(0, 80)
         : null;
     const shouldSpeak =
       ttsRef.current &&

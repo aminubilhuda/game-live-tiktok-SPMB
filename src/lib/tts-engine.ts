@@ -794,9 +794,9 @@ class IndonesianTtsEngine {
 
     if (event.type === "gift") {
       const giftLabel = event.giftName || "giftnya";
-      const majorLabel = event.majorName || event.majorCode || "SPMB";
+      const majorLabel = event.majorCode || "VIP";
       this.enqueueText(
-        `Wih gokil! Makasih banget Kak ${cleanName} buat ${giftLabel}, auto masuk Jalur Beasiswa VIP ${majorLabel}, bonus dua poin nih!`,
+        `Makasih ${giftLabel} dari ${cleanName}! Langsung lolos VIP ${majorLabel}, plus dua poin!`,
         3,
         true,
         gender
@@ -805,9 +805,9 @@ class IndonesianTtsEngine {
     }
 
     if (event.type === "follow") {
-      const majorLabel = event.majorName || event.majorCode || "SPMB";
+      const majorLabel = event.majorCode || "VIP";
       this.enqueueText(
-        `Mantul Kak ${cleanName} udah follow! Langsung masuk Jalur Prestasi VIP ${majorLabel} nih!`,
+        `Makasih udah follow ${cleanName}! Jalur Prestasi VIP ${majorLabel} langsung aktif!`,
         2,
         true,
         gender
@@ -816,11 +816,9 @@ class IndonesianTtsEngine {
     }
 
     if (event.type === "comment" && event.majorId) {
-      const majorLabel = event.majorName || event.majorCode || "SPMB";
-      const snippet = (event.comment || "").slice(0, 80);
-      const line = snippet
-        ? `Nih Kak ${cleanName} mau masuk ${majorLabel}, katanya: ${snippet}`
-        : `Nih Kak ${cleanName} mau masuk jurusan ${majorLabel}!`;
+      const majorLabel = event.majorCode || "SPMB";
+      const snippet = (event.comment || "").trim().slice(0, 75);
+      const line = snippet || `${cleanName} daftar ${majorLabel}!`;
       this.enqueueText(line, 2, true, gender);
     }
   }
@@ -830,7 +828,7 @@ class IndonesianTtsEngine {
     const cleanName = this.cleanDisplayName(event);
     const gender = resolveOfficerGender(event.officerName, event.officerIndex);
     this.enqueueText(
-      `Asikkk Kak ${cleanName}, lolos nih! Langsung ganti seragam Putih Abu-Abu!`,
+      `Beres ${cleanName}, lolos! Langsung ganti seragam Putih Abu-Abu!`,
       2,
       true,
       gender
@@ -841,17 +839,20 @@ class IndonesianTtsEngine {
     if (!this.enabled) return;
     const cleanName = this.cleanDisplayName(event);
     const gender = resolveOfficerGender(event.officerName, event.officerIndex);
-    const officerClean = (event.officerName || "petugas")
-      .replace(/[^\p{L}\p{N}\s]/gu, "")
-      .trim();
     const fate =
       event.rejectionStyle === "cage"
-        ? "masuk kurungan besi"
+        ? "masuk kurungan dulu"
         : event.rejectionStyle === "ufo"
-          ? "dijemput UFO alien"
-          : "ditendang terbang keluar";
+          ? "dijemput UFO dulu"
+          : event.rejectionStyle === "ojol"
+            ? "dijemput Abang Ojol"
+            : event.rejectionStyle === "ambulance"
+              ? "dijemput ambulans"
+              : event.rejectionStyle === "cannon"
+                ? "meluncur pakai meriam"
+                : "terbang keluar dulu";
     this.enqueueText(
-      `Waduh! Kak ${cleanName} gak lolos sama ${officerClean}, langsung ${fate} nih!`,
+      `Belum lolos nih ${cleanName}, ${fate} ya!`,
       3,
       true,
       gender
