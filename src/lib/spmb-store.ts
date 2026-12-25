@@ -7,6 +7,7 @@ import {
 } from "./defaults";
 import { checkProfanity, sanitizeLiveNickname } from "./profanity-filter";
 import type {
+  GiftTier,
   IncomingTikTokPayload,
   MajorConfig,
   OfficerGender,
@@ -14,6 +15,7 @@ import type {
   OfficerProfile,
   RegistrationDecision,
   RejectionStyle,
+  SceneTheme,
   SchoolConfig,
   SessionStats,
   SpmbEvent,
@@ -36,6 +38,7 @@ interface StoreState {
   userLastMajor: Map<string, string>;
   userLastCommentAt: Map<string, number>;
   userLastCommentText: Map<string, { text: string; at: number }>;
+  alumniLastWaveAt: Map<string, number>;
   acceptedUsers: Set<string>;
   listeners: Set<Listener>;
   eventSeq: number;
@@ -169,6 +172,14 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
         .slice(0, 90) || fallback.schoolWebsite,
     showQrCode:
       typeof raw.showQrCode === "boolean" ? raw.showQrCode : fallback.showQrCode,
+    sceneTheme: (
+      raw.sceneTheme === "day" ||
+      raw.sceneTheme === "sunset" ||
+      raw.sceneTheme === "night" ||
+      raw.sceneTheme === "rain"
+        ? raw.sceneTheme
+        : fallback.sceneTheme
+    ) as SceneTheme,
     autoPromoEnabled:
       typeof raw.autoPromoEnabled === "boolean"
         ? raw.autoPromoEnabled
@@ -415,6 +426,7 @@ function getStore(): StoreState {
       userLastMajor: restored.userLastMajor,
       userLastCommentAt: new Map(),
       userLastCommentText: new Map(),
+      alumniLastWaveAt: new Map(),
       acceptedUsers: restored.acceptedUsers,
       listeners: new Set(),
       eventSeq: restored.eventSeq,
@@ -424,6 +436,7 @@ function getStore(): StoreState {
   const st = globalThis.__spmbStoreState;
   if (!st.userLastCommentAt) st.userLastCommentAt = new Map();
   if (!st.userLastCommentText) st.userLastCommentText = new Map();
+  if (!st.alumniLastWaveAt) st.alumniLastWaveAt = new Map();
   if (!st.acceptedUsers) st.acceptedUsers = new Set();
   if (typeof st.stats.blockedSpamCount !== "number") st.stats.blockedSpamCount = 0;
   if (st.stats.lastBlockedReason === undefined) st.stats.lastBlockedReason = null;
@@ -637,6 +650,7 @@ export function resetSessionStats(): SessionStats {
   store.userLastMajor.clear();
   store.userLastCommentAt.clear();
   store.userLastCommentText.clear();
+  store.alumniLastWaveAt.clear();
   store.acceptedUsers.clear();
   scheduleSaveSession(store, true);
   const snapshot = getSnapshot();
@@ -784,7 +798,25 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
         : null;
 
     // 2. One Accepted Registration Per Account (anti score-farming spam!)
+    // Bonus: trigger a cute Alumni crowd wave & speech bubble in 3D (6s cooldown per user)!
     if (config.oneAcceptedPerUser && store.acceptedUsers.has(userKey)) {
+      const lastWave = store.alumniLastWaveAt.get(userKey) ?? 0;
+      if (now - lastWave >= 6000) {
+        store.alumniLastWaveAt.set(userKey, now);
+        const alumniMsgs = [
+          "Sudah keterima! 🎉",
+          "Alumni hadir! 👋",
+          "Udah punya kartu! 😎",
+          "Semangat daftar! ✨",
+        ];
+        broadcastStageSync({
+          phase: "alumni_wave",
+          eventId: `alumni_${now}_${store.eventSeq++}`,
+          uniqueId: uniqueIdRaw,
+          nickname: nicknameRaw,
+          message: alumniMsgs[Math.floor(Math.random() * alumniMsgs.length)],
+        });
+      }
       return blockSpam(`@${nicknameRaw} sudah diterima sebelumnya`);
     }
 
@@ -836,6 +868,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
   let pointsAwarded = 0;
   let likeCount: number | undefined;
   let giftName: string | undefined;
+  let giftTier: GiftTier | null = null;
   let repeatCount: number | undefined;
   let diamonds: number | undefined;
   let quotaReachedMajorId: string | null = null;
@@ -906,6 +939,9 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
         "ojol",
         "ambulance",
         "cannon",
+        "gurubk",
+        "lightning",
+        "kinton",
       ];
       if (
         raw.forceRejectionStyle &&
@@ -956,7 +992,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
           quotaReachedMajorId = selectedMajor.id;
         }
       } else {
-        // Rejected! Pick hilarious rejection scene (kick / cage / ufo / ojol / ambulance / cannon)
+        // Rejected! Pick hilarious rejection scene (9 viral Indonesian styles!)
         stats.totalRejected += 1;
         pointsAwarded = 0;
         const styles: RejectionStyle[] = [
@@ -966,6 +1002,9 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
           "ojol",
           "ambulance",
           "cannon",
+          "gurubk",
+          "lightning",
+          "kinton",
         ];
         if (
           raw.forceRejectionStyle &&
@@ -1004,16 +1043,32 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     giftName = cleanField(raw.giftName) || "Mawar Emas";
     repeatCount = Math.min(999, cleanPositiveInt(raw.repeatCount, 1));
     diamonds = Math.min(100000, cleanPositiveInt(raw.diamonds, 1));
+    const totalCoins = diamonds * repeatCount;
+    giftTier =
+      raw.forceGiftTier === "small" ||
+      raw.forceGiftTier === "medium" ||
+      raw.forceGiftTier === "whale"
+        ? raw.forceGiftTier
+        : totalCoins >= 100
+          ? "whale"
+          : totalCoins >= 10
+            ? "medium"
+            : "small";
     selectedMajor = resolveMajorForVip(store, uniqueIdRaw, explicitMajorId);
     const prev = stats.majorCounts[selectedMajor.id] ?? 0;
-    const bonusPoints = 2;
+    const bonusPoints = giftTier === "whale" ? 5 : giftTier === "medium" ? 2 : 1;
     const next = prev + bonusPoints;
     stats.majorCounts[selectedMajor.id] = next;
     stats.totalGifts += repeatCount;
     stats.totalRegistered += bonusPoints;
     pointsAwarded = bonusPoints;
     store.userLastMajor.set(uniqueIdRaw.toLowerCase(), selectedMajor.id);
-    addSpirit(stats, Math.min(35, 18 + Math.floor(diamonds / 5)));
+    addSpirit(
+      stats,
+      giftTier === "whale"
+        ? 45
+        : Math.min(35, 12 + Math.floor(totalCoins / 4))
+    );
     if (prev < selectedMajor.quota && next >= selectedMajor.quota) {
       quotaReachedMajorId = selectedMajor.id;
     }
@@ -1043,6 +1098,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     pointsAwarded,
     likeCount,
     giftName,
+    giftTier,
     repeatCount,
     diamonds,
     quotaReachedMajorId,

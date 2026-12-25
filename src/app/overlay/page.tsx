@@ -16,7 +16,7 @@ import {
   type PrefetchedAudio,
   type TtsGender,
 } from "@/lib/tts-engine";
-import type { SpmbEvent, StageSyncPayload } from "@/lib/types";
+import type { CameraPreset, SpmbEvent, StageSyncPayload } from "@/lib/types";
 import { useSpmbStream } from "@/lib/use-spmb-stream";
 
 const INITIAL_STAGE: StageStatusSnapshot = {
@@ -49,6 +49,7 @@ export default function OverlayPage() {
     "admin"
   );
   const [stagePaused, setStagePaused] = useState(false);
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>("auto");
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiPromisesRef = useRef<Map<string, PreparedOverlayDialog>>(
@@ -124,6 +125,21 @@ export default function OverlayPage() {
   const handleStageSync = useCallback((sync: StageSyncPayload) => {
     if (sync.phase === "reload_overlay") {
       window.location.reload();
+      return;
+    }
+
+    if (sync.phase === "set_camera" && sync.cameraPreset) {
+      setCameraPreset(sync.cameraPreset);
+      sceneRef.current?.setCameraPreset(sync.cameraPreset);
+      return;
+    }
+
+    if (sync.phase === "alumni_wave") {
+      sceneRef.current?.triggerAlumniWave(
+        sync.uniqueId || "",
+        sync.nickname || "Alumni",
+        sync.message
+      );
       return;
     }
 
@@ -393,6 +409,36 @@ export default function OverlayPage() {
     audioEngine.playFollowVipShow();
   }, []);
 
+  const handleGuruBkChase = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playGuruBkChase();
+  }, []);
+
+  const handleLightningStrike = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playLightningStrike();
+  }, []);
+
+  const handleKintonPickup = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playKintonWhoosh();
+  }, []);
+
+  const handleSmallGift = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playSmallGiftPop();
+  }, []);
+
+  const handleHelicopterStart = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playHelicopterLanding();
+  }, []);
+
+  const handleAlumniWave = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playAlumniWave();
+  }, []);
+
   return (
     <main className="fixed inset-0 h-dvh w-screen overflow-hidden bg-sky-300">
       {/* 100% Full-Bleed Clean 3D Canvas */}
@@ -400,6 +446,7 @@ export default function OverlayPage() {
         ref={sceneRef}
         config={config}
         stats={stats}
+        cameraPreset={cameraPreset}
         onApplicantAppear={handleApplicantAppear}
         onReviewStart={handleReviewStart}
         onStamp={handleStamp}
@@ -411,6 +458,12 @@ export default function OverlayPage() {
         onOjolPickup={handleOjolPickup}
         onAmbulancePickup={handleAmbulancePickup}
         onCannonFire={handleCannonFire}
+        onGuruBkChase={handleGuruBkChase}
+        onLightningStrike={handleLightningStrike}
+        onKintonPickup={handleKintonPickup}
+        onSmallGift={handleSmallGift}
+        onHelicopterStart={handleHelicopterStart}
+        onAlumniWave={handleAlumniWave}
         onFireworkLaunch={handleFireworkLaunch}
         onFirework={handleFirework}
         onRedCarpetStart={handleRedCarpetStart}

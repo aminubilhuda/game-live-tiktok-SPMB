@@ -29,8 +29,8 @@ const DEMO_GIFTS = [
   { giftName: "TikTok", diamonds: 1 },
   { giftName: "Finger Heart", diamonds: 5 },
   { giftName: "Donat Emas", diamonds: 30 },
-  { giftName: "Topi Wisuda", diamonds: 99 },
-  { giftName: "Piala Bintang", diamonds: 199 },
+  { giftName: "Topi Wisuda", diamonds: 75 },
+  { giftName: "Helikopter Sultan", diamonds: 199 },
 ];
 
 const COMMENT_TEMPLATES = [
@@ -56,7 +56,8 @@ function pick<T>(arr: T[]): T {
 export function generateDemoPayload(
   majors: MajorConfig[],
   forcedType?: "comment" | "like" | "follow" | "gift",
-  forcedMajorId?: string
+  forcedMajorId?: string,
+  forcedGiftTier?: "small" | "medium" | "whale"
 ) {
   const user = pick(DEMO_USERS);
   let type = forcedType;
@@ -90,7 +91,14 @@ export function generateDemoPayload(
   }
 
   if (type === "gift") {
-    const gift = pick(DEMO_GIFTS);
+    const gift =
+      forcedGiftTier === "small"
+        ? { giftName: "Mawar", diamonds: 1 }
+        : forcedGiftTier === "medium"
+          ? { giftName: "Donat Emas", diamonds: 30 }
+          : forcedGiftTier === "whale"
+            ? { giftName: "Helikopter Sultan", diamonds: 199 }
+            : pick(DEMO_GIFTS);
     return {
       type: "gift",
       uniqueId: user.uniqueId,
@@ -100,6 +108,7 @@ export function generateDemoPayload(
       repeatCount: 1,
       diamonds: gift.diamonds,
       majorId: forcedMajorId,
+      ...(forcedGiftTier ? { forceGiftTier: forcedGiftTier } : {}),
     };
   }
 

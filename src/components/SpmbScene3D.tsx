@@ -14,21 +14,27 @@ import {
 } from "@/lib/defaults";
 import {
   createAmbulanceMesh,
+  createAlumniBubbleTexture,
   createChibiStudentMesh,
   createDeskFrontTexture,
   createFireworkFlashTexture,
   createFireworkSparkTexture,
   createFollowVipGateRig,
   createGiantCannonMesh,
+  createGoldHelicopterMesh,
+  createGuruBkMesh,
   createHeartGeometry,
   createHeroOfficerMesh,
   createIronCageMesh,
+  createKintonCloudMesh,
+  createLightningStormRig,
   createNametagTexture,
   createOjolScooterMesh,
   createPowBurstTexture,
   createRedCarpetParadeRig,
   createSchoolBoardTexture,
   createStarGeometry,
+  createStreetLampMesh,
   createTogaCapMesh,
   createToonGradientMap,
   createToonTreeMesh,
@@ -38,14 +44,21 @@ import {
   type CannonRig,
   type ChibiStudentParts,
   type FollowVipGateRig,
+  type GoldHelicopterRig,
+  type GuruBkRig,
   type HeroOfficerParts,
+  type KintonRig,
+  type LightningStormRig,
   type OjolRig,
   type RedCarpetParadeRig,
+  type StreetLampRig,
   type UfoRig,
 } from "@/lib/three-helpers";
 import type {
+  CameraPreset,
   RegistrationDecision,
   RejectionStyle,
+  SceneTheme,
   SchoolConfig,
   SessionStats,
   SpmbEvent,
@@ -69,6 +82,8 @@ export interface StageStatusSnapshot {
   acceptStreak: number;
   redCarpetActive?: boolean;
   followVipActive?: boolean;
+  helicopterActive?: boolean;
+  smallGiftActive?: boolean;
 }
 
 export interface SpmbSceneHandle {
@@ -76,6 +91,9 @@ export interface SpmbSceneHandle {
   setActiveAiReply: (eventId: string, reply: string, source: string) => void;
   completeActiveAiReply: (eventId: string) => void;
   showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => void;
+  triggerAlumniWave: (uniqueId: string, nickname: string, message?: string) => void;
+  setCameraPreset: (preset: CameraPreset) => void;
+  setTheme: (theme: SceneTheme) => void;
   setPaused: (paused: boolean) => void;
   triggerFireworks: () => void;
   clearEntities: () => void;
@@ -84,6 +102,7 @@ export interface SpmbSceneHandle {
 interface SpmbScene3DProps {
   config: SchoolConfig;
   stats: SessionStats;
+  cameraPreset?: CameraPreset;
   onApplicantAppear?: (event: SpmbEvent) => void;
   onReviewStart?: (event: SpmbEvent) => void;
   onStamp?: (isVip: boolean) => void;
@@ -95,6 +114,12 @@ interface SpmbScene3DProps {
   onOjolPickup?: () => void;
   onAmbulancePickup?: () => void;
   onCannonFire?: () => void;
+  onGuruBkChase?: () => void;
+  onLightningStrike?: () => void;
+  onKintonPickup?: () => void;
+  onSmallGift?: () => void;
+  onHelicopterStart?: (event: SpmbEvent) => void;
+  onAlumniWave?: () => void;
   onFireworkLaunch?: () => void;
   onFirework?: () => void;
   onRedCarpetStart?: (event: SpmbEvent) => void;
@@ -142,7 +167,9 @@ interface ActiveApplicant {
   phase:
     | "approaching"
     | "vip_showcase"
+    | "small_gift_showcase"
     | "red_carpet_parade"
+    | "helicopter_landing"
     | "reviewing"
     | "accepted_transform"
     | "walking_to_crowd"
@@ -152,7 +179,10 @@ interface ActiveApplicant {
     | "reject_ufo"
     | "reject_ojol"
     | "reject_ambulance"
-    | "reject_cannon";
+    | "reject_cannon"
+    | "reject_gurubk"
+    | "reject_lightning"
+    | "reject_kinton";
   timer: number;
   walkPhase: number;
   transformed: boolean;
@@ -171,10 +201,15 @@ interface ActiveApplicant {
 }
 
 interface CrowdMember {
+  uniqueId: string;
+  nickname: string;
   parts: ChibiStudentParts;
   slotX: number;
   slotZ: number;
   bobPhase: number;
+  waveTimer: number;
+  alumniSprite: THREE.Sprite;
+  alumniMat: THREE.SpriteMaterial;
   texturesToDispose: THREE.Texture[];
 }
 
@@ -304,6 +339,15 @@ interface SceneRuntime {
   ojolRig: OjolRig;
   ambulanceRig: AmbulanceRig;
   cannonRig: CannonRig;
+  heliRig: GoldHelicopterRig;
+  helicopterActive: boolean;
+  smallGiftActive: boolean;
+  guruBkRig: GuruBkRig;
+  lightningRig: LightningStormRig;
+  kintonRig: KintonRig;
+  cameraPreset: CameraPreset;
+  sceneTheme: SceneTheme;
+  lightningFlash: number;
   redCarpetRig: RedCarpetParadeRig;
   redCarpetActive: boolean;
   redCarpetProgress: number;
@@ -339,12 +383,19 @@ interface SceneRuntime {
   kickTex: THREE.CanvasTexture;
   boomTex: THREE.CanvasTexture;
   ojolTex: THREE.CanvasTexture;
+  zzztTex: THREE.CanvasTexture;
+  awasTex: THREE.CanvasTexture;
+  flyTex: THREE.CanvasTexture;
+  sultanTex: THREE.CanvasTexture;
   entitySeed: number;
   clearEntities: () => void;
   enqueueEvent: (event: SpmbEvent, cfg: SchoolConfig) => void;
   setActiveAiReply: (eventId: string, reply: string, source: string) => void;
   completeActiveAiReply: (eventId: string) => void;
   showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => void;
+  triggerAlumniWave: (uniqueId: string, nickname: string, message?: string) => void;
+  setCameraPreset: (preset: CameraPreset) => void;
+  setTheme: (theme: SceneTheme) => void;
   setPaused: (paused: boolean) => void;
   triggerFireworks: () => void;
   refreshDeskAndOfficer: (officerIndex: number, cfg: SchoolConfig) => void;
@@ -360,6 +411,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     {
       config,
       stats,
+      cameraPreset = "auto",
       onApplicantAppear,
       onReviewStart,
       onStamp,
@@ -371,6 +423,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onOjolPickup,
       onAmbulancePickup,
       onCannonFire,
+      onGuruBkChase,
+      onLightningStrike,
+      onKintonPickup,
+      onSmallGift,
+      onHelicopterStart,
+      onAlumniWave,
       onFireworkLaunch,
       onFirework,
       onRedCarpetStart,
@@ -395,6 +453,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     const onOjolPickupRef = useRef(onOjolPickup);
     const onAmbulancePickupRef = useRef(onAmbulancePickup);
     const onCannonFireRef = useRef(onCannonFire);
+    const onGuruBkChaseRef = useRef(onGuruBkChase);
+    const onLightningStrikeRef = useRef(onLightningStrike);
+    const onKintonPickupRef = useRef(onKintonPickup);
+    const onSmallGiftRef = useRef(onSmallGift);
+    const onHelicopterStartRef = useRef(onHelicopterStart);
+    const onAlumniWaveRef = useRef(onAlumniWave);
     const onFireworkLaunchRef = useRef(onFireworkLaunch);
     const onFireworkRef = useRef(onFirework);
     const onRedCarpetStartRef = useRef(onRedCarpetStart);
@@ -421,6 +485,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onOjolPickupRef.current = onOjolPickup;
       onAmbulancePickupRef.current = onAmbulancePickup;
       onCannonFireRef.current = onCannonFire;
+      onGuruBkChaseRef.current = onGuruBkChase;
+      onLightningStrikeRef.current = onLightningStrike;
+      onKintonPickupRef.current = onKintonPickup;
+      onSmallGiftRef.current = onSmallGift;
+      onHelicopterStartRef.current = onHelicopterStart;
+      onAlumniWaveRef.current = onAlumniWave;
       onFireworkLaunchRef.current = onFireworkLaunch;
       onFireworkRef.current = onFirework;
       onRedCarpetStartRef.current = onRedCarpetStart;
@@ -438,6 +508,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onOjolPickup,
       onAmbulancePickup,
       onCannonFire,
+      onGuruBkChase,
+      onLightningStrike,
+      onKintonPickup,
+      onSmallGift,
+      onHelicopterStart,
+      onAlumniWave,
       onFireworkLaunch,
       onFirework,
       onRedCarpetStart,
@@ -458,6 +534,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => {
         runtimeRef.current?.showGeneralChatReply(event, reply, source);
       },
+      triggerAlumniWave: (uniqueId: string, nickname: string, message?: string) => {
+        runtimeRef.current?.triggerAlumniWave(uniqueId, nickname, message);
+      },
+      setCameraPreset: (preset: CameraPreset) => {
+        runtimeRef.current?.setCameraPreset(preset);
+      },
+      setTheme: (theme: SceneTheme) => {
+        runtimeRef.current?.setTheme(theme);
+      },
       setPaused: (paused: boolean) => {
         runtimeRef.current?.setPaused(paused);
       },
@@ -469,7 +554,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       },
     }));
 
-    // Sync dynamic school signboard & desk plaque when config changes
+    // Sync camera preset prop changes immediately
+    useEffect(() => {
+      runtimeRef.current?.setCameraPreset(cameraPreset);
+    }, [cameraPreset]);
+
+    // Sync dynamic school signboard, theme & desk plaque when config changes
     useEffect(() => {
       const rt = runtimeRef.current;
       if (!rt) return;
@@ -481,6 +571,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         mat.map = createSchoolBoardTexture(config.schoolName, config.boardTitle);
         mat.needsUpdate = true;
         rt.lastSchoolKey = schoolKey;
+      }
+
+      if (config.sceneTheme && config.sceneTheme !== rt.sceneTheme) {
+        rt.setTheme(config.sceneTheme);
       }
 
       rt.refreshDeskAndOfficer(rt.activeOfficerIdx, config);
@@ -500,7 +594,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.06;
       renderer.domElement.style.display = "block";
@@ -641,6 +735,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         { x: -9.5, z: -8.5, w: 5.2, h: 10.2, d: 5.6, wall: 0xb9f6ca, win: 0x60a5fa },
       ];
 
+      const windowMats: Array<{ mat: THREE.MeshToonMaterial; baseHex: number }> = [];
       for (const b of buildingSpecs) {
         const bMesh = new THREE.Mesh(
           new THREE.BoxGeometry(b.w, b.h, b.d),
@@ -650,8 +745,14 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         bMesh.receiveShadow = true;
         scene.add(bMesh);
 
-        // Clean grid of windows on front-facing side
-        const wMat = new THREE.MeshToonMaterial({ color: b.win, gradientMap: toonMap });
+        // Clean grid of windows on front-facing side (glow warm amber at sunset/night/rain!)
+        const wMat = new THREE.MeshToonMaterial({
+          color: b.win,
+          emissive: 0xfde68a,
+          emissiveIntensity: 0,
+          gradientMap: toonMap,
+        });
+        windowMats.push({ mat: wMat, baseHex: b.win });
         const cols = Math.max(2, Math.floor(b.w / 1.5));
         const rows = Math.max(2, Math.floor(b.h / 1.8));
         for (let r = 0; r < rows; r++) {
@@ -727,6 +828,99 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const tree = createToonTreeMesh(toonMap, ts);
         tree.position.set(tx, 0, tz);
         scene.add(tree);
+      }
+
+      // Campus Streetlamps (warm golden glow at Senja / Malam / Hujan!)
+      const streetLamps: StreetLampRig[] = [];
+      for (const [lx, lz, rotY] of [
+        [-3.15, -1.65, 0],
+        [3.15, 1.95, Math.PI],
+        [-3.15, 5.85, 0],
+      ] as Array<[number, number, number]>) {
+        const lamp = createStreetLampMesh(toonMap);
+        lamp.group.position.set(lx, 0, lz);
+        lamp.group.rotation.y = rotY;
+        scene.add(lamp.group);
+        streetLamps.push(lamp);
+      }
+
+      // Night Sky Moon & Twinkling 3D Starfield (fades in smoothly during Malam!)
+      const moonMat = new THREE.MeshBasicMaterial({
+        color: 0xfef9c3,
+        transparent: true,
+        opacity: 0,
+      });
+      const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(0.95, 18, 14), moonMat);
+      moonMesh.position.set(3.2, 9.8, -18);
+      scene.add(moonMesh);
+
+      const nightStarCount = 110;
+      const nightStarPos = new Float32Array(nightStarCount * 3);
+      for (let i = 0; i < nightStarCount; i++) {
+        nightStarPos[i * 3] = (Math.random() - 0.5) * 32;
+        nightStarPos[i * 3 + 1] = 6.8 + Math.random() * 10.5;
+        nightStarPos[i * 3 + 2] = -23 + Math.random() * 15;
+      }
+      const nightStarsGeo = new THREE.BufferGeometry();
+      nightStarsGeo.setAttribute(
+        "position",
+        new THREE.BufferAttribute(nightStarPos, 3)
+      );
+      const nightStarsMat = new THREE.PointsMaterial({
+        color: 0xfefce8,
+        size: 0.28,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const nightStars = new THREE.Points(nightStarsGeo, nightStarsMat);
+      scene.add(nightStars);
+
+      // Animated 3D Rain Streaks & Ground Splash Ripples (visible during Hujan!)
+      const rainCount = 150;
+      const rainPos = new Float32Array(rainCount * 6);
+      const rainSeeds: Array<{ x: number; y: number; z: number; spd: number }> = [];
+      for (let i = 0; i < rainCount; i++) {
+        const x = (Math.random() - 0.5) * 14;
+        const y = Math.random() * 13;
+        const z = -6 + Math.random() * 16;
+        const spd = 13 + Math.random() * 5;
+        rainSeeds.push({ x, y, z, spd });
+      }
+      const rainGeo = new THREE.BufferGeometry();
+      rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
+      const rainMat = new THREE.LineBasicMaterial({
+        color: 0xbae6fd,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+      rainLines.visible = false;
+      scene.add(rainLines);
+
+      const splashRings: Array<{
+        mesh: THREE.Mesh;
+        mat: THREE.MeshBasicMaterial;
+        phase: number;
+      }> = [];
+      for (let i = 0; i < 12; i++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const mesh = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.2, 16), mat);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(
+          (Math.random() - 0.5) * 6.5,
+          0.06,
+          -3 + Math.random() * 11
+        );
+        scene.add(mesh);
+        splashRings.push({ mesh, mat, phase: Math.random() });
       }
 
       // === CLEAN WOODEN OFFICER VERIFICATION DESK (EXACT REFERENCE STYLE!) ===
@@ -833,6 +1027,19 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const cannonRig = createGiantCannonMesh(toonMap);
       scene.add(cannonRig.group);
 
+      // Whale Gift VIP Golden Helicopter + 3 New Iconic School Exit Rigs!
+      const heliRig = createGoldHelicopterMesh(toonMap);
+      scene.add(heliRig.group);
+
+      const guruBkRig = createGuruBkMesh(toonMap);
+      scene.add(guruBkRig.group);
+
+      const lightningRig = createLightningStormRig(toonMap);
+      scene.add(lightningRig.group);
+
+      const kintonRig = createKintonCloudMesh(toonMap);
+      scene.add(kintonRig.group);
+
       // Reusable Particle Geometries & Comic Bursts
       const heartGeo = createHeartGeometry();
       const starGeo = createStarGeometry(0.22, 0.1);
@@ -843,6 +1050,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const kickTex = createPowBurstTexture("KICK!");
       const boomTex = createPowBurstTexture("BOOM!");
       const ojolTex = createPowBurstTexture("GO-PULANG!");
+      const zzztTex = createPowBurstTexture("ZZZT!");
+      const awasTex = createPowBurstTexture("AWAS!");
+      const flyTex = createPowBurstTexture("FLY!");
+      const sultanTex = createPowBurstTexture("SULTAN!");
 
       const pendingEvents: SpmbEvent[] = [];
       const crowd: CrowdMember[] = [];
@@ -854,9 +1065,41 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const fireworkFlashes: FireworkFlash[] = [];
       const fireworkSparks: FireworkSpark[] = [];
       const daySkyColor = new THREE.Color(0x87cefa);
+      const sunsetSkyColor = new THREE.Color(0xf97316);
+      const nightSkyColor = new THREE.Color(0x0b1128);
+      const rainSkyColor = new THREE.Color(0x475569);
       const twilightSkyColor = new THREE.Color(0x090f26);
       const dayFogColor = new THREE.Color(0xbae6fd);
+      const sunsetFogColor = new THREE.Color(0xfdba74);
+      const nightFogColor = new THREE.Color(0x162044);
+      const rainFogColor = new THREE.Color(0x64748b);
       const twilightFogColor = new THREE.Color(0x131d42);
+      const curBaseSky = daySkyColor.clone();
+      const curBaseFog = dayFogColor.clone();
+      const daySunColor = new THREE.Color(0xfffbeb);
+      const sunsetSunColor = new THREE.Color(0xfb923c);
+      const nightSunColor = new THREE.Color(0x93c5fd);
+      const rainSunColor = new THREE.Color(0xcbd5e1);
+      const dayHemiSky = new THREE.Color(0xe0f2fe);
+      const sunsetHemiSky = new THREE.Color(0xfed7aa);
+      const nightHemiSky = new THREE.Color(0x334155);
+      const rainHemiSky = new THREE.Color(0x94a3b8);
+      const dayCloudColor = new THREE.Color(0xffffff);
+      const sunsetCloudColor = new THREE.Color(0xffedd5);
+      const nightCloudColor = new THREE.Color(0x334155);
+      const rainCloudColor = new THREE.Color(0x64748b);
+
+      // Cached alumni speech bubble textures (zero runtime canvas leak!)
+      const alumniBubbleTexCache = new Map<string, THREE.CanvasTexture>();
+      const getAlumniTex = (label: string) => {
+        const key = label.trim() || "Sudah keterima! 🎉";
+        let tex = alumniBubbleTexCache.get(key);
+        if (!tex) {
+          tex = createAlumniBubbleTexture(key);
+          alumniBubbleTexCache.set(key, tex);
+        }
+        return tex;
+      };
 
       const emitStageSnapshot = (
         applicant: SpmbEvent | null,
@@ -875,6 +1118,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           acceptStreak: rt.acceptStreak,
           redCarpetActive: rt.redCarpetActive,
           followVipActive: rt.followVipActive,
+          helicopterActive: rt.helicopterActive,
+          smallGiftActive: rt.smallGiftActive,
         });
       };
 
@@ -1589,7 +1834,16 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const isVip = event.isVip;
 
         const seed = rt.entitySeed++;
-        const isGiftSultan = event.type === "gift";
+        const isGift = event.type === "gift";
+        const giftTier = isGift
+          ? event.giftTier ??
+            ((event.diamonds ?? 1) * (event.repeatCount ?? 1) >= 100
+              ? "whale"
+              : (event.diamonds ?? 1) * (event.repeatCount ?? 1) >= 10
+                ? "medium"
+                : "small")
+          : null;
+        const isGiftSultan = giftTier === "medium" || giftTier === "whale";
         const outfitColor =
           matchedMajor?.color ??
           GUEST_OUTFIT_COLORS[seed % GUEST_OUTFIT_COLORS.length];
@@ -1605,7 +1859,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         parts.root.position.set(
           STUDENT_DESK_POS.x,
           0,
-          isGiftSultan ? 7.8 : isVip ? 5.2 : STUDENT_SPAWN_Z
+          giftTier === "medium"
+            ? 7.8
+            : giftTier === "small"
+              ? 4.6
+              : isVip
+                ? 5.2
+                : STUDENT_SPAWN_Z
         );
         parts.root.rotation.y = Math.PI; // Walking toward desk (-Z)
 
@@ -1659,6 +1919,14 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         rt.ojolRig.group.visible = false;
         rt.ambulanceRig.group.visible = false;
         rt.cannonRig.group.visible = false;
+        rt.heliRig.group.visible = false;
+        rt.heliRig.landingMat.visible = false;
+        rt.guruBkRig.group.visible = false;
+        rt.lightningRig.group.visible = false;
+        rt.lightningRig.boltGroup.visible = false;
+        rt.kintonRig.group.visible = false;
+        rt.helicopterActive = false;
+        rt.smallGiftActive = false;
 
         rt.active = {
           id: event.id,
@@ -1669,11 +1937,16 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           decision: resolvedDecision,
           rejectionStyle: resolvedStyle,
           officerIndex: assignedOfficerIdx,
-          phase: isGiftSultan
-            ? "red_carpet_parade"
-            : isVip
-              ? "vip_showcase"
-              : "approaching",
+          phase:
+            giftTier === "whale"
+              ? "helicopter_landing"
+              : giftTier === "medium"
+                ? "red_carpet_parade"
+                : giftTier === "small"
+                  ? "small_gift_showcase"
+                  : isVip
+                    ? "vip_showcase"
+                    : "approaching",
           timer: 0,
           walkPhase: 0,
           transformed: false,
@@ -1691,8 +1964,37 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           texturesToDispose,
         };
 
-        if (isGiftSultan) {
-          // === GRAND RED CARPET GALA & CHEERING VIEWER CROWD! ===
+        if (giftTier === "whale") {
+          // === EPIC WHALE GIFT: GOLDEN HELICOPTER LANDING (+5 POINTS)! ===
+          rt.followVipActive = false;
+          rt.redCarpetActive = false;
+          rt.helicopterActive = true;
+          rt.heliRig.group.visible = true;
+          rt.heliRig.group.position.set(-7.5, 10.5, 6.2);
+          rt.heliRig.group.rotation.set(0.08, -0.35, -0.18);
+          rt.heliRig.landingMat.visible = false;
+          parts.root.visible = false;
+          parts.root.position.set(STUDENT_DESK_POS.x, 0, 5.25);
+          parts.root.rotation.y = Math.PI;
+          parts.setExpression("happy");
+          rt.officerState = "dancing";
+          rt.officerTimer = 0;
+          spawnFireworkBurst(7, { direction: "runway" });
+          onHelicopterStartRef.current?.(event);
+        } else if (giftTier === "small") {
+          // === CUTE SMALL GIFT (1-9 COINS): ROSE BURST + QUICK DANCE (+1 POINT)! ===
+          rt.followVipActive = false;
+          rt.redCarpetActive = false;
+          rt.smallGiftActive = true;
+          parts.root.position.set(STUDENT_DESK_POS.x, 0, 4.35);
+          parts.root.rotation.y = Math.PI;
+          parts.setExpression("happy");
+          rt.officerState = "dancing";
+          rt.officerTimer = 0;
+          spawnGiftOrRoseRain(true, 16, 2.2, STUDENT_DESK_POS.x);
+          onSmallGiftRef.current?.();
+        } else if (giftTier === "medium") {
+          // === GRAND RED CARPET GALA & CHEERING VIEWER CROWD (+2 POINTS)! ===
           rt.followVipActive = false;
           const FALLBACK_FANS = [
             "Rina",
@@ -1817,6 +2119,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         ojolRig,
         ambulanceRig,
         cannonRig,
+        heliRig,
+        helicopterActive: false,
+        smallGiftActive: false,
+        guruBkRig,
+        lightningRig,
+        kintonRig,
+        cameraPreset: "auto",
+        sceneTheme: initialConfig.sceneTheme ?? "day",
+        lightningFlash: 0,
         redCarpetRig,
         redCarpetActive: false,
         redCarpetProgress: 0,
@@ -1852,8 +2163,37 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         kickTex,
         boomTex,
         ojolTex,
+        zzztTex,
+        awasTex,
+        flyTex,
+        sultanTex,
         entitySeed: 1,
         refreshDeskAndOfficer,
+        triggerAlumniWave: (uniqueId: string, nickname: string, message?: string) => {
+          if (crowd.length === 0) return;
+          const lowUid = uniqueId.toLowerCase();
+          const lowNick = nickname.toLowerCase();
+          const target =
+            crowd.find(
+              (c) =>
+                (lowUid && c.uniqueId.toLowerCase() === lowUid) ||
+                (lowNick && c.nickname.toLowerCase() === lowNick)
+            ) ?? crowd[Math.floor(Math.random() * crowd.length)];
+          if (!target) return;
+          const msg = message || "Sudah keterima! 🎉";
+          target.alumniMat.map = getAlumniTex(msg);
+          target.alumniMat.needsUpdate = true;
+          target.alumniSprite.visible = true;
+          target.waveTimer = 2.8;
+          spawnSparkles(target.slotX, 1.45, target.slotZ, true);
+          onAlumniWaveRef.current?.();
+        },
+        setCameraPreset: (preset: CameraPreset) => {
+          runtime.cameraPreset = preset;
+        },
+        setTheme: (theme: SceneTheme) => {
+          runtime.sceneTheme = theme;
+        },
         triggerFireworks: () => {
           spawnFireworkBurst(6, {
             direction: "back",
@@ -1968,6 +2308,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           runtime.ojolRig.group.visible = false;
           runtime.ambulanceRig.group.visible = false;
           runtime.cannonRig.group.visible = false;
+          runtime.heliRig.group.visible = false;
+          runtime.heliRig.landingMat.visible = false;
+          runtime.guruBkRig.group.visible = false;
+          runtime.lightningRig.group.visible = false;
+          runtime.lightningRig.boltGroup.visible = false;
+          runtime.kintonRig.group.visible = false;
+          runtime.helicopterActive = false;
+          runtime.smallGiftActive = false;
+          runtime.lightningFlash = 0;
           runtime.redCarpetActive = false;
           runtime.redCarpetProgress = 0;
           runtime.redCarpetFade = 0;
@@ -2057,7 +2406,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               runtime.active.event,
               runtime.active.phase === "approaching" ||
                 runtime.active.phase === "vip_showcase" ||
-                runtime.active.phase === "red_carpet_parade"
+                runtime.active.phase === "small_gift_showcase" ||
+                runtime.active.phase === "red_carpet_parade" ||
+                runtime.active.phase === "helicopter_landing"
                 ? "approaching"
                 : runtime.active.phase === "reviewing"
                   ? "reviewing"
@@ -2135,7 +2486,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         let camSpeed = 4.8;
 
         // When manual `🎆 Api 3D` Fireworks Show plays while idle, tilt up into the pure midnight sky above the school!
-        if (!act && runtime.fireworkCameraTimer > 0) {
+        if (!act && runtime.fireworkCameraTimer > 0 && runtime.cameraPreset === "auto") {
           runtime.fireworkCameraTimer = Math.max(0, runtime.fireworkCameraTimer - rawDt);
           desiredCamPos.set(-2.6, 2.25, 6.8);
           desiredLookAt.set(0.35, 6.95, -5.5);
@@ -2143,7 +2494,37 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           camSpeed = 3.8;
         }
 
-        if (act) {
+        if (runtime.cameraPreset !== "auto") {
+          // === MANUAL BROADCAST QUICK CAMERA PRESETS (SYNCED LIVE TO /overlay!) ===
+          if (runtime.cameraPreset === "wide") {
+            desiredCamPos.set(
+              -1.45 + Math.sin(elapsed * 0.35) * 0.18,
+              3.75 + Math.sin(elapsed * 0.5) * 0.08,
+              7.85
+            );
+            desiredLookAt.set(0.25, 2.05, -3.5);
+            desiredFov = 58;
+            camSpeed = 3.8;
+          } else if (runtime.cameraPreset === "officer") {
+            desiredCamPos.set(
+              -1.45 + Math.sin(elapsed * 0.45) * 0.08,
+              2.12 + Math.sin(elapsed * 0.7) * 0.04,
+              2.95
+            );
+            desiredLookAt.set(OFFICER_HOME.x, 1.48, OFFICER_HOME.z);
+            desiredFov = 42;
+            camSpeed = 4.6;
+          } else if (runtime.cameraPreset === "crowd") {
+            desiredCamPos.set(
+              -2.9 + Math.sin(elapsed * 0.4) * 0.18,
+              3.15,
+              1.45
+            );
+            desiredLookAt.set(0.05, 1.85, -3.85);
+            desiredFov = 58;
+            camSpeed = 4.0;
+          }
+        } else if (act) {
           if (act.phase === "approaching") {
             // Shot 2: Wider front-3/4 follow camera showing student walking down the street toward the desk!
             const sp = act.parts.root.position;
@@ -2151,6 +2532,37 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             desiredLookAt.set(sp.x + 0.1, 1.22, sp.z - 0.5);
             desiredFov = 48;
             camSpeed = 5.5;
+          } else if (act.phase === "helicopter_landing") {
+            // === EPIC WHALE VIP GOLDEN HELICOPTER LANDING CAMERA (~7.2s)! ===
+            const hp = runtime.heliRig.group.position;
+            if (act.timer < 2.65) {
+              // Phase A: Dramatic wide-low sky tracking shot following the descending Golden Helicopter!
+              desiredCamPos.set(-3.2, 2.65, 0.25);
+              desiredLookAt.set(
+                THREE.MathUtils.lerp(STUDENT_DESK_POS.x, hp.x, 0.35),
+                THREE.MathUtils.clamp(hp.y * 0.55 + 1.0, 1.85, 5.8),
+                THREE.MathUtils.lerp(5.2, hp.z, 0.4)
+              );
+              desiredFov = 58;
+              camSpeed = 5.2;
+            } else if (act.timer < 5.65) {
+              // Phase B: Hero wide-angle touchdown showcase showing full Helicopter cockpit, tail rotor, "★ SULTAN VIP ★" livery & Sultan waving beside it!
+              desiredCamPos.set(STUDENT_DESK_POS.x - 1.55, 2.85, -0.35);
+              desiredLookAt.set(STUDENT_DESK_POS.x + 0.05, 2.1, 6.05);
+              desiredFov = 62;
+              camSpeed = 5.4;
+            } else {
+              // Phase C: Smooth swing to Officer Desk as Sultan struts up!
+              desiredCamPos.set(-3.05, 2.58, 5.15);
+              desiredLookAt.set(0.05, 1.32, 0.15);
+              desiredFov = 48;
+              camSpeed = 5.4;
+            }
+          } else if (act.phase === "small_gift_showcase") {
+            desiredCamPos.set(-3.05, 2.5, 5.65);
+            desiredLookAt.set(STUDENT_DESK_POS.x + 0.15, 1.32, 2.2);
+            desiredFov = 47;
+            camSpeed = 5.6;
           } else if (act.phase === "red_carpet_parade") {
             // === EXTENDED HOLLYWOOD RED CARPET RUNWAY CAMERA (~6.6s SHOWTIME!) ===
             // Phase A (0 - 5.75s): Symmetrical runway premiere shot looking straight down the Red Carpet
@@ -2274,6 +2686,32 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               desiredFov = 48;
               camSpeed = 7.2;
             }
+          } else if (act.phase === "reject_gurubk") {
+            // Wide horizontal chase tracking Guru BK chasing panicked student across street!
+            const sx = act.parts.root.position.x;
+            desiredCamPos.set(-3.2, 2.55, 6.95);
+            desiredLookAt.set(THREE.MathUtils.clamp(sx * 0.48 - 0.4, -1.6, 3.0), 1.3, 1.8);
+            desiredFov = 54;
+            camSpeed = 6.2;
+          } else if (act.phase === "reject_lightning") {
+            if (act.timer >= 0.6 && act.timer <= 0.85) {
+              simDt = rawDt * 0.35; // Crisp lightning strike impact slow-mo!
+              dutchRoll = 0.05;
+            }
+            desiredCamPos.set(-3.35, 2.45, 6.45);
+            desiredLookAt.set(-0.35, 2.25, 1.45);
+            desiredFov = 52;
+            camSpeed = 6.5;
+          } else if (act.phase === "reject_kinton") {
+            const sp = act.parts.root.position;
+            desiredCamPos.set(-2.95, 2.35, 6.35);
+            desiredLookAt.set(
+              THREE.MathUtils.lerp(-0.4, sp.x, 0.55),
+              THREE.MathUtils.clamp(sp.y * 0.72 + 1.4, 1.5, 11.5),
+              THREE.MathUtils.lerp(1.4, sp.z, 0.45)
+            );
+            desiredFov = 52;
+            camSpeed = 6.0;
           } else if (act.phase === "kicked_sky") {
             // Shot 4: Unclipped Slow-Mo Kick Impact -> Wide Tilt Upward Past Tall Building into Blue Sky!
             if (act.timer < 0.34) {
@@ -2356,13 +2794,147 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         }
         redButtonMesh.position.y = 1.24 - runtime.redButtonPress * 0.07;
 
-        // === FESTIVE TWILIGHT SKY CONTRAST DURING 3D FIREWORK SHOWS ===
+        // === DYNAMIC TIME-OF-DAY & WEATHER THEME (PAGI / SENJA / MALAM / HUJAN) + FIREWORK TWILIGHT ===
         if (runtime.fireworkTwilightTimer > 0) {
           runtime.fireworkTwilightTimer = Math.max(
             0,
             runtime.fireworkTwilightTimer - rawDt
           );
         }
+        const th = runtime.sceneTheme;
+        const targetSky =
+          th === "sunset"
+            ? sunsetSkyColor
+            : th === "night"
+              ? nightSkyColor
+              : th === "rain"
+                ? rainSkyColor
+                : daySkyColor;
+        const targetFog =
+          th === "sunset"
+            ? sunsetFogColor
+            : th === "night"
+              ? nightFogColor
+              : th === "rain"
+                ? rainFogColor
+                : dayFogColor;
+        const targetSunCol =
+          th === "sunset"
+            ? sunsetSunColor
+            : th === "night"
+              ? nightSunColor
+              : th === "rain"
+                ? rainSunColor
+                : daySunColor;
+        const targetSunInt =
+          th === "sunset" ? 1.15 : th === "night" ? 0.55 : th === "rain" ? 0.68 : 1.45;
+        const targetHemiSky =
+          th === "sunset"
+            ? sunsetHemiSky
+            : th === "night"
+              ? nightHemiSky
+              : th === "rain"
+                ? rainHemiSky
+                : dayHemiSky;
+        const targetHemiInt =
+          th === "sunset" ? 0.95 : th === "night" ? 0.52 : th === "rain" ? 0.78 : 1.25;
+        const targetCloudCol =
+          th === "sunset"
+            ? sunsetCloudColor
+            : th === "night"
+              ? nightCloudColor
+              : th === "rain"
+                ? rainCloudColor
+                : dayCloudColor;
+
+        const themeBlend = Math.min(1, rawDt * 2.4);
+        curBaseSky.lerp(targetSky, themeBlend);
+        curBaseFog.lerp(targetFog, themeBlend);
+        sun.color.lerp(targetSunCol, themeBlend);
+        hemi.color.lerp(targetHemiSky, themeBlend);
+        hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemiInt, themeBlend);
+        cloudMat.color.lerp(targetCloudCol, themeBlend);
+
+        // Streetlamps & classroom windows glow warm golden at Senja / Malam / Hujan!
+        const targetGlow =
+          th === "night" ? 1.0 : th === "sunset" ? 0.62 : th === "rain" ? 0.5 : 0.0;
+        for (const wm of windowMats) {
+          wm.mat.emissiveIntensity = THREE.MathUtils.lerp(
+            wm.mat.emissiveIntensity,
+            targetGlow * 0.85,
+            themeBlend
+          );
+          wm.mat.color.lerp(
+            new THREE.Color(targetGlow > 0.35 ? 0xfef08a : wm.baseHex),
+            themeBlend
+          );
+        }
+        for (const lamp of streetLamps) {
+          lamp.bulbMat.color.lerp(
+            new THREE.Color(targetGlow > 0.25 ? 0xfef08a : 0xe2e8f0),
+            themeBlend
+          );
+          lamp.glowConeMat.opacity = THREE.MathUtils.lerp(
+            lamp.glowConeMat.opacity,
+            targetGlow * 0.24,
+            themeBlend
+          );
+        }
+
+        // Moon & twinkling 3D stars appear smoothly at Night!
+        const targetNightOpacity = th === "night" ? 0.92 : 0;
+        moonMat.opacity = THREE.MathUtils.lerp(
+          moonMat.opacity,
+          targetNightOpacity,
+          themeBlend
+        );
+        moonMesh.visible = moonMat.opacity > 0.02;
+        const twinkleStar = 0.72 + Math.sin(elapsed * 3.1) * 0.2;
+        nightStarsMat.opacity = THREE.MathUtils.lerp(
+          nightStarsMat.opacity,
+          targetNightOpacity * twinkleStar,
+          themeBlend
+        );
+        nightStars.visible = nightStarsMat.opacity > 0.02;
+
+        // Animated 3D Rain streaks & expanding ground ripples during Hujan!
+        const targetRainOp = th === "rain" ? 0.62 : 0;
+        rainMat.opacity = THREE.MathUtils.lerp(rainMat.opacity, targetRainOp, themeBlend);
+        rainLines.visible = rainMat.opacity > 0.02;
+        if (rainLines.visible) {
+          const rp = rainGeo.attributes.position as THREE.BufferAttribute;
+          for (let i = 0; i < rainCount; i++) {
+            const rs = rainSeeds[i];
+            rs.y -= rs.spd * rawDt;
+            rs.x -= 1.6 * rawDt;
+            if (rs.y < 0.05) {
+              rs.y = 11.5 + Math.random() * 2.5;
+              rs.x = (Math.random() - 0.5) * 14;
+              rs.z = -6 + Math.random() * 16;
+            }
+            const idx = i * 6;
+            rp.array[idx] = rs.x;
+            rp.array[idx + 1] = rs.y;
+            rp.array[idx + 2] = rs.z;
+            rp.array[idx + 3] = rs.x - 0.08;
+            rp.array[idx + 4] = rs.y + 0.58;
+            rp.array[idx + 5] = rs.z;
+          }
+          rp.needsUpdate = true;
+        }
+        for (const sr of splashRings) {
+          if (th === "rain") {
+            sr.phase = (sr.phase + rawDt * 1.45) % 1;
+            const sc = 0.35 + sr.phase * 1.9;
+            sr.mesh.scale.setScalar(sc);
+            sr.mat.opacity = (1 - sr.phase) * 0.52 * Math.min(1, rainMat.opacity * 2);
+            sr.mesh.visible = true;
+          } else {
+            sr.mat.opacity = Math.max(0, sr.mat.opacity - rawDt * 2.2);
+            sr.mesh.visible = sr.mat.opacity > 0.01;
+          }
+        }
+
         const targetTwilight =
           runtime.fireworkTwilightTimer > 0 || fireworkRockets.length > 0 ? 1 : 0;
         runtime.skyTwilightBlend = THREE.MathUtils.lerp(
@@ -2372,22 +2944,31 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         );
         if (runtime.skyTwilightBlend > 0.002) {
           (scene.background as THREE.Color).lerpColors(
-            daySkyColor,
+            curBaseSky,
             twilightSkyColor,
             runtime.skyTwilightBlend * 0.94
           );
           if (scene.fog instanceof THREE.Fog) {
             scene.fog.color.lerpColors(
-              dayFogColor,
+              curBaseFog,
               twilightFogColor,
               runtime.skyTwilightBlend * 0.92
             );
           }
-          sun.intensity = THREE.MathUtils.lerp(1.45, 1.02, runtime.skyTwilightBlend);
+          sun.intensity = THREE.MathUtils.lerp(targetSunInt, 0.85, runtime.skyTwilightBlend);
         } else {
-          (scene.background as THREE.Color).copy(daySkyColor);
-          if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(dayFogColor);
-          sun.intensity = 1.45;
+          (scene.background as THREE.Color).copy(curBaseSky);
+          if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(curBaseFog);
+          sun.intensity = THREE.MathUtils.lerp(sun.intensity, targetSunInt, themeBlend);
+        }
+
+        // Brief blinding sky flash right on Lightning Bolt Strike!
+        if (runtime.lightningFlash > 0.01) {
+          (scene.background as THREE.Color).lerp(
+            new THREE.Color(0xffffff),
+            runtime.lightningFlash
+          );
+          runtime.lightningFlash = Math.max(0, runtime.lightningFlash - rawDt * 4.2);
         }
 
         // === UPDATE STAGGERED RISING 3D FIREWORK ROCKETS, FLASH HALOS & GLOWING SPARKS ===
@@ -2731,18 +3312,31 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
         }
 
-        // Animate Accepted Putih Abu-Abu Crowd behind Officer (joyful idle bounce!)
+        // Animate Accepted Putih Abu-Abu Crowd behind Officer (joyful idle bounce + Alumni Wave bubbles!)
         for (const c of crowd) {
           c.bobPhase += dt * 3.4;
-          const excitement =
-            runtime.officerState === "dancing" || runtime.officerState === "cheering"
-              ? 0.24
-              : 0.055;
-          c.parts.bodyGroup.position.y = Math.abs(Math.sin(c.bobPhase)) * excitement;
-          c.parts.leftArm.rotation.z =
-            excitement > 0.1 ? 2.25 + Math.sin(c.bobPhase * 2) * 0.25 : 0.2;
-          c.parts.rightArm.rotation.z =
-            excitement > 0.1 ? -2.25 - Math.sin(c.bobPhase * 2) * 0.25 : -0.2;
+          const isWavingAlumni = c.waveTimer > 0;
+          if (isWavingAlumni) {
+            c.waveTimer = Math.max(0, c.waveTimer - rawDt);
+            c.parts.bodyGroup.position.y = Math.abs(Math.sin(elapsed * 12 + c.bobPhase)) * 0.36;
+            c.parts.leftArm.rotation.z = 2.45 + Math.sin(elapsed * 18) * 0.35;
+            c.parts.rightArm.rotation.z = -2.45 - Math.cos(elapsed * 18) * 0.35;
+            const popSc = c.waveTimer > 2.45 ? 1.15 : c.waveTimer < 0.3 ? c.waveTimer / 0.3 : 1;
+            c.alumniSprite.visible = true;
+            c.alumniSprite.scale.set(1.26 * popSc, 0.42 * popSc, 1);
+            c.alumniSprite.position.y = 2.46 + Math.abs(Math.sin(elapsed * 8)) * 0.08;
+          } else {
+            c.alumniSprite.visible = false;
+            const excitement =
+              runtime.officerState === "dancing" || runtime.officerState === "cheering"
+                ? 0.24
+                : 0.055;
+            c.parts.bodyGroup.position.y = Math.abs(Math.sin(c.bobPhase)) * excitement;
+            c.parts.leftArm.rotation.z =
+              excitement > 0.1 ? 2.25 + Math.sin(c.bobPhase * 2) * 0.25 : 0.2;
+            c.parts.rightArm.rotation.z =
+              excitement > 0.1 ? -2.25 - Math.sin(c.bobPhase * 2) * 0.25 : -0.2;
+          }
         }
 
         // === HERO OFFICER ANIMATION & DYNAMIC EXPRESSIONS ===
@@ -2755,12 +3349,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const oState = runtime.officerState;
 
         // Drive expressive Officer face + comic emotion bubble for every live situation!
-        if (act?.phase === "reject_ufo" || act?.phase === "reject_ambulance") {
+        if (
+          act?.phase === "reject_ufo" ||
+          act?.phase === "reject_ambulance" ||
+          act?.phase === "reject_lightning"
+        ) {
           off.setExpression("shocked");
         } else if (
           (act?.phase === "reject_cage" && act.cageSlammed) ||
           act?.phase === "reject_ojol" ||
-          act?.phase === "reject_cannon"
+          act?.phase === "reject_cannon" ||
+          act?.phase === "reject_gurubk" ||
+          act?.phase === "reject_kinton"
         ) {
           off.setExpression("smug");
         } else if (
@@ -2803,10 +3403,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           );
         }
 
-        // Never let Officer's depthTest:false emotion sprite photobomb runway cameras!
+        // Never let Officer's depthTest:false emotion sprite photobomb runway / helicopter cameras!
         if (
           act?.phase === "vip_showcase" ||
-          act?.phase === "red_carpet_parade"
+          act?.phase === "red_carpet_parade" ||
+          act?.phase === "helicopter_landing"
         ) {
           off.emotionSprite.visible = false;
         }
@@ -3104,6 +3705,148 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               emitStageSnapshot(act.event, "reviewing");
               onReviewStartRef.current?.(act.event);
             }
+          } else if (act.phase === "small_gift_showcase") {
+            // === CUTE 1.95s SMALL GIFT (1-9 COINS): JOYFUL WALK + ROSE SHOWER (+1)! ===
+            if (act.parts.auraRing) act.parts.auraRing.rotation.z = elapsed * 3.8;
+            if (act.timer < 0.75) {
+              const p = act.timer / 0.75;
+              act.parts.root.position.set(
+                STUDENT_DESK_POS.x,
+                0,
+                THREE.MathUtils.lerp(4.35, 2.35, p)
+              );
+              act.walkPhase += dt * 11;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.14;
+              act.parts.leftArm.rotation.set(0, 0, 2.2);
+              act.parts.rightArm.rotation.set(0, 0, -2.2);
+            } else if (act.timer < 1.85) {
+              const p = (act.timer - 0.75) / 1.1;
+              act.parts.root.position.z = THREE.MathUtils.lerp(2.35, STUDENT_DESK_POS.z, p);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 10)) * 0.24;
+              act.parts.leftArm.rotation.set(0, 0, 2.4 + Math.sin(act.timer * 15) * 0.2);
+              act.parts.rightArm.rotation.set(0, 0, -2.4 - Math.cos(act.timer * 15) * 0.2);
+            } else {
+              act.parts.root.position.copy(STUDENT_DESK_POS);
+              act.parts.root.rotation.y = Math.PI - 0.35;
+              act.phase = "reviewing";
+              act.timer = 0;
+              runtime.officerState = "dancing";
+              runtime.officerTimer = 0;
+              emitStageSnapshot(act.event, "reviewing");
+              onReviewStartRef.current?.(act.event);
+            }
+          } else if (act.phase === "helicopter_landing") {
+            // === EPIC 7.2s WHALE VIP GOLDEN HELICOPTER LANDING (+5 POIN)! ===
+            const heli = runtime.heliRig;
+            heli.mainRotor.rotation.y += dt * (act.timer < 2.6 || act.timer > 5.0 ? 28 : 16);
+            heli.tailRotor.rotation.z += dt * 36;
+            const navBlink = Math.floor(act.timer * 7) % 2 === 0;
+            heli.navRedMat.color.setHex(navBlink ? 0xff2244 : 0x450a0a);
+            heli.navGreenMat.color.setHex(navBlink ? 0x052e16 : 0x22c55e);
+            heli.beaconMat.color.setHex(navBlink ? 0xffffff : 0xfacc15);
+
+            if (act.parts.auraRing) act.parts.auraRing.rotation.z = elapsed * 4.5;
+
+            if (act.timer < 2.55) {
+              // 0.0 - 2.55s: Swoop down smoothly from sky with rotor-wash ring expanding!
+              const p = act.timer / 2.55;
+              const ease = 1 - Math.pow(1 - p, 2.4);
+              heli.group.position.set(
+                THREE.MathUtils.lerp(-7.2, STUDENT_DESK_POS.x + 0.35, ease),
+                THREE.MathUtils.lerp(10.6, 0.05, ease),
+                THREE.MathUtils.lerp(6.8, 6.45, ease)
+              );
+              heli.group.rotation.set(
+                THREE.MathUtils.lerp(0.14, 0, ease),
+                THREE.MathUtils.lerp(-0.35, -0.22, ease),
+                THREE.MathUtils.lerp(-0.22, 0, ease)
+              );
+              heli.washRingMat.opacity = Math.min(0.65, p * 0.8);
+              const washSc = 0.85 + Math.sin(act.timer * 14) * 0.14 + p * 0.6;
+              heli.washRing.scale.setScalar(washSc);
+              if (act.smokeCooldown <= 0 && p > 0.35) {
+                spawnSmokePuff(heli.group.position.x, 0.18, heli.group.position.z, 3, 0.25, 0xfef3c7);
+                act.smokeCooldown = 0.12;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+            } else if (act.timer < 3.15) {
+              // 2.55 - 3.15s: Touchdown! Shake + "SULTAN!" comic pop + trophy rain + Sultan emerges!
+              if (!act.sceneBurstFired) {
+                act.sceneBurstFired = true;
+                heli.group.position.set(STUDENT_DESK_POS.x + 0.35, 0.05, 6.45);
+                heli.landingMat.visible = true;
+                runtime.cameraShake = 0.42;
+                spawnComicWord(runtime.sultanTex, STUDENT_DESK_POS.x + 0.15, 3.65, 6.1);
+                spawnGiftOrRoseRain(false, 30, 5.8, STUDENT_DESK_POS.x);
+                spawnSparkles(STUDENT_DESK_POS.x - 0.55, 1.4, 4.3, true);
+              }
+              heli.washRingMat.opacity = Math.max(0, 0.45 - (act.timer - 2.55) * 0.8);
+              act.parts.root.visible = true;
+              const hopP = (act.timer - 2.55) / 0.6;
+              act.parts.root.position.set(
+                THREE.MathUtils.lerp(STUDENT_DESK_POS.x, STUDENT_DESK_POS.x - 0.85, hopP),
+                Math.sin(hopP * Math.PI) * 0.85,
+                THREE.MathUtils.lerp(5.85, 4.25, hopP)
+              );
+              act.parts.root.rotation.y = Math.PI - 0.2;
+              act.parts.leftArm.rotation.set(0, 0, 2.45);
+              act.parts.rightArm.rotation.set(0, 0, -2.45);
+            } else if (act.timer < 5.05) {
+              // 3.15 - 5.05s: Superstar Hero Wave & 360° Jump Twirl right beside Golden Helicopter!
+              const t = act.timer - 3.15;
+              if (!act.paradeEncoreFired && t > 0.85) {
+                act.paradeEncoreFired = true;
+                spawnSparkles(STUDENT_DESK_POS.x - 0.85, 1.5, 4.25, true);
+                spawnFireworkBurst(4, { direction: "runway" });
+              }
+              act.parts.root.position.set(STUDENT_DESK_POS.x - 0.85, 0, 4.25);
+              if (t < 0.95) {
+                act.parts.root.rotation.y = Math.PI - 0.2 + Math.sin(t * 5.6) * 0.45;
+                act.parts.bodyGroup.position.y = Math.abs(Math.sin(t * 9.5)) * 0.25;
+              } else {
+                const sp = (t - 0.95) / 0.95;
+                act.parts.root.rotation.y = Math.PI + sp * Math.PI * 2;
+                act.parts.bodyGroup.position.y = Math.sin(sp * Math.PI) * 0.78;
+              }
+              act.parts.leftArm.rotation.set(0, 0, 2.45 + Math.sin(t * 14) * 0.22);
+              act.parts.rightArm.rotation.set(0, 0, -2.45 - Math.cos(t * 14) * 0.22);
+            } else if (act.timer < 6.85) {
+              // 5.05 - 6.85s: Helicopter lifts off majestically while Sultan walks cleanly to the desk!
+              const upP = (act.timer - 5.05) / 1.8;
+              heli.landingMat.visible = false;
+              heli.group.position.set(
+                STUDENT_DESK_POS.x + 0.35 + upP * upP * 9.5,
+                0.05 + upP * upP * 11.5,
+                6.45 + upP * 2.5
+              );
+              heli.group.rotation.z = -0.18 * upP;
+              heli.group.rotation.x = 0.14 * upP;
+
+              const wp = Math.min(1, (act.timer - 5.05) / 1.45);
+              act.parts.root.position.set(
+                THREE.MathUtils.lerp(STUDENT_DESK_POS.x - 0.85, STUDENT_DESK_POS.x, wp),
+                0,
+                THREE.MathUtils.lerp(4.25, STUDENT_DESK_POS.z, wp)
+              );
+              act.parts.root.rotation.y = Math.PI;
+              act.walkPhase += dt * 11;
+              act.parts.leftLeg.rotation.x = Math.sin(act.walkPhase) * 0.5;
+              act.parts.rightLeg.rotation.x = -Math.sin(act.walkPhase) * 0.5;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.14;
+            } else {
+              heli.group.visible = false;
+              act.parts.root.position.copy(STUDENT_DESK_POS);
+              act.parts.root.rotation.y = Math.PI - 0.35;
+              act.parts.leftLeg.rotation.x = 0;
+              act.parts.rightLeg.rotation.x = 0;
+              act.phase = "reviewing";
+              act.timer = 0;
+              runtime.officerState = "dancing";
+              runtime.officerTimer = 0;
+              emitStageSnapshot(act.event, "reviewing");
+              onReviewStartRef.current?.(act.event);
+            }
           } else if (act.phase === "reviewing") {
             // Face-off over-the-shoulder while Officer AI replies to viewer comment!
             act.parts.root.rotation.y = THREE.MathUtils.lerp(
@@ -3176,6 +3919,34 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                   runtime.cannonRig.barrelGroup.scale.set(1, 1, 1);
                   runtime.cannonRig.fuseSpark.visible = true;
                   onCannonFireRef.current?.();
+                } else if (act.rejectionStyle === "gurubk") {
+                  act.phase = "reject_gurubk";
+                  act.timer = 0;
+                  act.sceneBurstFired = false;
+                  act.smokeCooldown = 0;
+                  runtime.guruBkRig.group.visible = true;
+                  runtime.guruBkRig.group.position.set(-5.8, 0, 2.05);
+                  runtime.guruBkRig.group.rotation.y = Math.PI / 2;
+                  onGuruBkChaseRef.current?.();
+                } else if (act.rejectionStyle === "lightning") {
+                  act.phase = "reject_lightning";
+                  act.timer = 0;
+                  act.sceneBurstFired = false;
+                  act.smokeCooldown = 0;
+                  runtime.lightningRig.group.visible = true;
+                  runtime.lightningRig.group.position.set(STUDENT_DESK_POS.x, 0, STUDENT_DESK_POS.z);
+                  runtime.lightningRig.boltGroup.visible = false;
+                  runtime.lightningRig.cloudFlashMat.opacity = 0;
+                  runtime.lightningRig.scorchMat.opacity = 0;
+                  onLightningStrikeRef.current?.();
+                } else if (act.rejectionStyle === "kinton") {
+                  act.phase = "reject_kinton";
+                  act.timer = 0;
+                  act.sceneBurstFired = false;
+                  act.smokeCooldown = 0;
+                  runtime.kintonRig.group.visible = true;
+                  runtime.kintonRig.group.position.set(-6.8, 4.6, 1.65);
+                  onKintonPickupRef.current?.();
                 } else {
                   // Default hilarious cartoon flying kick -> sky launch!
                   act.phase = "reject_button";
@@ -3270,17 +4041,36 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                   disposeTextures(oldest.texturesToDispose);
                 }
               }
+              const alumniMat = new THREE.SpriteMaterial({
+                map: getAlumniTex("Sudah keterima! 🎉"),
+                transparent: true,
+                depthTest: false,
+              });
+              const alumniSprite = new THREE.Sprite(alumniMat);
+              alumniSprite.scale.set(1.5, 0.48, 1);
+              alumniSprite.position.set(0, 2.52, 0);
+              alumniSprite.renderOrder = 10;
+              alumniSprite.visible = false;
+              act.parts.root.add(alumniSprite);
+
               crowd.push({
+                uniqueId: act.event.uniqueId,
+                nickname: act.event.nickname || act.event.uniqueId,
                 parts: act.parts,
                 slotX: sx,
                 slotZ: sz,
                 bobPhase: Math.random() * Math.PI * 2,
+                waveTimer: 0,
+                alumniSprite,
+                alumniMat,
                 texturesToDispose: act.texturesToDispose,
               });
 
               runtime.active = null;
               runtime.redCarpetActive = false;
               runtime.followVipActive = false;
+              runtime.helicopterActive = false;
+              runtime.smallGiftActive = false;
               runtime.aiReply = null;
               runtime.aiReplySource = null;
               runtime.officerState = "idle";
@@ -3716,6 +4506,206 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 emitStageSnapshot(null, "idle");
               }
             }
+          } else if (act.phase === "reject_gurubk") {
+            // === HILARIOUS INDONESIAN GURU BK CHASE WITH GIANT BROOM ("AWAS! 🧹") ===
+            const bk = runtime.guruBkRig;
+            if (act.timer < 0.45) {
+              // Guru BK rushes in swinging broom overhead while student freezes trembling!
+              const p = act.timer / 0.45;
+              bk.group.position.x = THREE.MathUtils.lerp(-5.8, -2.25, p);
+              bk.leftLeg.rotation.x = Math.sin(act.timer * 24) * 0.7;
+              bk.rightLeg.rotation.x = -Math.sin(act.timer * 24) * 0.7;
+              bk.broomPivot.rotation.x = -0.35 + Math.sin(act.timer * 26) * 0.55;
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 38) * 0.16;
+              act.parts.leftArm.rotation.set(0, 0, 2.55);
+              act.parts.rightArm.rotation.set(0, 0, -2.55);
+              if (!act.sceneBurstFired && p > 0.45) {
+                act.sceneBurstFired = true;
+                spawnComicWord(runtime.awasTex, STUDENT_DESK_POS.x - 0.1, 2.35, STUDENT_DESK_POS.z);
+                runtime.officerState = "cheering";
+                runtime.officerTimer = 0;
+              }
+            } else if (act.timer < 2.8) {
+              // High-speed comedic chase sprinting off to the right with dust puffs!
+              const runT = act.timer - 0.45;
+              act.parts.folderMesh.visible = false;
+              act.parts.root.position.x = STUDENT_DESK_POS.x + runT * 6.4;
+              act.parts.root.rotation.y = Math.PI / 2;
+              act.parts.leftLeg.rotation.x = Math.sin(runT * 28) * 0.9;
+              act.parts.rightLeg.rotation.x = -Math.sin(runT * 28) * 0.9;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(runT * 28)) * 0.28;
+              act.parts.bodyGroup.rotation.x = 0.22;
+              act.parts.leftArm.rotation.set(0, 0, 2.6 + Math.sin(runT * 26) * 0.3);
+              act.parts.rightArm.rotation.set(0, 0, -2.6 - Math.cos(runT * 26) * 0.3);
+
+              bk.group.position.x = -2.25 + runT * 6.2;
+              bk.leftLeg.rotation.x = Math.sin(runT * 24) * 0.85;
+              bk.rightLeg.rotation.x = -Math.sin(runT * 24) * 0.85;
+              bk.bodyGroup.position.y = Math.abs(Math.sin(runT * 24)) * 0.22;
+              bk.broomPivot.rotation.x = -0.55 + Math.sin(runT * 28) * 0.72;
+
+              if (act.smokeCooldown <= 0) {
+                spawnSmokePuff(act.parts.root.position.x - 0.3, 0.2, 1.55, 2, 0.18);
+                act.smokeCooldown = 0.1;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+            } else {
+              bk.group.visible = false;
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) emitStageSnapshot(null, "idle");
+            }
+          } else if (act.phase === "reject_lightning") {
+            // === COMIC THUNDERCLOUD & 3D LIGHTNING STRIKE ("ZZZT! ⚡") ===
+            const lr = runtime.lightningRig;
+            lr.cloudGroup.position.x = Math.sin(act.timer * 10) * 0.08;
+            if (act.timer < 0.62) {
+              // Dark thundercloud swells overhead; student shakes terrified!
+              const p = act.timer / 0.62;
+              lr.cloudGroup.scale.setScalar(Math.min(1.1, p * 1.35));
+              lr.cloudFlashMat.opacity = Math.random() < 0.25 ? 0.5 : 0.08;
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 36) * 0.15;
+              act.parts.leftArm.rotation.set(0, 0, 2.55);
+              act.parts.rightArm.rotation.set(0, 0, -2.55);
+            } else if (act.timer < 1.15) {
+              // BLINDING ZIGZAG STRIKE -> SOOT-BLACK CHARRED COMEDY!
+              if (!act.sceneBurstFired) {
+                act.sceneBurstFired = true;
+                runtime.lightningFlash = 0.82;
+                runtime.cameraShake = 0.85;
+                act.parts.setCharred(true);
+                act.parts.folderMesh.visible = false;
+                lr.scorchMat.opacity = 0.72;
+                spawnComicWord(runtime.zzztTex, STUDENT_DESK_POS.x + 0.15, 2.45, STUDENT_DESK_POS.z + 0.15);
+                spawnSparkles(STUDENT_DESK_POS.x, 1.35, STUDENT_DESK_POS.z, true);
+              }
+              const flicker = Math.floor(act.timer * 30) % 2 === 0;
+              lr.boltGroup.visible = act.timer < 0.96 && flicker;
+              lr.cloudFlashMat.opacity = flicker ? 0.85 : 0.2;
+              // Violent electrocuted cartoon jitter!
+              act.parts.bodyGroup.rotation.z = (flicker ? 1 : -1) * 0.22;
+              act.parts.bodyGroup.position.y = flicker ? 0.18 : 0;
+            } else if (act.timer < 1.75) {
+              // Dazed soot-charred student smoking heavily!
+              lr.boltGroup.visible = false;
+              lr.cloudFlashMat.opacity = 0;
+              lr.cloudGroup.scale.setScalar(Math.max(0.01, 1.1 - (act.timer - 1.15) * 1.4));
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 14) * 0.12;
+              if (act.smokeCooldown <= 0) {
+                spawnSmokePuff(STUDENT_DESK_POS.x, 1.65, STUDENT_DESK_POS.z, 3, 0.22, 0x334155);
+                act.smokeCooldown = 0.12;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+            } else if (act.timer < 2.95) {
+              // Soot-black student scurries off-stage trailing dark smoke puffs!
+              const runT = act.timer - 1.75;
+              act.parts.root.position.x = STUDENT_DESK_POS.x + runT * 6.8;
+              act.parts.root.rotation.y = Math.PI / 2;
+              act.parts.leftLeg.rotation.x = Math.sin(runT * 26) * 0.85;
+              act.parts.rightLeg.rotation.x = -Math.sin(runT * 26) * 0.85;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(runT * 26)) * 0.2;
+              if (act.smokeCooldown <= 0) {
+                spawnSmokePuff(act.parts.root.position.x, 1.4, STUDENT_DESK_POS.z, 2, 0.2, 0x475569);
+                act.smokeCooldown = 0.1;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+            } else {
+              lr.group.visible = false;
+              lr.boltGroup.visible = false;
+              lr.cloudGroup.scale.setScalar(1);
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) emitStageSnapshot(null, "idle");
+            }
+          } else if (act.phase === "reject_kinton") {
+            // === MAGICAL GOLDEN AWAN KINTON CLOUD PICKUP ("FLY! ☁️") ===
+            const kt = runtime.kintonRig;
+            kt.auraRing.rotation.z += dt * 4.2;
+            if (act.timer < 0.72) {
+              // Golden cloud swoops down gracefully from sky!
+              const p = act.timer / 0.72;
+              const ease = 1 - Math.pow(1 - p, 2.3);
+              kt.group.position.set(
+                THREE.MathUtils.lerp(-6.8, STUDENT_DESK_POS.x, ease),
+                THREE.MathUtils.lerp(4.8, 0.36, ease),
+                THREE.MathUtils.lerp(2.2, STUDENT_DESK_POS.z, ease)
+              );
+              if (act.smokeCooldown <= 0) {
+                spawnSmokePuff(kt.group.position.x - 0.6, kt.group.position.y, kt.group.position.z, 2, 0.16, 0xfef08a);
+                act.smokeCooldown = 0.08;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+            } else if (act.timer < 1.25) {
+              // Student hops onto the golden Awan Kinton cloud!
+              const hp = (act.timer - 0.72) / 0.53;
+              if (!act.sceneBurstFired) {
+                act.sceneBurstFired = true;
+                spawnComicWord(runtime.flyTex, STUDENT_DESK_POS.x, 2.25, STUDENT_DESK_POS.z);
+                spawnSparkles(STUDENT_DESK_POS.x, 0.85, STUDENT_DESK_POS.z, true);
+              }
+              act.parts.folderMesh.visible = false;
+              act.parts.root.position.set(
+                STUDENT_DESK_POS.x,
+                Math.sin(hp * Math.PI) * 0.75 + hp * 0.55,
+                STUDENT_DESK_POS.z
+              );
+              act.parts.leftArm.rotation.set(0, 0, 2.45);
+              act.parts.rightArm.rotation.set(0, 0, -2.45);
+              act.parts.setExpression("happy");
+            } else if (act.timer < 3.15) {
+              // Magical spiraling ascent high into the sky!
+              const ft = act.timer - 1.25;
+              const swirlX = Math.sin(ft * 4.5) * 0.85;
+              kt.group.position.set(
+                STUDENT_DESK_POS.x + ft * 3.8 + swirlX,
+                0.36 + ft * ft * 3.4,
+                STUDENT_DESK_POS.z - ft * 1.4
+              );
+              kt.group.rotation.z = 0.12;
+              const ap = new THREE.Vector3();
+              kt.passengerAnchor.getWorldPosition(ap);
+              act.parts.root.position.copy(ap);
+              act.parts.root.rotation.y += dt * 4.5;
+              act.parts.leftArm.rotation.set(0, 0, 2.5);
+              act.parts.rightArm.rotation.set(0, 0, -2.5);
+              if (act.smokeCooldown <= 0) {
+                spawnSmokePuff(kt.group.position.x - 0.3, kt.group.position.y - 0.2, kt.group.position.z, 2, 0.18, 0xfef08a);
+                act.smokeCooldown = 0.08;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+              if (ft > 1.25) {
+                const shrink = Math.max(0.08, 1 - (ft - 1.25) / 0.7);
+                kt.group.scale.setScalar(shrink);
+                act.parts.root.scale.setScalar(shrink);
+              }
+            } else {
+              kt.group.visible = false;
+              kt.group.scale.setScalar(1);
+              kt.group.rotation.z = 0;
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) emitStageSnapshot(null, "idle");
+            }
           }
         }
 
@@ -3836,12 +4826,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         runtime.clearEntities();
         runtime.redCarpetRig.dispose();
         runtime.followVipRig.dispose();
+        runtime.heliRig.dispose();
+        runtime.guruBkRig.dispose();
         runtime.ojolRig.dispose();
         runtime.ambulanceRig.dispose();
         runtimeRef.current = null;
         heartGeo.dispose();
         starGeo.dispose();
         sparkOrbGeo.dispose();
+        nightStarsGeo.dispose();
+        nightStarsMat.dispose();
+        rainGeo.dispose();
+        rainMat.dispose();
         fwFlashTex.dispose();
         fwSparkTex.dispose();
         toonMap.dispose();
@@ -3850,6 +4846,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         kickTex.dispose();
         boomTex.dispose();
         ojolTex.dispose();
+        zzztTex.dispose();
+        awasTex.dispose();
+        flyTex.dispose();
+        sultanTex.dispose();
+        for (const t of alumniBubbleTexCache.values()) t.dispose();
+        alumniBubbleTexCache.clear();
         renderer.dispose();
       };
     }, []);

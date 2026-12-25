@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { ingestTikTokEvent } from "@/lib/spmb-store";
-import type { IncomingTikTokPayload, RejectionStyle } from "@/lib/types";
+import type { GiftTier, IncomingTikTokPayload, RejectionStyle } from "@/lib/types";
 
 const VALID_REJECTION_STYLES = new Set<RejectionStyle>([
   "kick",
@@ -9,7 +9,17 @@ const VALID_REJECTION_STYLES = new Set<RejectionStyle>([
   "ojol",
   "ambulance",
   "cannon",
+  "gurubk",
+  "lightning",
+  "kinton",
 ]);
+
+const VALID_GIFT_TIERS = new Set<GiftTier>(["small", "medium", "whale"]);
+
+function parseGiftTier(value: unknown): GiftTier | undefined {
+  if (typeof value !== "string") return undefined;
+  return VALID_GIFT_TIERS.has(value as GiftTier) ? (value as GiftTier) : undefined;
+}
 
 function parseRejectionStyle(value: unknown): RejectionStyle | undefined {
   if (typeof value !== "string") return undefined;
@@ -81,6 +91,7 @@ function normalizeEnvelope(raw: Record<string, unknown>): IncomingTikTokPayload 
         ? raw.forceDecision
         : undefined,
     forceRejectionStyle: parseRejectionStyle(raw.forceRejectionStyle),
+    forceGiftTier: parseGiftTier(raw.forceGiftTier),
   };
 }
 
@@ -114,6 +125,7 @@ export async function GET(request: Request) {
         ? (sp.get("forceDecision") as "accepted" | "rejected")
         : undefined,
     forceRejectionStyle: parseRejectionStyle(sp.get("forceRejectionStyle")),
+    forceGiftTier: parseGiftTier(sp.get("forceGiftTier")),
   };
 
   const result = ingestTikTokEvent(payload);

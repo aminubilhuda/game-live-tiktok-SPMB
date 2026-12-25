@@ -823,6 +823,153 @@ class SpmbAudioEngine {
     this.playTone(460, 1.25, 0.65, "sine", 0.2, 2150);
     this.playTone(2150, 1.88, 0.45, "sine", 0.1, 680);
   }
+
+  /** Cute rosy sparkle chime for Small Gifts (1–9 coins, e.g. Mawar / Finger Heart). */
+  public playSmallGiftPop(): void {
+    if (!this.enabled) return;
+    const notes = [659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((f, i) => {
+      this.playTone(f, i * 0.06, 0.24, "sine", 0.15);
+      this.playTone(f * 0.5, i * 0.06, 0.18, "triangle", 0.08);
+    });
+  }
+
+  /** Whale VIP Golden Helicopter landing SFX: chopping rotor thump + royal brass touchdown fanfare! */
+  public playHelicopterLanding(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Rhythmic spinning helicopter rotor blades (0.0s -> 5.8s)
+    const rotorDur = 5.8;
+    const bufLen = Math.floor(ctx.sampleRate * rotorDur);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const t = i / ctx.sampleRate;
+      // Chopper rate speeds up slightly on approach, relaxes at touchdown, speeds up on takeoff
+      const chopHz = t < 2.4 ? 11.5 : t < 4.9 ? 8.2 : 12.2;
+      const chop = Math.pow(Math.max(0, Math.sin(2 * Math.PI * chopHz * t)), 3.2);
+      const env =
+        t < 0.7
+          ? t / 0.7
+          : t > 5.0
+            ? Math.max(0, (5.8 - t) / 0.8)
+            : 1.0;
+      const noise = (Math.random() * 2 - 1) * 0.85;
+      data[i] = noise * (0.2 + 0.9 * chop) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(240, now);
+    lp.frequency.linearRampToValueAtTime(420, now + 2.3);
+    lp.frequency.linearRampToValueAtTime(260, now + 3.6);
+    lp.frequency.linearRampToValueAtTime(460, now + 5.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.28 * this.volume, now);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + rotorDur);
+
+    // 2. Heroic royal Sultan brass fanfare right at touchdown (~2.45s)!
+    const brass: Array<[number, number, number]> = [
+      [392.0, 2.42, 0.16],
+      [523.25, 2.58, 0.16],
+      [659.25, 2.74, 0.2],
+      [783.99, 2.94, 0.5],
+      [1046.5, 3.06, 0.65],
+    ];
+    for (const [f, off, dur] of brass) {
+      this.playTone(f, off, dur, "sawtooth", 0.08);
+      this.playTone(f, off, dur, "triangle", 0.16);
+    }
+    // Deep touchdown thud
+    this.playTone(95, 2.38, 0.26, "sine", 0.34, 34);
+  }
+
+  /** Stern Guru BK chase SFX: sharp school whistle "PRRRIIT!" + frantic cartoon running patter! */
+  public playGuruBkChase(): void {
+    if (!this.enabled) return;
+    // 1. Sharp metallic school whistle trill!
+    for (let i = 0; i < 8; i++) {
+      this.playTone(i % 2 === 0 ? 2750 : 2980, i * 0.045, 0.055, "sine", 0.16);
+    }
+    this.playTone(2860, 0.38, 0.26, "sine", 0.15, 2720);
+
+    // 2. Frantic cartoon bongo / running feet xylophone!
+    const runNotes = [440, 523, 587, 659, 587, 698, 784, 880, 784, 987, 1046, 1174];
+    runNotes.forEach((f, i) => {
+      this.playTone(f, 0.48 + i * 0.085, 0.075, "triangle", 0.14);
+      this.playTone(180 + (i % 2) * 55, 0.48 + i * 0.085, 0.05, "sine", 0.12, 95);
+    });
+  }
+
+  /** Comic Lightning Strike SFX: dramatic thunder crack + rolling boom + electric "ZZZT-ZZZT!" buzz! */
+  public playLightningStrike(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Brooding pre-strike thunder cloud rumble (0.0 -> 0.58s)
+    this.playTone(90, 0.0, 0.55, "triangle", 0.16, 52);
+
+    // 2. CRACK! Sharp blinding bolt strike at t + 0.60s
+    const snapLen = Math.floor(ctx.sampleRate * 0.14);
+    const snapBuf = ctx.createBuffer(1, snapLen, ctx.sampleRate);
+    const snapData = snapBuf.getChannelData(0);
+    for (let i = 0; i < snapLen; i++) {
+      snapData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / snapLen, 1.4);
+    }
+    const snapSrc = ctx.createBufferSource();
+    snapSrc.buffer = snapBuf;
+    const snapGain = ctx.createGain();
+    snapGain.gain.setValueAtTime(0.38 * this.volume, now + 0.6);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.74);
+    snapSrc.connect(snapGain);
+    snapGain.connect(ctx.destination);
+    snapSrc.start(now + 0.6);
+
+    // Rolling thunder sub boom
+    this.playTone(140, 0.6, 0.75, "sine", 0.36, 30);
+    this.playTone(88, 0.64, 0.9, "sawtooth", 0.14, 28);
+
+    // 3. Comic electric "ZZZT-ZZZT!" jitter zap!
+    const zaps = [0.68, 0.84, 1.02, 1.18];
+    zaps.forEach((off, i) => {
+      this.playTone(i % 2 === 0 ? 155 : 195, off, 0.11, "sawtooth", 0.18, 92);
+      this.playTone(1240 + i * 180, off, 0.08, "square", 0.08, 620);
+    });
+  }
+
+  /** Magical golden Awan Kinton pickup: whimsical rising harp & airy flying cloud swoosh! */
+  public playKintonWhoosh(): void {
+    if (!this.enabled) return;
+    // Descending swoop-in shimmer
+    const inNotes = [1318.5, 1046.5, 880.0, 783.99, 659.25];
+    inNotes.forEach((f, i) => {
+      this.playTone(f, i * 0.075, 0.25, "sine", 0.11);
+    });
+    // Takeoff magic upward glide!
+    this.playTone(340, 1.05, 0.85, "sine", 0.16, 1520);
+    this.playTone(510, 1.1, 0.8, "triangle", 0.09, 2080);
+    const sparkle = [783.99, 987.77, 1174.66, 1318.51, 1567.98, 1975.5];
+    sparkle.forEach((f, i) => {
+      this.playTone(f, 1.15 + i * 0.08, 0.28, "sine", 0.11);
+    });
+  }
+
+  /** Friendly cheerful two-note pop when an already-accepted Alumni waves from the crowd! */
+  public playAlumniWave(): void {
+    if (!this.enabled) return;
+    this.playTone(587.33, 0.0, 0.12, "sine", 0.14);
+    this.playTone(880.0, 0.09, 0.2, "sine", 0.16);
+  }
 }
 
 export const audioEngine = new SpmbAudioEngine();

@@ -9,12 +9,19 @@ export interface MajorConfig {
 
 export type AiProviderMode = "auto" | "groq" | "gemini";
 
+export type SceneTheme = "day" | "sunset" | "night" | "rain";
+
+export type CameraPreset = "auto" | "wide" | "officer" | "crowd";
+
+export type GiftTier = "small" | "medium" | "whale";
+
 export interface SchoolConfig {
   schoolName: string;
   boardTitle: string;
   tiktokHandle: string;
   schoolWebsite: string;
   showQrCode: boolean;
+  sceneTheme: SceneTheme;
   autoPromoEnabled: boolean;
   autoPromoIntervalMinutes: number;
   autoPromoText: string;
@@ -48,7 +55,10 @@ export type RejectionStyle =
   | "ufo"
   | "ojol"
   | "ambulance"
-  | "cannon";
+  | "cannon"
+  | "gurubk"
+  | "lightning"
+  | "kinton";
 
 export type OfficerGender = "female" | "male" | "neutral";
 
@@ -85,6 +95,7 @@ export interface SpmbEvent {
   pointsAwarded: number;
   likeCount?: number;
   giftName?: string;
+  giftTier?: GiftTier | null;
   repeatCount?: number;
   diamonds?: number;
   quotaReachedMajorId?: string | null;
@@ -122,6 +133,8 @@ export interface StageSyncPayload {
     | "admin_speak"
     | "admin_done"
     | "set_paused"
+    | "set_camera"
+    | "alumni_wave"
     | "reload_overlay";
   eventId: string;
   reply?: string;
@@ -130,6 +143,9 @@ export interface StageSyncPayload {
   voice?: OfficerGender;
   variant?: "admin" | "promo";
   paused?: boolean;
+  cameraPreset?: CameraPreset;
+  uniqueId?: string;
+  nickname?: string;
 }
 
 export type SsePayload =
@@ -157,5 +173,6 @@ export interface IncomingTikTokPayload {
   majorId?: string;
   forceDecision?: "accepted" | "rejected";
   forceRejectionStyle?: RejectionStyle;
+  forceGiftTier?: GiftTier;
   source?: string;
 }

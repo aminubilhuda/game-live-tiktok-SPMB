@@ -1048,6 +1048,7 @@ export interface ChibiStudentParts {
   smkAccessories: THREE.Group;
   setExpression: (expr: StudentExpression) => void;
   transformToPutihAbuAbu: () => void;
+  setCharred: (on: boolean) => void;
 }
 
 const SKIN_TONES = [0xffdfc4, 0xf7cfa9, 0xebba8e, 0xfad7bc];
@@ -1494,7 +1495,67 @@ export function createChibiStudentMesh(
   }
   head.add(smkCapGroup);
 
+  // === COMIC ELECTROCUTED HAIR SPIKES & CRACKLING BOLTS (revealed on lightning strike!) ===
+  const charredFxGroup = new THREE.Group();
+  charredFxGroup.visible = false;
+  const sootHairMat = new THREE.MeshToonMaterial({
+    color: 0x0f172a,
+    gradientMap: toonMap,
+  });
+  const spikeGeo = new THREE.ConeGeometry(0.11, 0.42, 6);
+  for (let si = 0; si < 7; si++) {
+    const a = (si / 7) * Math.PI * 2;
+    const spike = new THREE.Mesh(spikeGeo, sootHairMat);
+    spike.position.set(Math.cos(a) * 0.25, 0.36 + (si % 2) * 0.08, Math.sin(a) * 0.22);
+    spike.rotation.z = -Math.cos(a) * 0.58;
+    spike.rotation.x = Math.sin(a) * 0.48;
+    charredFxGroup.add(spike);
+  }
+  const sparkBoltMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  for (let zi = 0; zi < 4; zi++) {
+    const a = (zi / 4) * Math.PI * 2 + 0.4;
+    const zb = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), sparkBoltMat);
+    zb.scale.set(0.6, 1.9, 0.6);
+    zb.position.set(Math.cos(a) * 0.5, 0.08 + (zi % 2) * 0.22, Math.sin(a) * 0.42);
+    zb.rotation.z = (zi % 2 === 0 ? 1 : -1) * 0.6;
+    charredFxGroup.add(zb);
+  }
+  head.add(charredFxGroup);
+
+  const origUniformHex = new THREE.Color(majorColor).getHex();
+  const origPackHex = packColor.getHex();
+  const setCharred = (on: boolean) => {
+    if (on) {
+      skinMat.color.setHex(0x1f2937);
+      hairMat.color.setHex(0x090d16);
+      uniformMat.color.setHex(0x111827);
+      pantsMat.color.setHex(0x0f172a);
+      packMat.color.setHex(0x111827);
+      whiteMat.color.setHex(0x475569);
+      blushMat.color.setHex(0x334155);
+      charredFxGroup.visible = true;
+      setExpression("panic");
+    } else {
+      skinMat.color.setHex(skinColor);
+      hairMat.color.setHex(hairColor);
+      uniformMat.color.setHex(smkAccessories.visible ? 0xffffff : origUniformHex);
+      pantsMat.color.setHex(smkAccessories.visible ? 0x94a3b8 : 0x334155);
+      packMat.color.setHex(origPackHex);
+      whiteMat.color.setHex(0xffffff);
+      blushMat.color.setHex(0xfb7185);
+      charredFxGroup.visible = false;
+    }
+    skinMat.needsUpdate = true;
+    hairMat.needsUpdate = true;
+    uniformMat.needsUpdate = true;
+    pantsMat.needsUpdate = true;
+    packMat.needsUpdate = true;
+    whiteMat.needsUpdate = true;
+    blushMat.needsUpdate = true;
+  };
+
   const transformToPutihAbuAbu = () => {
+    setCharred(false);
     uniformMat.color.setHex(0xffffff);
     uniformMat.needsUpdate = true;
     pantsMat.color.setHex(0x94a3b8);
@@ -1518,6 +1579,7 @@ export function createChibiStudentMesh(
     smkAccessories,
     setExpression,
     transformToPutihAbuAbu,
+    setCharred,
   };
 }
 
@@ -3509,4 +3571,777 @@ export function createFollowVipGateRig(
       bannerTex.dispose();
     },
   };
+}
+
+// ============================================================================
+// WHALE VIP GOLDEN HELICOPTER (100+ COINS GIFT TIER!)
+// ============================================================================
+
+function createHeliLiveryTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 144;
+  const ctx = canvas.getContext("2d")!;
+
+  drawRoundedRect(ctx, 8, 8, 496, 128, 28);
+  ctx.fillStyle = "#0f172a";
+  ctx.fill();
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = "#facc15";
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#fde047";
+  ctx.font = `900 48px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("★ SULTAN VIP ★", 256, 56, 460);
+
+  ctx.fillStyle = "#34d399";
+  ctx.font = `800 24px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("BEASISWA EMAS +5 POIN", 256, 102, 440);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface GoldHelicopterRig {
+  group: THREE.Group;
+  bodyGroup: THREE.Group;
+  mainRotor: THREE.Group;
+  tailRotor: THREE.Group;
+  rotorBlurMat: THREE.MeshBasicMaterial;
+  navRedMat: THREE.MeshBasicMaterial;
+  navGreenMat: THREE.MeshBasicMaterial;
+  beaconMat: THREE.MeshBasicMaterial;
+  lightConeMat: THREE.MeshBasicMaterial;
+  washRing: THREE.Mesh;
+  washRingMat: THREE.MeshBasicMaterial;
+  landingMat: THREE.Mesh;
+  dispose: () => void;
+}
+
+/**
+ * Luxury Golden & Royal Emerald VIP Helicopter for Whale Gifts (100+ coins)!
+ * Features spinning 4-blade main rotor + blur disc, tail rotor, glass cockpit,
+ * landing skids, flashing nav lights, searchlight cone, rotor-wash dust ring & gold mat.
+ */
+export function createGoldHelicopterMesh(
+  toonMap: THREE.DataTexture
+): GoldHelicopterRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const bodyGroup = new THREE.Group();
+  bodyGroup.position.y = 1.05;
+  group.add(bodyGroup);
+
+  const goldMat = new THREE.MeshToonMaterial({
+    color: 0xfacc15,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.28,
+    gradientMap: toonMap,
+  });
+  const royalGoldMat = new THREE.MeshToonMaterial({
+    color: 0xfef08a,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.25,
+    gradientMap: toonMap,
+  });
+  const darkTrimMat = new THREE.MeshToonMaterial({
+    color: 0x0f172a,
+    gradientMap: toonMap,
+  });
+  const emeraldStripeMat = new THREE.MeshToonMaterial({
+    color: 0x059669,
+    emissive: 0x047857,
+    emissiveIntensity: 0.22,
+    gradientMap: toonMap,
+  });
+  const glassMat = new THREE.MeshToonMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.28,
+    transparent: true,
+    opacity: 0.86,
+    gradientMap: toonMap,
+  });
+
+  // Main Cabin Fuselage (oriented facing +X)
+  const cabin = new THREE.Mesh(
+    new THREE.BoxGeometry(2.35, 1.18, 1.24),
+    goldMat
+  );
+  cabin.castShadow = true;
+  bodyGroup.add(cabin);
+
+  // Sleek rounded nose cone + panoramic glass cockpit windshield
+  const nose = new THREE.Mesh(
+    new THREE.SphereGeometry(0.64, 16, 12),
+    royalGoldMat
+  );
+  nose.scale.set(1.3, 0.86, 0.94);
+  nose.position.set(1.08, -0.06, 0);
+  nose.castShadow = true;
+  bodyGroup.add(nose);
+
+  const windshield = new THREE.Mesh(
+    new THREE.SphereGeometry(0.62, 16, 12, -Math.PI * 0.45, Math.PI * 0.9, 0.2, Math.PI * 0.55),
+    glassMat
+  );
+  windshield.scale.set(1.15, 0.92, 0.96);
+  windshield.position.set(1.05, 0.08, 0);
+  windshield.rotation.y = Math.PI / 2;
+  bodyGroup.add(windshield);
+
+  // Royal Emerald racing stripe along waist
+  const stripe = new THREE.Mesh(
+    new THREE.BoxGeometry(2.42, 0.16, 1.28),
+    emeraldStripeMat
+  );
+  stripe.position.set(0, -0.22, 0);
+  bodyGroup.add(stripe);
+
+  // Double-sided "★ SULTAN VIP ★" livery plaque on both cabin flanks
+  const liveryTex = createHeliLiveryTexture();
+  const liveryMat = new THREE.MeshBasicMaterial({ map: liveryTex });
+  for (const side of [-1, 1] as const) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.5), liveryMat);
+    sign.position.set(-0.08, 0.14, side * 0.635);
+    if (side < 0) sign.rotation.y = Math.PI;
+    bodyGroup.add(sign);
+  }
+
+  // Sweeping Engine Cowling Dome + Mast on roof
+  const cowling = new THREE.Mesh(
+    new THREE.BoxGeometry(1.55, 0.34, 0.82),
+    darkTrimMat
+  );
+  cowling.position.set(-0.18, 0.72, 0);
+  bodyGroup.add(cowling);
+
+  const mast = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.13, 0.46, 10),
+    darkTrimMat
+  );
+  mast.position.set(0.0, 1.02, 0);
+  bodyGroup.add(mast);
+
+  // Tail Boom + Vertical Fin + Horizontal Stabilizer
+  const boom = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.16, 0.3, 2.35, 10),
+    goldMat
+  );
+  boom.rotation.z = Math.PI / 2;
+  boom.position.set(-2.15, 0.14, 0);
+  boom.castShadow = true;
+  bodyGroup.add(boom);
+
+  const boomStripe = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.175, 0.24, 0.55, 10),
+    emeraldStripeMat
+  );
+  boomStripe.rotation.z = Math.PI / 2;
+  boomStripe.position.set(-2.35, 0.14, 0);
+  bodyGroup.add(boomStripe);
+
+  const tailFin = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 0.96, 0.14),
+    goldMat
+  );
+  tailFin.position.set(-3.18, 0.45, 0);
+  tailFin.rotation.z = 0.28;
+  bodyGroup.add(tailFin);
+
+  const stab = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.1, 1.08),
+    darkTrimMat
+  );
+  stab.position.set(-2.75, 0.18, 0);
+  bodyGroup.add(stab);
+
+  // Spinning 4-Blade Main Rotor + High-Speed Translucent Blur Disc!
+  const mainRotor = new THREE.Group();
+  mainRotor.position.set(0.0, 1.24, 0);
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.22, 0.16, 12),
+    royalGoldMat
+  );
+  mainRotor.add(hub);
+  for (let b = 0; b < 4; b++) {
+    const blade = new THREE.Mesh(
+      new THREE.BoxGeometry(2.45, 0.04, 0.18),
+      b % 2 === 0 ? darkTrimMat : goldMat
+    );
+    blade.position.set(
+      Math.cos((b * Math.PI) / 2) * 1.25,
+      0,
+      Math.sin((b * Math.PI) / 2) * 1.25
+    );
+    blade.rotation.y = -(b * Math.PI) / 2;
+    mainRotor.add(blade);
+  }
+  const rotorBlurMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const blurDisc = new THREE.Mesh(new THREE.RingGeometry(0.32, 2.48, 32), rotorBlurMat);
+  blurDisc.rotation.x = -Math.PI / 2;
+  blurDisc.position.y = -0.02;
+  mainRotor.add(blurDisc);
+  bodyGroup.add(mainRotor);
+
+  // Spinning Tail Rotor
+  const tailRotor = new THREE.Group();
+  tailRotor.position.set(-3.28, 0.62, 0.18);
+  const tBlade1 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 0.1, 0.05),
+    royalGoldMat
+  );
+  const tBlade2 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.1, 0.95, 0.05),
+    darkTrimMat
+  );
+  tailRotor.add(tBlade1, tBlade2);
+  bodyGroup.add(tailRotor);
+
+  // Sturdy Twin Landing Skids & Struts
+  for (const side of [-1, 1] as const) {
+    const skid = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.065, 2.35, 10),
+      darkTrimMat
+    );
+    skid.rotation.z = Math.PI / 2;
+    skid.position.set(0.08, -0.96, side * 0.72);
+    bodyGroup.add(skid);
+
+    const skidTip = new THREE.Mesh(
+      new THREE.SphereGeometry(0.072, 8, 8),
+      goldMat
+    );
+    skidTip.position.set(1.26, -0.91, side * 0.72);
+    bodyGroup.add(skidTip);
+
+    for (const sx of [-0.55, 0.65]) {
+      const strut = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.045, 0.52, 8),
+        goldMat
+      );
+      strut.position.set(sx, -0.74, side * 0.58);
+      strut.rotation.x = side * 0.45;
+      bodyGroup.add(strut);
+    }
+  }
+
+  // Flashing Navigation Lights & Golden Roof Beacon
+  const navRedMat = new THREE.MeshBasicMaterial({ color: 0xff2244 });
+  const navGreenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const navL = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), navRedMat);
+  navL.position.set(0.1, -0.35, -0.76);
+  const navR = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), navGreenMat);
+  navR.position.set(0.1, -0.35, 0.76);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), beaconMat);
+  beacon.position.set(-3.2, 0.96, 0);
+  bodyGroup.add(navL, navR, beacon);
+
+  // Subtle Golden Downward Landing Searchlight Cone
+  const lightConeMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.18,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const searchCone = new THREE.Mesh(
+    new THREE.ConeGeometry(1.15, 2.9, 18, 1, true),
+    lightConeMat
+  );
+  searchCone.position.set(1.52, -1.65, 0);
+  searchCone.rotation.z = -0.38;
+  bodyGroup.add(searchCone);
+
+  // Ground Rotor-Wash Dust Ring (expands softly beneath skids while landing/hovering)
+  const washRingMat = new THREE.MeshBasicMaterial({
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const washRing = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.85, 28), washRingMat);
+  washRing.rotation.x = -Math.PI / 2;
+  washRing.position.y = 0.08;
+  group.add(washRing);
+
+  // Pop-out Golden VIP Landing Mat next to Helicopter skid
+  const landingMat = new THREE.Mesh(
+    new THREE.BoxGeometry(1.85, 0.04, 1.35),
+    new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: toonMap })
+  );
+  landingMat.position.set(0.05, 0.07, 1.35);
+  landingMat.visible = false;
+  group.add(landingMat);
+
+  return {
+    group,
+    bodyGroup,
+    mainRotor,
+    tailRotor,
+    rotorBlurMat,
+    navRedMat,
+    navGreenMat,
+    beaconMat,
+    lightConeMat,
+    washRing,
+    washRingMat,
+    landingMat,
+    dispose: () => {
+      liveryTex.dispose();
+    },
+  };
+}
+
+// ============================================================================
+// EXIT STYLE 7: STERN INDONESIAN GURU BK + GIANT BROOM / RULER CHASE!
+// ============================================================================
+
+function createGuruBkBadgeTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 80;
+  const ctx = canvas.getContext("2d")!;
+  drawRoundedRect(ctx, 8, 8, 240, 64, 22);
+  ctx.fillStyle = "#991b1b";
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = "#facc15";
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 32px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("GURU BK 😡", 128, 41);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface GuruBkRig {
+  group: THREE.Group;
+  bodyGroup: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  broomPivot: THREE.Group;
+  dispose: () => void;
+}
+
+/**
+ * Iconic stern Indonesian Guru BK wielding a giant wooden ruler/sapu lidi broom!
+ */
+export function createGuruBkMesh(toonMap: THREE.DataTexture): GuruBkRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const bodyGroup = new THREE.Group();
+  group.add(bodyGroup);
+
+  const skinMat = new THREE.MeshToonMaterial({ color: 0xf0c29e, gradientMap: toonMap });
+  const hairMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: toonMap });
+  const vestMat = new THREE.MeshToonMaterial({ color: 0x78350f, gradientMap: toonMap }); // Classic brown batik/khaki vest
+  const shirtMat = new THREE.MeshToonMaterial({ color: 0xfef3c7, gradientMap: toonMap });
+  const pantsMat = new THREE.MeshToonMaterial({ color: 0x0f172a, gradientMap: toonMap });
+  const woodMat = new THREE.MeshToonMaterial({ color: 0xb45309, gradientMap: toonMap });
+  const strawMat = new THREE.MeshToonMaterial({ color: 0xeab308, gradientMap: toonMap });
+
+  const legGeo = new THREE.CapsuleGeometry(0.11, 0.34, 4, 8);
+  const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+  leftLeg.position.set(-0.15, 0.34, 0);
+  const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+  rightLeg.position.set(0.15, 0.34, 0);
+  bodyGroup.add(leftLeg, rightLeg);
+
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.31, 0.36, 0.74, 12),
+    vestMat
+  );
+  torso.position.y = 0.92;
+  torso.castShadow = true;
+  bodyGroup.add(torso);
+
+  // Cream collar shirt V + tie
+  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.06), shirtMat);
+  shirtV.position.set(0, 1.05, 0.29);
+  bodyGroup.add(shirtV);
+
+  const armGeo = new THREE.CapsuleGeometry(0.09, 0.3, 4, 8);
+  const leftArm = new THREE.Mesh(armGeo, shirtMat);
+  leftArm.position.set(-0.4, 0.98, 0.05);
+  const rightArm = new THREE.Mesh(armGeo, shirtMat);
+  rightArm.position.set(0.4, 0.98, 0.05);
+  bodyGroup.add(leftArm, rightArm);
+
+  // Giant Sapu Lidi / Wooden Sweeping Broom mounted on right hand pivot!
+  const broomPivot = new THREE.Group();
+  broomPivot.position.set(0, 0.16, 0.18);
+  const handle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.055, 1.65, 8),
+    woodMat
+  );
+  handle.position.set(0, 0.65, 0.28);
+  handle.rotation.x = 0.52;
+  const broomHead = new THREE.Mesh(
+    new THREE.ConeGeometry(0.36, 0.72, 10),
+    strawMat
+  );
+  broomHead.position.set(0, 1.48, 0.72);
+  broomHead.rotation.x = 0.52;
+  const broomBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.17, 0.14, 10),
+    new THREE.MeshToonMaterial({ color: 0xdc2626, gradientMap: toonMap })
+  );
+  broomBand.position.set(0, 1.24, 0.6);
+  broomBand.rotation.x = 0.52;
+  broomPivot.add(handle, broomHead, broomBand);
+  rightArm.add(broomPivot);
+
+  // Stern Head + Hair Bun + Thick Glasses + Angry V-Brows + Shouting Mouth!
+  const head = new THREE.Group();
+  head.position.set(0, 1.6, 0);
+  bodyGroup.add(head);
+  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), skinMat);
+  headMesh.castShadow = true;
+  head.add(headMesh);
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.38, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat
+  );
+  hair.position.set(0, 0.04, -0.02);
+  head.add(hair);
+  const bun = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 10), hairMat);
+  bun.position.set(0, 0.2, -0.34);
+  head.add(bun);
+
+  // Rectangular dark-frame glasses
+  const frameMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const rimL = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.11, 0.04), frameMat);
+  rimL.position.set(-0.12, 0.02, 0.355);
+  const rimR = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.11, 0.04), frameMat);
+  rimR.position.set(0.12, 0.02, 0.355);
+  const glBridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.04), frameMat);
+  glBridge.position.set(0, 0.03, 0.36);
+  // Thick angry eyebrows
+  const browL = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.045, 0.05), hairMat);
+  browL.position.set(-0.12, 0.125, 0.37);
+  browL.rotation.z = -0.38;
+  const browR = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.045, 0.05), hairMat);
+  browR.position.set(0.12, 0.125, 0.37);
+  browR.rotation.z = 0.38;
+  // Shouting mouth + white teeth bar
+  const mouth = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.1, 0.04),
+    new THREE.MeshBasicMaterial({ color: 0x881337 })
+  );
+  mouth.position.set(0, -0.13, 0.35);
+  const teeth = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.03, 0.045),
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
+  );
+  teeth.position.set(0, -0.1, 0.355);
+  head.add(rimL, rimR, glBridge, browL, browR, mouth, teeth);
+
+  // Floating "GURU BK 😡" nameplate
+  const badgeTex = createGuruBkBadgeTexture();
+  const badge = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: badgeTex, transparent: true, depthTest: false })
+  );
+  badge.scale.set(1.3, 0.42, 1);
+  badge.position.set(0, 2.34, 0);
+  badge.renderOrder = 9;
+  bodyGroup.add(badge);
+
+  return {
+    group,
+    bodyGroup,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    broomPivot,
+    dispose: () => {
+      badgeTex.dispose();
+    },
+  };
+}
+
+// ============================================================================
+// EXIT STYLE 8: COMIC THUNDERCLOUD & 3D ZIGZAG LIGHTNING STRIKE ("ZZZT!")
+// ============================================================================
+
+export interface LightningStormRig {
+  group: THREE.Group;
+  cloudGroup: THREE.Group;
+  cloudFlashMat: THREE.MeshBasicMaterial;
+  boltGroup: THREE.Group;
+  boltMat: THREE.MeshBasicMaterial;
+  scorchRing: THREE.Mesh;
+  scorchMat: THREE.MeshBasicMaterial;
+}
+
+export function createLightningStormRig(
+  toonMap: THREE.DataTexture
+): LightningStormRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const cloudGroup = new THREE.Group();
+  cloudGroup.position.set(0, 4.9, 0);
+  group.add(cloudGroup);
+
+  const darkCloudMat = new THREE.MeshToonMaterial({
+    color: 0x334155,
+    gradientMap: toonMap,
+  });
+  const darkerCloudMat = new THREE.MeshToonMaterial({
+    color: 0x1e293b,
+    gradientMap: toonMap,
+  });
+  const puffs: Array<[number, number, number, number, boolean]> = [
+    [0, 0.15, 0, 0.92, false],
+    [-0.78, -0.05, 0.12, 0.68, true],
+    [0.78, -0.05, -0.08, 0.72, true],
+    [-0.38, 0.42, -0.15, 0.64, false],
+    [0.42, 0.36, 0.16, 0.6, false],
+  ];
+  for (const [px, py, pz, r, dark] of puffs) {
+    const m = new THREE.Mesh(
+      new THREE.SphereGeometry(r, 12, 10),
+      dark ? darkerCloudMat : darkCloudMat
+    );
+    m.position.set(px, py, pz);
+    cloudGroup.add(m);
+  }
+  const cloudFlashMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0,
+  });
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 10), cloudFlashMat);
+  core.position.set(0, -0.2, 0);
+  cloudGroup.add(core);
+
+  // Thick Jagged 3D Zigzag Lightning Bolt shooting down from cloud (y = 4.6 -> 0.5)
+  const boltGroup = new THREE.Group();
+  boltGroup.visible = false;
+  const boltMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 1,
+  });
+  const whiteBoltMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+  });
+  const segs: Array<[number, number, number, number, number]> = [
+    [0.12, 4.05, 0.28, 1.05, 0.36],
+    [-0.18, 3.15, 0.26, 1.15, -0.46],
+    [0.2, 2.25, 0.24, 1.1, 0.48],
+    [-0.12, 1.38, 0.21, 1.05, -0.35],
+    [0.0, 0.68, 0.17, 0.72, 0.18],
+  ];
+  for (const [sx, sy, w, h, rz] of segs) {
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.2), boltMat);
+    seg.position.set(sx, sy, 0);
+    seg.rotation.z = rz;
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, h * 0.96, 0.24), whiteBoltMat);
+    inner.position.set(sx, sy, 0.01);
+    inner.rotation.z = rz;
+    boltGroup.add(seg, inner);
+  }
+  group.add(boltGroup);
+
+  // Electric ground ring -> charred soot mark
+  const scorchMat = new THREE.MeshBasicMaterial({
+    color: 0x0f172a,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+  });
+  const scorchRing = new THREE.Mesh(new THREE.CircleGeometry(0.95, 22), scorchMat);
+  scorchRing.rotation.x = -Math.PI / 2;
+  scorchRing.position.y = 0.06;
+  group.add(scorchRing);
+
+  return {
+    group,
+    cloudGroup,
+    cloudFlashMat,
+    boltGroup,
+    boltMat,
+    scorchRing,
+    scorchMat,
+  };
+}
+
+// ============================================================================
+// EXIT STYLE 9: MAGICAL GOLDEN AWAN KINTON CLOUD PICKUP ("FLY!")
+// ============================================================================
+
+export interface KintonRig {
+  group: THREE.Group;
+  cloudBody: THREE.Group;
+  auraRing: THREE.Mesh;
+  passengerAnchor: THREE.Object3D;
+}
+
+export function createKintonCloudMesh(toonMap: THREE.DataTexture): KintonRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const cloudBody = new THREE.Group();
+  group.add(cloudBody);
+
+  const goldCloudMat = new THREE.MeshToonMaterial({
+    color: 0xfacc15,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.42,
+    gradientMap: toonMap,
+  });
+  const brightCloudMat = new THREE.MeshToonMaterial({
+    color: 0xfef08a,
+    emissive: 0xfacc15,
+    emissiveIntensity: 0.5,
+    gradientMap: toonMap,
+  });
+  const spheres: Array<[number, number, number, number, boolean]> = [
+    [0, 0.14, 0, 0.62, true],
+    [-0.56, 0.0, 0.06, 0.48, false],
+    [0.56, 0.0, -0.04, 0.5, false],
+    [-0.95, -0.08, -0.04, 0.34, true],
+    [0.92, -0.08, 0.05, 0.36, true],
+    [-0.28, -0.02, 0.38, 0.4, false],
+    [0.28, -0.02, -0.36, 0.4, false],
+  ];
+  for (const [x, y, z, r, bright] of spheres) {
+    const p = new THREE.Mesh(
+      new THREE.SphereGeometry(r, 12, 10),
+      bright ? brightCloudMat : goldCloudMat
+    );
+    p.position.set(x, y, z);
+    cloudBody.add(p);
+  }
+
+  const auraRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.82, 1.15, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xfef9c3,
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  auraRing.rotation.x = -Math.PI / 2;
+  auraRing.position.y = -0.18;
+  cloudBody.add(auraRing);
+
+  const passengerAnchor = new THREE.Object3D();
+  passengerAnchor.position.set(0, 0.36, 0);
+  group.add(passengerAnchor);
+
+  return { group, cloudBody, auraRing, passengerAnchor };
+}
+
+// ============================================================================
+// CAMPUS STREETLAMP (GLOWS WARM AT SENJA / MALAM / HUJAN!)
+// ============================================================================
+
+export interface StreetLampRig {
+  group: THREE.Group;
+  bulbMat: THREE.MeshBasicMaterial;
+  glowConeMat: THREE.MeshBasicMaterial;
+}
+
+export function createStreetLampMesh(toonMap: THREE.DataTexture): StreetLampRig {
+  const group = new THREE.Group();
+  const poleMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: toonMap });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.28, 8), poleMat);
+  base.position.y = 0.14;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, 4.15, 8), poleMat);
+  pole.position.y = 2.2;
+  pole.castShadow = true;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.08, 0.08), poleMat);
+  arm.position.set(0.28, 4.25, 0);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.22, 8), poleMat);
+  cap.position.set(0.56, 4.18, 0);
+  group.add(base, pole, arm, cap);
+
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), bulbMat);
+  bulb.position.set(0.56, 4.0, 0);
+  group.add(bulb);
+
+  const glowConeMat = new THREE.MeshBasicMaterial({
+    color: 0xfde68a,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.55, 4.0, 16, 1, true), glowConeMat);
+  cone.position.set(0.56, 2.02, 0);
+  group.add(cone);
+
+  return { group, bulbMat, glowConeMat };
+}
+
+// ============================================================================
+// ALUMNI CROWD SPEECH BUBBLE TEXTURE
+// ============================================================================
+
+export function createAlumniBubbleTexture(text: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 104;
+  const ctx = canvas.getContext("2d")!;
+
+  drawRoundedRect(ctx, 8, 6, 304, 72, 24);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = "#10b981";
+  ctx.stroke();
+
+  // Speech pointer
+  ctx.beginPath();
+  ctx.moveTo(142, 76);
+  ctx.lineTo(160, 98);
+  ctx.lineTo(178, 76);
+  ctx.closePath();
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#10b981";
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#065f46";
+  ctx.font = `900 26px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText(text, 160, 42, 276);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }

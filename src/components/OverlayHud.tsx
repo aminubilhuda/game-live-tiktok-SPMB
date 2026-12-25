@@ -127,9 +127,15 @@ export function OverlayHud({
             ? `🚑 DIJEMPUT AMBULANS • ${applicantLabel}`
             : applicant?.rejectionStyle === "cannon"
               ? `💥 DITEMBAK MERIAM • ${applicantLabel}`
-              : applicant?.majorCode
-                ? `🥾 DITENDANG • ${applicant.majorCode}`
-                : `🥾 DIANTAR KELUAR • TAMU`;
+              : applicant?.rejectionStyle === "gurubk"
+                ? `🧹 DIKEJAR GURU BK • ${applicantLabel}`
+                : applicant?.rejectionStyle === "lightning"
+                  ? `⚡ KESAMBER PETIR • ${applicantLabel}`
+                  : applicant?.rejectionStyle === "kinton"
+                    ? `☁️ DIJEMPUT KINTON • ${applicantLabel}`
+                    : applicant?.majorCode
+                      ? `🥾 DITENDANG • ${applicant.majorCode}`
+                      : `🥾 DIANTAR KELUAR • TAMU`;
 
   return (
     <div className={outerClass}>
@@ -192,17 +198,29 @@ export function OverlayHud({
                   ? applicant.comment
                     ? `“${applicant.comment}”`
                     : applicant.type === "gift"
-                      ? `Gift ${applicant.giftName || "VIP"} (+2 Poin)`
+                      ? `Gift ${applicant.giftName || "VIP"} (+${applicant.pointsAwarded || 2} Poin)`
                       : "Follow Jalur Prestasi VIP ★"
                   : `Ketik jurusan: ${majorCodesShort}`}
               </p>
 
               <div className="mt-[6px] flex items-center gap-[12px]">
-                {stage.redCarpetActive &&
+                {stage.helicopterActive &&
                 stage.status === "approaching" &&
                 applicant?.type === "gift" ? (
+                  <span className="rounded-[10px] bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-500 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
+                    🚁 HELIKOPTER SULTAN VIP ★ • +{applicant.pointsAwarded || 5} POIN!
+                  </span>
+                ) : stage.redCarpetActive &&
+                  stage.status === "approaching" &&
+                  applicant?.type === "gift" ? (
                   <span className="rounded-[10px] bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 px-[14px] py-[4px] text-[20px] font-black text-white shadow">
                     👑 KARPET MERAH SULTAN VIP • PENONTON BERSORAK! 🎉
+                  </span>
+                ) : stage.smallGiftActive &&
+                  stage.status === "approaching" &&
+                  applicant?.type === "gift" ? (
+                  <span className="rounded-[10px] bg-gradient-to-r from-pink-500 to-amber-400 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
+                    🌹 GIFT VIP (+1 POIN) • TERIMA KASIH!
                   </span>
                 ) : stage.followVipActive &&
                   stage.status === "approaching" &&
@@ -345,7 +363,7 @@ export function OverlayHud({
                   </p>
                   <p>❤️ Tap Like: Naikkan Mood</p>
                   <p>⭐ Follow: Gerbang Emas VIP ★</p>
-                  <p>👑 Gift: Karpet Merah + Sorak (+2)</p>
+                  <p>👑 Gift: Karpet / Helikopter (+5)</p>
                 </div>
 
                 <div className="my-[10px] h-[1px] bg-white/15" />

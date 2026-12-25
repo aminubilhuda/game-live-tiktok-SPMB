@@ -114,6 +114,7 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   tiktokHandle: "smkabdinegaratuban",
   schoolWebsite: "spmb.smkabdinegaratuban.sch.id",
   showQrCode: true,
+  sceneTheme: "day",
   autoPromoEnabled: true,
   autoPromoIntervalMinutes: 4,
   autoPromoText:

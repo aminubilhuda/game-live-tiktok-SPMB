@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  Camera,
   Crown,
   ExternalLink,
   Flame,
-  Gift,
   Heart,
   Megaphone,
   MessageSquare,
@@ -52,11 +52,14 @@ import {
   type TtsVoiceInfo,
 } from "@/lib/tts-engine";
 import type {
+  CameraPreset,
+  GiftTier,
   MajorConfig,
   OfficerGender,
   OfficerMode,
   OfficerProfile,
   RejectionStyle,
+  SceneTheme,
   SchoolConfig,
   SpmbEvent,
   StageSyncPayload,
@@ -122,6 +125,7 @@ export default function StudioControlPage() {
     "admin"
   );
   const [stagePaused, setStagePaused] = useState(false);
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>("auto");
   const [keepPausedAfterAdmin, setKeepPausedAfterAdmin] = useState(false);
   const keepPausedRef = useRef(keepPausedAfterAdmin);
   const adminSpeakingRef = useRef(adminSpeaking);
@@ -316,6 +320,15 @@ export default function StudioControlPage() {
   const { config, stats, connected } = useSpmbStream({
     onEvent: handleIncomingEvent,
     onReset: handleReset,
+    onStageSync: (sync: StageSyncPayload) => {
+      if (sync.phase === "alumni_wave") {
+        sceneRef.current?.triggerAlumniWave(
+          sync.uniqueId || "",
+          sync.nickname || "Alumni",
+          sync.message
+        );
+      }
+    },
   });
 
   const openSettingsModal = () => {
@@ -543,6 +556,49 @@ export default function StudioControlPage() {
     audioEngine.playFollowVipShow();
   }, []);
 
+  const handleGuruBkChase = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playGuruBkChase();
+  }, []);
+
+  const handleLightningStrike = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playLightningStrike();
+  }, []);
+
+  const handleKintonPickup = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playKintonWhoosh();
+  }, []);
+
+  const handleSmallGift = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playSmallGiftPop();
+  }, []);
+
+  const handleHelicopterStart = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playHelicopterLanding();
+  }, []);
+
+  const handleAlumniWave = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playAlumniWave();
+  }, []);
+
+  const handleSetCameraPreset = useCallback(
+    (preset: CameraPreset) => {
+      setCameraPreset(preset);
+      sceneRef.current?.setCameraPreset(preset);
+      sendStageSync({
+        phase: "set_camera",
+        eventId: `cam_${Date.now()}`,
+        cameraPreset: preset,
+      });
+    },
+    [sendStageSync]
+  );
+
   const handleSetOfficerMode = async (mode: OfficerMode) => {
     audioEngine.unlock();
     await fetch("/api/config", {
@@ -556,9 +612,15 @@ export default function StudioControlPage() {
     type: "comment" | "like" | "follow" | "gift",
     majorId?: string,
     forceDecision?: "accepted" | "rejected",
-    forceRejectionStyle?: RejectionStyle
+    forceRejectionStyle?: RejectionStyle,
+    forceGiftTier?: GiftTier
   ) => {
-    const payload = generateDemoPayload(config.majors, type, majorId);
+    const payload = generateDemoPayload(
+      config.majors,
+      type,
+      majorId,
+      forceGiftTier
+    );
     await postSimulatedEvent({
       ...payload,
       ...(forceDecision ? { forceDecision } : {}),
@@ -1305,17 +1367,39 @@ export default function StudioControlPage() {
 
                   <button
                     type="button"
-                    onClick={() => handleQuickTest("gift")}
-                    title="Simulasi Gift VIP — Karpet Merah + Sorak Penonton + Kembang Api (+2)"
-                    className="flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-300 py-1.5 text-[10px] font-black text-stone-950 shadow transition hover:brightness-105"
+                    onClick={() =>
+                      handleQuickTest("gift", undefined, undefined, undefined, "small")
+                    }
+                    title="Gift Kecil (1–9 koin): Mawar + Joget Cepat (+1 poin)"
+                    className="rounded-lg border border-pink-400/50 bg-pink-500/20 py-1 text-[10px] font-extrabold text-pink-200 transition hover:bg-pink-500/35"
                   >
-                    <Gift className="h-3 w-3" />
-                    <span>Gift Karpet</span>
+                    🌹 Kecil
                   </button>
                   <button
                     type="button"
+                    onClick={() =>
+                      handleQuickTest("gift", undefined, undefined, undefined, "medium")
+                    }
+                    title="Gift Sedang (10–99 koin): Karpet Merah Sultan + 10 Penonton (+2 poin)"
+                    className="rounded-lg bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-300 py-1 text-[10px] font-black text-stone-950 shadow transition hover:brightness-105"
+                  >
+                    🎁 Karpet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("gift", undefined, undefined, undefined, "whale")
+                    }
+                    title="Gift Sultan (100+ koin): Helikopter Emas Mendarat + Kembang Api (+5 poin)"
+                    className="rounded-lg bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-400 py-1 text-[10px] font-black text-stone-950 shadow transition hover:brightness-105"
+                  >
+                    🚁 Sultan
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleQuickTest("comment", "bd", "accepted")}
-                    className="rounded-lg border border-emerald-500/50 bg-emerald-600/20 py-1.5 text-[10px] font-extrabold text-emerald-200 transition hover:bg-emerald-600/35"
+                    className="rounded-lg border border-emerald-500/50 bg-emerald-600/20 py-1 text-[10px] font-extrabold text-emerald-200 transition hover:bg-emerald-600/35"
                   >
                     👔 Terima
                   </button>
@@ -1325,9 +1409,24 @@ export default function StudioControlPage() {
                       handleUnlockAudio();
                       sceneRef.current?.triggerFireworks();
                     }}
-                    className="rounded-lg border border-purple-400/50 bg-purple-600/20 py-1.5 text-[10px] font-extrabold text-purple-200 transition hover:bg-purple-600/35"
+                    className="rounded-lg border border-purple-400/50 bg-purple-600/20 py-1 text-[10px] font-extrabold text-purple-200 transition hover:bg-purple-600/35"
                   >
                     🎆 Api 3D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleUnlockAudio();
+                      sceneRef.current?.triggerAlumniWave(
+                        "",
+                        "Alumni",
+                        "Sudah keterima! 🎉"
+                      );
+                    }}
+                    title="Tes reaksi lambaian & balon kata Alumni di kerumunan Putih Abu-Abu"
+                    className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 py-1 text-[10px] font-extrabold text-emerald-200 transition hover:bg-emerald-500/30"
+                  >
+                    👋 Alumni
                   </button>
 
                   <button
@@ -1335,7 +1434,7 @@ export default function StudioControlPage() {
                     onClick={() =>
                       handleQuickTest("comment", "rpl", "rejected", "kick")
                     }
-                    className="rounded-lg border border-rose-500/50 bg-rose-600/20 py-1.5 text-[10px] font-extrabold text-rose-200 transition hover:bg-rose-600/35"
+                    className="rounded-lg border border-rose-500/50 bg-rose-600/20 py-1 text-[10px] font-extrabold text-rose-200 transition hover:bg-rose-600/35"
                   >
                     🥾 Tendang
                   </button>
@@ -1344,7 +1443,7 @@ export default function StudioControlPage() {
                     onClick={() =>
                       handleQuickTest("comment", "ph", "rejected", "cage")
                     }
-                    className="rounded-lg border border-orange-500/50 bg-orange-600/20 py-1.5 text-[10px] font-extrabold text-orange-200 transition hover:bg-orange-600/35"
+                    className="rounded-lg border border-orange-500/50 bg-orange-600/20 py-1 text-[10px] font-extrabold text-orange-200 transition hover:bg-orange-600/35"
                   >
                     ⛓️ Penjara
                   </button>
@@ -1353,7 +1452,7 @@ export default function StudioControlPage() {
                     onClick={() =>
                       handleQuickTest("comment", "farmasi", "rejected", "ufo")
                     }
-                    className="rounded-lg border border-teal-500/50 bg-teal-600/20 py-1.5 text-[10px] font-extrabold text-teal-200 transition hover:bg-teal-600/35"
+                    className="rounded-lg border border-teal-500/50 bg-teal-600/20 py-1 text-[10px] font-extrabold text-teal-200 transition hover:bg-teal-600/35"
                   >
                     🛸 UFO
                   </button>
@@ -1363,7 +1462,7 @@ export default function StudioControlPage() {
                     onClick={() =>
                       handleQuickTest("comment", "bd", "rejected", "ojol")
                     }
-                    className="rounded-lg border border-green-500/50 bg-green-600/20 py-1.5 text-[10px] font-extrabold text-green-200 transition hover:bg-green-600/35"
+                    className="rounded-lg border border-green-500/50 bg-green-600/20 py-1 text-[10px] font-extrabold text-green-200 transition hover:bg-green-600/35"
                   >
                     🏍️ Ojol
                   </button>
@@ -1372,7 +1471,7 @@ export default function StudioControlPage() {
                     onClick={() =>
                       handleQuickTest("comment", "ak", "rejected", "ambulance")
                     }
-                    className="rounded-lg border border-red-400/50 bg-red-600/20 py-1.5 text-[10px] font-extrabold text-red-200 transition hover:bg-red-600/35"
+                    className="rounded-lg border border-red-400/50 bg-red-600/20 py-1 text-[10px] font-extrabold text-red-200 transition hover:bg-red-600/35"
                   >
                     🚑 Ambulans
                   </button>
@@ -1381,9 +1480,37 @@ export default function StudioControlPage() {
                     onClick={() =>
                       handleQuickTest("comment", "rpl", "rejected", "cannon")
                     }
-                    className="rounded-lg border border-amber-500/50 bg-amber-600/20 py-1.5 text-[10px] font-extrabold text-amber-200 transition hover:bg-amber-600/35"
+                    className="rounded-lg border border-amber-500/50 bg-amber-600/20 py-1 text-[10px] font-extrabold text-amber-200 transition hover:bg-amber-600/35"
                   >
                     💥 Meriam
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "bd", "rejected", "gurubk")
+                    }
+                    className="rounded-lg border border-amber-700/60 bg-amber-900/35 py-1 text-[10px] font-extrabold text-amber-200 transition hover:bg-amber-800/50"
+                  >
+                    🧹 Guru BK
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "rpl", "rejected", "lightning")
+                    }
+                    className="rounded-lg border border-yellow-400/50 bg-yellow-500/20 py-1 text-[10px] font-extrabold text-yellow-200 transition hover:bg-yellow-500/35"
+                  >
+                    ⚡ Petir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "ph", "rejected", "kinton")
+                    }
+                    className="rounded-lg border border-sky-400/50 bg-sky-500/20 py-1 text-[10px] font-extrabold text-sky-200 transition hover:bg-sky-500/35"
+                  >
+                    ☁️ Kinton
                   </button>
                 </div>
               </div>
@@ -1592,21 +1719,77 @@ export default function StudioControlPage() {
           </section>
         </aside>
 
-        {/* === CENTER COLUMN: Full-Height 9:16 Live Preview (100% Visible Without Scroll) === */}
-        <main className="flex flex-col items-center justify-center lg:min-h-0 lg:overflow-hidden">
-          <div className="mb-1 flex items-center gap-2 text-[10px] text-slate-400">
-            <span className="font-bold text-slate-200">
-              Preview Live 9:16 (1080×1920)
+        {/* === CENTER COLUMN: Broadcast Quick-Toolbar (Camera + Theme) + Full-Height 9:16 Live Preview === */}
+        <main className="flex flex-col items-center justify-center gap-1.5 lg:min-h-0 lg:overflow-hidden">
+          <div className="flex flex-nowrap items-center justify-center gap-1 rounded-xl border border-slate-800/90 bg-slate-900/80 px-1.5 py-1 backdrop-blur-md">
+            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-slate-400">
+              <Camera className="h-3 w-3 shrink-0 text-sky-400" />
             </span>
-            <span>•</span>
-            <span className="font-mono text-slate-400">Zona Aman TikTok LIVE</span>
+            {(
+              [
+                { id: "auto", label: "Auto" },
+                { id: "wide", label: "Wide" },
+                { id: "officer", label: "Petugas" },
+                { id: "crowd", label: "Crowd" },
+              ] as const
+            ).map((cam) => {
+              const active = cameraPreset === cam.id;
+              return (
+                <button
+                  key={cam.id}
+                  type="button"
+                  onClick={() => handleSetCameraPreset(cam.id)}
+                  title={`Pindah sudut kamera Preview & /overlay ke mode ${cam.label}`}
+                  className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-extrabold transition ${
+                    active
+                      ? "bg-sky-400 text-slate-950 shadow"
+                      : "bg-slate-950/70 text-slate-300 hover:bg-slate-800 hover:text-white"
+                  }`}
+                >
+                  {cam.label}
+                </button>
+              );
+            })}
+
+            <div className="mx-0.5 h-3.5 w-px shrink-0 bg-slate-700" />
+
+            {(
+              [
+                { id: "day", label: "☀️", title: "Pagi Cerah" },
+                { id: "sunset", label: "🌅", title: "Sore Senja" },
+                { id: "night", label: "🌙", title: "Malam Lampu Taman" },
+                { id: "rain", label: "🌧️", title: "Hujan Gerimis" },
+              ] as const
+            ).map((tm) => {
+              const active = (config.sceneTheme ?? "day") === tm.id;
+              return (
+                <button
+                  key={tm.id}
+                  type="button"
+                  onClick={() =>
+                    void handleQuickPatchConfig({
+                      sceneTheme: tm.id as SceneTheme,
+                    })
+                  }
+                  title={`Ubah suasana kampus (sinkron ke /overlay): ${tm.title}`}
+                  className={`shrink-0 rounded-md px-1 py-0.5 text-[11px] transition ${
+                    active
+                      ? "bg-amber-400 shadow ring-1 ring-amber-200"
+                      : "bg-slate-950/70 opacity-75 hover:opacity-100"
+                  }`}
+                >
+                  {tm.label}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="relative aspect-[9/16] w-full max-w-[390px] overflow-hidden rounded-[1.75rem] border-4 border-slate-800 bg-sky-300 shadow-[0_20px_70px_rgba(0,0,0,0.65)] lg:h-[calc(100%-22px)] lg:w-auto lg:max-w-full">
+          <div className="relative aspect-[9/16] w-full max-w-[390px] overflow-hidden rounded-[1.75rem] border-4 border-slate-800 bg-sky-300 shadow-[0_20px_70px_rgba(0,0,0,0.65)] lg:h-[calc(100%-38px)] lg:w-auto lg:max-w-full">
             <SpmbScene3D
               ref={sceneRef}
               config={config}
               stats={stats}
+              cameraPreset={cameraPreset}
               onApplicantAppear={handleApplicantAppear}
               onReviewStart={handleReviewStart}
               onStamp={handleStamp}
@@ -1618,6 +1801,12 @@ export default function StudioControlPage() {
               onOjolPickup={handleOjolPickup}
               onAmbulancePickup={handleAmbulancePickup}
               onCannonFire={handleCannonFire}
+              onGuruBkChase={handleGuruBkChase}
+              onLightningStrike={handleLightningStrike}
+              onKintonPickup={handleKintonPickup}
+              onSmallGift={handleSmallGift}
+              onHelicopterStart={handleHelicopterStart}
+              onAlumniWave={handleAlumniWave}
               onFireworkLaunch={handleFireworkLaunch}
               onFirework={handleFirework}
               onRedCarpetStart={handleRedCarpetStart}
@@ -1836,7 +2025,11 @@ export default function StudioControlPage() {
                         }`}
                       >
                         {evt.type === "gift"
-                          ? `GIFT 🏆 ${evt.majorCode ?? ""} +2`
+                          ? evt.giftTier === "whale"
+                            ? `🚁 SULTAN ${evt.majorCode ?? ""} +${evt.pointsAwarded || 5}`
+                            : evt.giftTier === "small"
+                              ? `🌹 GIFT ${evt.majorCode ?? ""} +${evt.pointsAwarded || 1}`
+                              : `GIFT 🏆 ${evt.majorCode ?? ""} +${evt.pointsAwarded || 2}`
                           : evt.type === "follow"
                             ? `VIP ★ ${evt.majorCode ?? ""}`
                             : evt.type === "like"
@@ -1852,7 +2045,13 @@ export default function StudioControlPage() {
                                         ? `🚑 AMBULANS ${evt.majorCode}`
                                         : evt.rejectionStyle === "cannon"
                                           ? `💥 MERIAM ${evt.majorCode}`
-                                          : `🥾 TENDANG ${evt.majorCode}`
+                                          : evt.rejectionStyle === "gurubk"
+                                            ? `🧹 GURU BK ${evt.majorCode}`
+                                            : evt.rejectionStyle === "lightning"
+                                              ? `⚡ PETIR ${evt.majorCode}`
+                                              : evt.rejectionStyle === "kinton"
+                                                ? `☁️ KINTON ${evt.majorCode}`
+                                                : `🥾 TENDANG ${evt.majorCode}`
                                 : evt.majorCode
                                   ? `✅ MASUK ${evt.majorCode}`
                                   : evt.rejectionStyle === "cage"
@@ -1865,7 +2064,13 @@ export default function StudioControlPage() {
                                           ? "💬 TAMU • 🚑 AMBULANS"
                                           : evt.rejectionStyle === "cannon"
                                             ? "💬 TAMU • 💥 MERIAM"
-                                            : "💬 TAMU • 🥾 KELUAR"}
+                                            : evt.rejectionStyle === "gurubk"
+                                              ? "💬 TAMU • 🧹 GURU BK"
+                                              : evt.rejectionStyle === "lightning"
+                                                ? "💬 TAMU • ⚡ PETIR"
+                                                : evt.rejectionStyle === "kinton"
+                                                  ? "💬 TAMU • ☁️ KINTON"
+                                                  : "💬 TAMU • 🥾 KELUAR"}
                       </span>
                     </div>
                     {evt.comment && (

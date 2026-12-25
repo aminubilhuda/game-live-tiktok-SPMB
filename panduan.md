@@ -69,11 +69,20 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - `🏍️ Ojol` — adegan **Abang Ojol (`GO-PULANG`)** datang ngebut pakai motor matic & helm hijau (klakson *tin-tin!*), pendaftar langsung dibonceng lalu kabur sambil *wheelie*!
   - `🚑 Ambulans` — adegan **Mobil Ambulans 3D** dengan sirine merah-biru (*wee-woo!*) membuka pintu belakang, menarik pendaftar masuk, lalu tancap gas!
   - `💥 Meriam` — adegan **Meriam Sirkus Raksasa** memasukkan pendaftar ke moncong sambil meronta, sumbu menyala, lalu **BOOM!** melesat ke langit!
+  - `🧹 Guru BK` — adegan **Guru BK** berseragam rompi batik & kacamata meniup peluit *PRRRIIT!* sambil mengejar pendaftar memakai **sapu lidi raksasa** sampai kabur keluar layar!
+  - `⚡ Petir` — adegan **Awan Petir Komik** menyambar pendaftar (`ZZZT!`) hingga gosong hitam berambut jabrik elektrik & berasap lalu lari terbirit-birit!
+  - `☁️ Kinton` — adegan **Awan Kinton Emas** menjemput pendaftar (`FLY!`) lalu terbang berputar elegan ke angkasa!
+  - `👋 Alumni` — saat akun yang **sudah diterima** berkomentar lagi (terdeteksi anti-spam `1× diterima`), karakternya di kerumunan belakang **melompat melambai & memunculkan balon hijau `"Sudah keterima! 🎉"`**!
   - `🎆 Api 3D` — menembakkan **Pertunjukan Kembang Api Roket 3D Multi-Gelombang** (6 roket meluncur beruntun dengan jejak api ke langit senja otomatis, kilatan cahaya *flash halo*, meledak jadi bentuk **Krisan 3D, Hati 3D, Cincin Ganda, dan Willow Emas** berkilauan + suara peluncuran & dentuman langit; juga menyala otomatis saat **Follow VIP**, **Gift VIP**, atau **Streak Diterima ×3**!).
   - `Like` — memunculkan partikel hati/bintang & menaikkan **Mood Petugas**.
-  - `Follow ★` & `Gift Karpet`:
+  - **Follow ★ & Gift Tiering (3 Tingkat Hadiah Otomatis sesuai Harga Koin):**
     - **Follow ★ (Jalur Prestasi VIP):** Membentangkan **Karpet Bintang Biru-Emas**, memunculkan **Gerbang Emas `★ JALUR PRESTASI VIP ★`** dengan 12 lampu berjalan & cincin portal berputar, **4 air mancur percikan kembang api dingin (*cold sparkler*)**, karakter bersayap bintang emas + toga emas + aura bintang mengorbit + spin 360° & kembang api 3D!
-    - **Gift Karpet (Jalur Beasiswa Sultan VIP):** Membuka **Adegan Karpet Merah Sultan VIP** lengkap dengan karpet merah berlis emas yang terbentang otomatis, tiang tali beludru emas, lampu sorot, **10 avatar penonton bersorak-sorai** dengan lightstick & balon sorakan (`SULTAN!!`, `WOOHOO!!`), blitz kamera paparazzi, hujan piala/konfeti, kembang api 3D, dan efek suara sorak-sorai & tepuk tangan!
+    - **🌹 Gift Kecil (1–9 koin):** Hujan mawar/bintang cepat + petugas joget (+1 poin jurusan).
+    - **🎁 Gift Sedang / Karpet (10–99 koin):** Membuka **Adegan Karpet Merah Sultan VIP** lengkap dengan karpet merah berlis emas yang terbentang otomatis, tiang tali beludru emas, lampu sorot, **10 avatar penonton bersorak-sorai** dengan lightstick & balon sorakan (`SULTAN!!`, `WOOHOO!!`), blitz kamera paparazzi, hujan piala/konfeti, kembang api 3D, dan efek suara sorak-sorai & tepuk tangan (+2 poin jurusan).
+    - **🚁 Gift Besar / Sultan (100+ koin):** **Helikopter Emas VIP (`★ SULTAN VIP ★`)** mendarat dari langit lengkap dengan baling-baling berputar, debu *rotor-wash*, lampu navigasi, alas emas, hujan piala, 7 roket kembang api 3D, efek suara baling-baling & *fanfare* (+5 poin jurusan)!
+- **Toolbar Kamera Cepat & Tema Kampus (di atas Preview 9:16 — sinkron langsung ke `/overlay`):**
+  - **Kamera Cepat:** `Auto` (kamera sinematik otomatis), `Wide` (sudut lebar seluruh kampus SMK), `Petugas` (fokus dekat meja petugas untuk obrolan host), dan `Kerumunan` (menyorot siswa Putih Abu-Abu di belakang petugas).
+  - **Tema Waktu & Cuaca:** `☀️ Pagi Cerah`, `🌅 Sore Senja`, `🌙 Malam Lampu Taman` (bulan, bintang berkelip, jendela menyala hangat, & sorot lampu taman), dan `🌧️ Hujan Gerimis` (tetesan hujan 3D & riak genangan air).
 - **Mode Petugas Panitia:**
   - **Normal ⚖️:** Mengikuti kepribadian asli 3 petugas (**Bu Ramah 😊** 80%, **Kak Teliti 🧐** 65%, **Pak Galak 😡** 45%) ditambah bonus dari **Mood Like** (hingga +18%).
   - **Galak 😡:** Peluang ditolak lebih tinggi (seru untuk memancing tawa & komentar ulang penonton).
