@@ -4,7 +4,7 @@ import { audioEngine } from "./audio-engine";
 import type { SpmbEvent } from "./types";
 
 export type TtsGender = "female" | "male" | "neutral";
-export type TtsEngineMode = "neural" | "browser";
+export type TtsEngineMode = "fast" | "neural" | "browser";
 
 interface TtsItem {
   text: string;
@@ -49,9 +49,14 @@ export function resolveOfficerGender(
   return "neutral";
 }
 
+export interface PrefetchedAudio {
+  blob: Blob;
+  voiceHeader: string;
+}
+
 export interface PrefetchedConversation {
-  viewerPromise: Promise<Blob | null>;
-  replyPromise: Promise<Blob | null>;
+  viewerPromise: Promise<PrefetchedAudio | null>;
+  replyPromise: Promise<PrefetchedAudio | null>;
 }
 
 export interface SpeakConversationOptions {
@@ -63,8 +68,8 @@ class IndonesianTtsEngine {
   private queue: TtsItem[] = [];
   private speaking = false;
   private enabled = true;
-  private engineMode: TtsEngineMode = "neural";
-  private rate = 1.05;
+  private engineMode: TtsEngineMode = "fast";
+  private rate = 1.08;
   private autoGender = true;
   private femaleVoiceURI = "";
   private maleVoiceURI = "";
@@ -242,12 +247,12 @@ class IndonesianTtsEngine {
     return { voice: chosen, pitch, rate };
   }
 
-  /** Fetches ultra-fluent Indonesian Neural MP3 (GadisNeural / ArdiNeural) from /api/tts */
-  private async fetchNeuralAudioBlob(
+  /** Fetches ultra-fast Google ID (~0.3s) or Edge Neural (Gadis/Ardi) MP3 from /api/tts */
+  private async fetchServerAudio(
     text: string,
     neuralGender: string
-  ): Promise<Blob | null> {
-    if (this.engineMode !== "neural" || typeof window === "undefined") {
+  ): Promise<PrefetchedAudio | null> {
+    if (this.engineMode === "browser" || typeof window === "undefined") {
       return null;
     }
     const clean = text.replace(/\s+/g, " ").trim();
@@ -255,13 +260,15 @@ class IndonesianTtsEngine {
 
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 7500);
+      const timeoutMs = this.engineMode === "fast" ? 3800 : 5800;
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
           text: clean,
+          provider: this.engineMode,
           gender: this.autoGender ? neuralGender : "female",
           rate: this.rate,
         }),
@@ -271,24 +278,25 @@ class IndonesianTtsEngine {
       if (!res.ok) return null;
       const contentType = res.headers.get("content-type") || "";
       if (!contentType.includes("audio")) return null;
+      const voiceHeader = res.headers.get("x-tts-voice") || "";
       const blob = await res.blob();
-      return blob.size > 0 ? blob : null;
+      return blob.size > 0 ? { blob, voiceHeader } : null;
     } catch {
       return null;
     }
   }
 
   /**
-   * Starts staggered Neural MP3 pre-fetching while the 3D student walks to the desk (~1.5s):
-   * - viewerLine (~0.8s) downloads first so it's 100% READY before arrival (0 ms delay!).
-   * - officerReply downloads right behind it while viewerLine is playing (0 ms gap between voices!).
+   * Pre-fetches BOTH viewer comment & officer reply MP3s during the ~1.2s walk-in!
+   * - In "fast" mode (Google ID ~300ms): fires BOTH in parallel -> finishes in < 0.5s (0ms lag at desk!).
+   * - In "neural" mode (Edge Gadis/Ardi): staggers viewer then reply cleanly.
    */
   public prefetchConversationAudio(
     viewerLine: string | null,
     officerReply: string,
     officerGender: TtsGender = "neutral"
   ): PrefetchedConversation | null {
-    if (!this.enabled || this.engineMode !== "neural" || typeof window === "undefined") {
+    if (!this.enabled || this.engineMode === "browser" || typeof window === "undefined") {
       return null;
     }
     const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
@@ -296,23 +304,38 @@ class IndonesianTtsEngine {
     const viewerNeuralGender =
       officerGender === "male" ? "viewer-female" : "viewer-male";
 
+    if (this.engineMode === "fast") {
+      // Google ID handles parallel bursts effortlessly in ~300-450ms total!
+      const viewerPromise = cleanViewer
+        ? this.fetchServerAudio(cleanViewer, viewerNeuralGender)
+        : Promise.resolve(null);
+      const replyPromise = cleanReply
+        ? this.fetchServerAudio(cleanReply, officerGender)
+        : Promise.resolve(null);
+      return { viewerPromise, replyPromise };
+    }
+
     const viewerPromise = cleanViewer
-      ? this.fetchNeuralAudioBlob(cleanViewer, viewerNeuralGender)
+      ? this.fetchServerAudio(cleanViewer, viewerNeuralGender)
       : Promise.resolve(null);
 
-    // Stagger reply slightly after viewer starts/completes so Microsoft Edge never throttles concurrent bursts!
     const replyPromise = cleanReply
-      ? viewerPromise.then(() =>
-          this.fetchNeuralAudioBlob(cleanReply, officerGender)
-        )
+      ? viewerPromise.then(() => this.fetchServerAudio(cleanReply, officerGender))
       : Promise.resolve(null);
 
     return { viewerPromise, replyPromise };
   }
 
-  /** Plays a fetched Neural MP3 blob cleanly and resolves when finished (or aborted). */
-  private playAudioBlob(
-    blob: Blob,
+  /**
+   * Plays a fetched MP3 cleanly with natural voice-gender tuning when using Google ID fast voice:
+   * - Bu Ramah (female): bright fluent Indonesian
+   * - Pak Galak (male): deeper assertive vocal tone via preservesPitch=false subtle shift
+   * - Edge Neural (Gadis/Ardi): native voice unmodified (speed already applied in SSML)
+   */
+  private playServerAudio(
+    audioData: PrefetchedAudio,
+    gender: TtsGender,
+    isViewer: boolean,
     seqToken: number,
     maxMs: number
   ): Promise<boolean> {
@@ -334,9 +357,29 @@ class IndonesianTtsEngine {
       this.stopCurrentAudio();
 
       try {
-        const url = URL.createObjectURL(blob);
+        const url = URL.createObjectURL(audioData.blob);
         const audio = new Audio(url);
         audio.volume = 1.0;
+
+        const isGoogleFast = audioData.voiceHeader.includes("google-id");
+        if (isGoogleFast) {
+          const baseScale = this.rate / 1.05;
+          if (this.autoGender && !isViewer && gender === "male") {
+            // Subtle deeper vocal timbre for Pak Galak while keeping natural fluent cadence!
+            audio.preservesPitch = false;
+            audio.playbackRate = Math.max(0.82, Math.min(1.02, 0.88 * baseScale));
+          } else if (isViewer) {
+            audio.preservesPitch = true;
+            audio.playbackRate = Math.max(0.9, Math.min(1.45, 1.12 * baseScale));
+          } else if (gender === "female") {
+            audio.preservesPitch = true;
+            audio.playbackRate = Math.max(0.88, Math.min(1.45, 1.08 * baseScale));
+          } else {
+            audio.preservesPitch = true;
+            audio.playbackRate = Math.max(0.88, Math.min(1.45, 1.04 * baseScale));
+          }
+        }
+
         this.currentAudio = audio;
         this.currentAudioUrl = url;
 
@@ -436,27 +479,27 @@ class IndonesianTtsEngine {
       this.prefetchConversationAudio(cleanViewer || null, cleanReply, officerGender);
 
     if (cleanViewer) {
-      const viewerBlob = prefetched ? await prefetched.viewerPromise : null;
+      const viewerAudio = prefetched ? await prefetched.viewerPromise : null;
       if (mySeq !== this.playSeq) return;
       let played = false;
-      if (viewerBlob) {
-        played = await this.playAudioBlob(viewerBlob, mySeq, 5500);
+      if (viewerAudio) {
+        played = await this.playServerAudio(viewerAudio, "neutral", true, mySeq, 5500);
       }
       if (!played && mySeq === this.playSeq) {
         await this.speakBrowserAndWait(cleanViewer, "neutral", mySeq, 4200);
       }
       if (mySeq !== this.playSeq) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 80));
     }
 
     if (cleanReply && mySeq === this.playSeq) {
-      const replyBlob = prefetched ? await prefetched.replyPromise : null;
+      const replyAudio = prefetched ? await prefetched.replyPromise : null;
       if (mySeq !== this.playSeq) return;
       // Pop the AI Officer dialogue bubble at the EXACT millisecond the Officer speaks!
       options?.onReplyStart?.();
       let played = false;
-      if (replyBlob) {
-        played = await this.playAudioBlob(replyBlob, mySeq, 9000);
+      if (replyAudio) {
+        played = await this.playServerAudio(replyAudio, officerGender, false, mySeq, 9000);
       }
       if (!played && mySeq === this.playSeq) {
         await this.speakBrowserAndWait(cleanReply, officerGender, mySeq, 7500);
@@ -679,15 +722,21 @@ class IndonesianTtsEngine {
     this.speaking = true;
     audioEngine.setBgmDucked(true);
 
-    const blob = await this.fetchNeuralAudioBlob(
+    const audioData = await this.fetchServerAudio(
       next.text,
       next.neuralVoiceHint ?? next.gender
     );
     if (mySeq !== this.playSeq) return;
 
     let played = false;
-    if (blob) {
-      played = await this.playAudioBlob(blob, mySeq, 8500);
+    if (audioData) {
+      played = await this.playServerAudio(
+        audioData,
+        next.gender,
+        Boolean(next.neuralVoiceHint?.startsWith("viewer")),
+        mySeq,
+        8500
+      );
     }
     if (!played && mySeq === this.playSeq) {
       await this.speakBrowserAndWait(next.text, next.gender, mySeq, 7500);

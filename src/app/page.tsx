@@ -97,8 +97,8 @@ export default function StudioControlPage() {
   const [bgmVolume, setBgmVolume] = useState(0.42);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
-  const [ttsEngineMode, setTtsEngineMode] = useState<TtsEngineMode>("neural");
-  const [ttsRate, setTtsRate] = useState(1.05);
+  const [ttsEngineMode, setTtsEngineMode] = useState<TtsEngineMode>("fast");
+  const [ttsRate, setTtsRate] = useState(1.08);
   const [ttsAutoGender, setTtsAutoGender] = useState(true);
   const [ttsFemaleVoiceURI, setTtsFemaleVoiceURI] = useState("");
   const [ttsMaleVoiceURI, setTtsMaleVoiceURI] = useState("");
@@ -1064,42 +1064,58 @@ export default function StudioControlPage() {
                   className="w-full accent-amber-400"
                 />
               </div>
-              {/* Neural HD Indonesian TTS Engine Selector */}
+              {/* Fast / Neural Indonesian TTS Engine Selector */}
               <div className="space-y-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-extrabold text-emerald-300">
                     ✨ Mesin Suara Bahasa Indonesia
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-3 gap-1">
                   <button
                     type="button"
-                    onClick={() => setTtsEngineMode("neural")}
-                    className={`rounded-lg border px-2 py-1.5 text-[11px] font-extrabold transition ${
-                      ttsEngineMode === "neural"
+                    onClick={() => setTtsEngineMode("fast")}
+                    className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-extrabold transition ${
+                      ttsEngineMode === "fast"
                         ? "border-emerald-400 bg-emerald-500/25 text-white"
                         : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
                     }`}
                   >
-                    🎙️ Neural HD (Fasih!)
+                    ⚡ Instan (0,3s)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTtsEngineMode("neural")}
+                    className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
+                      ttsEngineMode === "neural"
+                        ? "border-amber-400 bg-amber-500/25 text-white"
+                        : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    🎙️ Gadis/Ardi
                   </button>
                   <button
                     type="button"
                     onClick={() => setTtsEngineMode("browser")}
-                    className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                    className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-bold transition ${
                       ttsEngineMode === "browser"
                         ? "border-sky-400 bg-sky-500/25 text-white"
                         : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
                     }`}
                   >
-                    Browser Offline
+                    Offline
                   </button>
                 </div>
-                {ttsEngineMode === "neural" && (
+                {ttsEngineMode === "fast" && (
                   <p className="text-[10px] leading-snug text-emerald-200/90">
-                    👩 Bu Ramah &amp; Kak: <strong>GadisNeural</strong> • 👨 Pak Galak:{" "}
-                    <strong>ArdiNeural</strong> (suara asli super fasih, otomatis fallback
-                    jika offline).
+                    <strong>Google ID Instan (~0,3 detik)</strong> — super fasih, 0 delay!
+                    Bu Ramah cerah • Pak Galak suara lebih berat otomatis.
+                  </p>
+                )}
+                {ttsEngineMode === "neural" && (
+                  <p className="text-[10px] leading-snug text-amber-200/90">
+                    👩 Bu Ramah: <strong>GadisNeural</strong> • 👨 Pak Galak:{" "}
+                    <strong>ArdiNeural</strong> (suara asli cowok/cewek, jeda ~2–4 dtk).
                   </p>
                 )}
               </div>

@@ -1663,8 +1663,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           act.timer += dt;
 
           if (act.phase === "approaching") {
-            // Walk smoothly along the clean sidewalk toward the desk
-            const speed = 4.6;
+            // Walk briskly along the clean sidewalk toward the desk (~1.2s, plenty of time for 300ms TTS pre-fetch!)
+            const speed = 5.6;
             const dz = act.parts.root.position.z - STUDENT_DESK_POS.z;
             if (dz > 0.12) {
               act.parts.root.position.z -= Math.min(dz, speed * dt);
@@ -1696,7 +1696,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             if (act.parts.auraRing) {
               act.parts.auraRing.rotation.z = elapsed * 3.5;
             }
-            if (act.timer >= 1.25) {
+            if (act.timer >= 1.0) {
               act.parts.root.position.copy(STUDENT_DESK_POS);
               act.parts.root.rotation.y = Math.PI - 0.35;
               act.phase = "reviewing";
@@ -1716,9 +1716,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
             act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
 
-            // Trigger verdict IMMEDIATELY once Neural TTS finishes speaking (min 0.35s, max 14s safety cap)
+            // Trigger verdict IMMEDIATELY once TTS finishes speaking (min 0.2s, max 13s safety cap)
             const readyToExecute =
-              (act.aiDone && act.timer >= 0.35) || act.timer >= 14.0;
+              (act.aiDone && act.timer >= 0.2) || act.timer >= 13.0;
 
             if (readyToExecute) {
               if (act.decision === "rejected") {
