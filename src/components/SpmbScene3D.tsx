@@ -1716,9 +1716,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
             act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
 
-            // Wait until 2-step Neural TTS conversation (comment + AI reply) finishes (min 0.9s, max 13s safety cap)
+            // Trigger verdict IMMEDIATELY once Neural TTS finishes speaking (min 0.35s, max 14s safety cap)
             const readyToExecute =
-              (act.aiDone && act.timer >= 0.9) || act.timer >= 13.0;
+              (act.aiDone && act.timer >= 0.35) || act.timer >= 14.0;
 
             if (readyToExecute) {
               if (act.decision === "rejected") {

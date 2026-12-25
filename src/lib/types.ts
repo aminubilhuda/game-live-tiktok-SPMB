@@ -85,11 +85,19 @@ export interface SseSnapshot {
   serverTime: number;
 }
 
+export interface StageSyncPayload {
+  phase: "start_viewer" | "show_reply" | "ai_done";
+  eventId: string;
+  reply?: string;
+  source?: string;
+}
+
 export type SsePayload =
   | { kind: "snapshot"; data: SseSnapshot }
   | { kind: "event"; data: { event: SpmbEvent; stats: SessionStats } }
   | { kind: "config"; data: { config: SchoolConfig; stats: SessionStats } }
-  | { kind: "reset"; data: { stats: SessionStats } };
+  | { kind: "reset"; data: { stats: SessionStats } }
+  | { kind: "stage_sync"; data: StageSyncPayload };
 
 export interface IncomingTikTokPayload {
   type?: string;

@@ -7,6 +7,7 @@ import type {
   SessionStats,
   SpmbEvent,
   SseSnapshot,
+  StageSyncPayload,
 } from "./types";
 
 const INITIAL_CONFIG = cloneDefaultConfig();
@@ -35,6 +36,7 @@ function createInitialStats(): SessionStats {
 interface UseSpmbStreamOptions {
   onEvent?: (event: SpmbEvent) => void;
   onReset?: () => void;
+  onStageSync?: (sync: StageSyncPayload) => void;
 }
 
 export function useSpmbStream(options?: UseSpmbStreamOptions) {
@@ -44,11 +46,13 @@ export function useSpmbStream(options?: UseSpmbStreamOptions) {
 
   const onEventRef = useRef(options?.onEvent);
   const onResetRef = useRef(options?.onReset);
+  const onStageSyncRef = useRef(options?.onStageSync);
 
   useEffect(() => {
     onEventRef.current = options?.onEvent;
     onResetRef.current = options?.onReset;
-  }, [options?.onEvent, options?.onReset]);
+    onStageSyncRef.current = options?.onStageSync;
+  }, [options?.onEvent, options?.onReset, options?.onStageSync]);
 
   useEffect(() => {
     let es: EventSource | null = null;
@@ -107,6 +111,15 @@ export function useSpmbStream(options?: UseSpmbStreamOptions) {
           };
           setStats(payload.stats);
           onResetRef.current?.();
+        } catch {
+          // Ignore
+        }
+      });
+
+      es.addEventListener("stage_sync", (e) => {
+        try {
+          const payload = JSON.parse((e as MessageEvent).data) as StageSyncPayload;
+          onStageSyncRef.current?.(payload);
         } catch {
           // Ignore
         }

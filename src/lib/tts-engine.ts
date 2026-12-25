@@ -49,6 +49,16 @@ export function resolveOfficerGender(
   return "neutral";
 }
 
+export interface PrefetchedConversation {
+  viewerPromise: Promise<Blob | null>;
+  replyPromise: Promise<Blob | null>;
+}
+
+export interface SpeakConversationOptions {
+  prefetched?: PrefetchedConversation | null;
+  onReplyStart?: () => void;
+}
+
 class IndonesianTtsEngine {
   private queue: TtsItem[] = [];
   private speaking = false;
@@ -245,7 +255,7 @@ class IndonesianTtsEngine {
 
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5200);
+      const timeout = setTimeout(() => controller.abort(), 7500);
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -266,6 +276,38 @@ class IndonesianTtsEngine {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Starts staggered Neural MP3 pre-fetching while the 3D student walks to the desk (~1.5s):
+   * - viewerLine (~0.8s) downloads first so it's 100% READY before arrival (0 ms delay!).
+   * - officerReply downloads right behind it while viewerLine is playing (0 ms gap between voices!).
+   */
+  public prefetchConversationAudio(
+    viewerLine: string | null,
+    officerReply: string,
+    officerGender: TtsGender = "neutral"
+  ): PrefetchedConversation | null {
+    if (!this.enabled || this.engineMode !== "neural" || typeof window === "undefined") {
+      return null;
+    }
+    const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
+    const cleanReply = officerReply.replace(/\s+/g, " ").trim();
+    const viewerNeuralGender =
+      officerGender === "male" ? "viewer-female" : "viewer-male";
+
+    const viewerPromise = cleanViewer
+      ? this.fetchNeuralAudioBlob(cleanViewer, viewerNeuralGender)
+      : Promise.resolve(null);
+
+    // Stagger reply slightly after viewer starts/completes so Microsoft Edge never throttles concurrent bursts!
+    const replyPromise = cleanReply
+      ? viewerPromise.then(() =>
+          this.fetchNeuralAudioBlob(cleanReply, officerGender)
+        )
+      : Promise.resolve(null);
+
+    return { viewerPromise, replyPromise };
   }
 
   /** Plays a fetched Neural MP3 blob cleanly and resolves when finished (or aborted). */
@@ -355,18 +397,21 @@ class IndonesianTtsEngine {
   /**
    * Speaks viewer comment FIRST (contrasting neural voice) + Officer's AI reply SECOND
    * (GadisNeural for Bu Ramah / Kak Teliti, ArdiNeural for Pak Galak!).
-   * Pre-fetches BOTH MP3 streams in parallel for zero awkward pause between voices!
+   * Uses walk-in pre-fetched MP3 blobs so there is 0 ms silent gap at the desk,
+   * and fires `onReplyStart()` on the exact millisecond the Officer begins speaking!
    */
   public async speakConversationAndWait(
     viewerLine: string | null,
     officerReply: string,
-    officerGender: TtsGender = "neutral"
+    officerGender: TtsGender = "neutral",
+    options?: SpeakConversationOptions
   ): Promise<void> {
     const cleanReply = officerReply.replace(/\s+/g, " ").trim();
     const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
     if (!cleanReply && !cleanViewer) return;
 
     if (!this.enabled || typeof window === "undefined") {
+      options?.onReplyStart?.();
       await new Promise((resolve) => setTimeout(resolve, 2200));
       return;
     }
@@ -386,42 +431,38 @@ class IndonesianTtsEngine {
     this.speaking = true;
     audioEngine.setBgmDucked(true);
 
-    // Choose contrasting viewer voice so the dialogue sounds like 2 real humans talking!
-    const viewerNeuralGender =
-      officerGender === "male" ? "viewer-female" : "viewer-male";
-
-    // Pre-fetch BOTH neural MP3s in parallel!
-    const [viewerBlob, replyBlob] = await Promise.all([
-      cleanViewer
-        ? this.fetchNeuralAudioBlob(cleanViewer, viewerNeuralGender)
-        : Promise.resolve(null),
-      cleanReply
-        ? this.fetchNeuralAudioBlob(cleanReply, officerGender)
-        : Promise.resolve(null),
-    ]);
-
-    if (mySeq !== this.playSeq) return;
+    const prefetched =
+      options?.prefetched ??
+      this.prefetchConversationAudio(cleanViewer || null, cleanReply, officerGender);
 
     if (cleanViewer) {
+      const viewerBlob = prefetched ? await prefetched.viewerPromise : null;
+      if (mySeq !== this.playSeq) return;
       let played = false;
       if (viewerBlob) {
-        played = await this.playAudioBlob(viewerBlob, mySeq, 5000);
+        played = await this.playAudioBlob(viewerBlob, mySeq, 5500);
       }
       if (!played && mySeq === this.playSeq) {
         await this.speakBrowserAndWait(cleanViewer, "neutral", mySeq, 4200);
       }
       if (mySeq !== this.playSeq) return;
-      await new Promise((resolve) => setTimeout(resolve, 140));
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
 
     if (cleanReply && mySeq === this.playSeq) {
+      const replyBlob = prefetched ? await prefetched.replyPromise : null;
+      if (mySeq !== this.playSeq) return;
+      // Pop the AI Officer dialogue bubble at the EXACT millisecond the Officer speaks!
+      options?.onReplyStart?.();
       let played = false;
       if (replyBlob) {
-        played = await this.playAudioBlob(replyBlob, mySeq, 8500);
+        played = await this.playAudioBlob(replyBlob, mySeq, 9000);
       }
       if (!played && mySeq === this.playSeq) {
         await this.speakBrowserAndWait(cleanReply, officerGender, mySeq, 7500);
       }
+    } else {
+      options?.onReplyStart?.();
     }
 
     if (mySeq === this.playSeq) {

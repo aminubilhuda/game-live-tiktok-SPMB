@@ -49,7 +49,9 @@ import { useTikFinityWebSocket } from "@/lib/tikfinity-ws";
 import {
   resolveOfficerGender,
   ttsEngine,
+  type PrefetchedConversation,
   type TtsEngineMode,
+  type TtsGender,
   type TtsVoiceInfo,
 } from "@/lib/tts-engine";
 import type {
@@ -58,6 +60,7 @@ import type {
   RejectionStyle,
   SchoolConfig,
   SpmbEvent,
+  StageSyncPayload,
 } from "@/lib/types";
 import { useSpmbStream } from "@/lib/use-spmb-stream";
 
@@ -127,7 +130,17 @@ export default function StudioControlPage() {
   const [testingAi, setTestingAi] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<string | null>(null);
 
-  const aiPromisesRef = useRef<Map<string, Promise<AiReplyResult>>>(new Map());
+  const aiPromisesRef = useRef<
+    Map<
+      string,
+      Promise<{
+        ai: AiReplyResult;
+        viewerLine: string | null;
+        gender: TtsGender;
+        prefetched: PrefetchedConversation | null;
+      }>
+    >
+  >(new Map());
 
   const sfxRef = useRef(sfxEnabled);
   const ttsRef = useRef(ttsEnabled);
@@ -309,17 +322,15 @@ export default function StudioControlPage() {
     return () => clearInterval(timer);
   }, [demoMode, postSimulatedEvent]);
 
-  // Pre-fetch AI Officer reply the moment student starts walking up so zero lag at desk!
-  const handleApplicantAppear = useCallback((event: SpmbEvent) => {
-    const promise = fetchAiOfficerReply(event);
-    aiPromisesRef.current.set(event.id, promise);
+  const sendStageSync = useCallback((sync: StageSyncPayload) => {
+    void fetch("/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "stage_sync", sync }),
+    }).catch(() => {});
   }, []);
 
-  // Right when ANY 3D character arrives at desk (major OR general comment): read comment FIRST, then speak AI reply!
-  const handleReviewStart = useCallback(async (event: SpmbEvent) => {
-    const pending = aiPromisesRef.current.get(event.id) ?? fetchAiOfficerReply(event);
-    aiPromisesRef.current.delete(event.id);
-    const result = await pending;
+  const prepareApplicantDialog = useCallback((event: SpmbEvent) => {
     const gender = resolveOfficerGender(event.officerName, event.officerIndex);
     const cleanName = (event.nickname || event.uniqueId)
       .replace(/[@_]+/g, " ")
@@ -330,19 +341,69 @@ export default function StudioControlPage() {
         ? `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`
         : null;
     const shouldSpeak =
-      ttsRef.current && (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
-    if (result.reply) {
-      sceneRef.current?.setActiveAiReply(event.id, result.reply, result.source);
-      if (shouldSpeak) {
-        await ttsEngine.speakConversationAndWait(viewerLine, result.reply, gender);
-      } else {
-        await new Promise((r) => setTimeout(r, 2100));
-      }
-    } else if (shouldSpeak) {
-      ttsEngine.speakApplicantIntro(event);
-    }
-    sceneRef.current?.completeActiveAiReply(event.id);
+      ttsRef.current &&
+      (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
+
+    return fetchAiOfficerReply(event).then((ai) => {
+      const prefetched =
+        shouldSpeak && ai.reply
+          ? ttsEngine.prefetchConversationAudio(viewerLine, ai.reply, gender)
+          : null;
+      return { ai, viewerLine, gender, prefetched };
+    });
   }, []);
+
+  // Pre-fetch AI Officer reply AND Neural TTS MP3 audio during the 1.5s walk-in for 0ms delay at desk!
+  const handleApplicantAppear = useCallback(
+    (event: SpmbEvent) => {
+      const promise = prepareApplicantDialog(event);
+      aiPromisesRef.current.set(event.id, promise);
+    },
+    [prepareApplicantDialog]
+  );
+
+  // Right when ANY 3D character arrives at desk: play pre-fetched comment FIRST, pop AI bubble + reply SECOND, then sync verdict!
+  const handleReviewStart = useCallback(
+    async (event: SpmbEvent) => {
+      const pending =
+        aiPromisesRef.current.get(event.id) ?? prepareApplicantDialog(event);
+      aiPromisesRef.current.delete(event.id);
+      const { ai, viewerLine, gender, prefetched } = await pending;
+
+      const shouldSpeak =
+        ttsRef.current &&
+        (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
+
+      if (ai.reply) {
+        const showReplyNow = () => {
+          sceneRef.current?.setActiveAiReply(event.id, ai.reply!, ai.source);
+          sendStageSync({
+            phase: "show_reply",
+            eventId: event.id,
+            reply: ai.reply!,
+            source: ai.source,
+          });
+        };
+
+        if (shouldSpeak) {
+          sendStageSync({ phase: "start_viewer", eventId: event.id });
+          await ttsEngine.speakConversationAndWait(viewerLine, ai.reply, gender, {
+            prefetched,
+            onReplyStart: showReplyNow,
+          });
+        } else {
+          showReplyNow();
+          await new Promise((r) => setTimeout(r, 2100));
+        }
+      } else if (shouldSpeak) {
+        ttsEngine.speakApplicantIntro(event);
+      }
+
+      sceneRef.current?.completeActiveAiReply(event.id);
+      sendStageSync({ phase: "ai_done", eventId: event.id });
+    },
+    [prepareApplicantDialog, sendStageSync]
+  );
 
   const handleStamp = useCallback((isVip: boolean) => {
     if (!sfxRef.current) return;

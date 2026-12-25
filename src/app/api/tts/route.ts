@@ -11,11 +11,19 @@ interface TtsCacheEntry {
   createdAt: number;
 }
 
-const MAX_CACHE = 45;
-const CACHE_TTL_MS = 5 * 60 * 1000;
+interface WarmVoiceSlot {
+  tts: MsEdgeTTS | null;
+  lastUsed: number;
+  chain: Promise<unknown>;
+}
+
+const MAX_CACHE = 60;
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const WARM_TTL_MS = 45 * 1000;
 
 declare global {
   var __spmbTtsCache: Map<string, TtsCacheEntry> | undefined;
+  var __spmbWarmTtsPool: Map<string, WarmVoiceSlot> | undefined;
 }
 
 function getCache(): Map<string, TtsCacheEntry> {
@@ -23,6 +31,13 @@ function getCache(): Map<string, TtsCacheEntry> {
     globalThis.__spmbTtsCache = new Map();
   }
   return globalThis.__spmbTtsCache;
+}
+
+function getPool(): Map<string, WarmVoiceSlot> {
+  if (!globalThis.__spmbWarmTtsPool) {
+    globalThis.__spmbWarmTtsPool = new Map();
+  }
+  return globalThis.__spmbWarmTtsPool;
 }
 
 /**
@@ -46,21 +61,105 @@ function resolveNeuralVoice(
 
   // Explicit male (Pak Galak 😡) -> ArdiNeural (super fluent, natural Indonesian male!)
   if (g === "male" || r === "galak") {
-    return { voiceName: "id-ID-ArdiNeural", pitch: "-2Hz", rateOffset: 2 };
+    return { voiceName: "id-ID-ArdiNeural", pitch: "-2Hz", rateOffset: 4 };
   }
   // Viewer voice contrasting with officer (when officer is female, viewer uses Ardi; when male, Gadis!)
   if (g === "viewer-male") {
-    return { voiceName: "id-ID-ArdiNeural", pitch: "+4Hz", rateOffset: 6 };
+    return { voiceName: "id-ID-ArdiNeural", pitch: "+4Hz", rateOffset: 8 };
   }
   if (g === "viewer-female") {
-    return { voiceName: "id-ID-GadisNeural", pitch: "+3Hz", rateOffset: 6 };
+    return { voiceName: "id-ID-GadisNeural", pitch: "+3Hz", rateOffset: 8 };
   }
   // Kak Teliti (neutral crisp tone)
   if (g === "neutral" || r === "teliti") {
-    return { voiceName: "id-ID-GadisNeural", pitch: "-2Hz", rateOffset: 4 };
+    return { voiceName: "id-ID-GadisNeural", pitch: "-2Hz", rateOffset: 6 };
   }
   // Bu Ramah 😊 -> GadisNeural (warm, lively, ultra-fluent Indonesian female!)
-  return { voiceName: "id-ID-GadisNeural", pitch: "+4Hz", rateOffset: 4 };
+  return { voiceName: "id-ID-GadisNeural", pitch: "+4Hz", rateOffset: 6 };
+}
+
+async function synthesizeOnce(
+  slot: WarmVoiceSlot,
+  voiceName: string,
+  cleanText: string,
+  rateStr: string,
+  pitch: string,
+  forceFresh: boolean
+): Promise<Buffer> {
+  const stale = Date.now() - slot.lastUsed > WARM_TTL_MS;
+  if (forceFresh || !slot.tts || stale) {
+    if (slot.tts) {
+      try {
+        slot.tts.close();
+      } catch {
+        // Ignore
+      }
+      slot.tts = null;
+    }
+    const fresh = new MsEdgeTTS({
+      connectionTimeoutMs: 4200,
+      synthesisTimeoutMs: 6500,
+    });
+    await fresh.setMetadata(
+      voiceName,
+      OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
+    );
+    slot.tts = fresh;
+  }
+
+  const { audioStream } = slot.tts.toStream(cleanText, {
+    rate: rateStr,
+    pitch,
+  });
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of audioStream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  slot.lastUsed = Date.now();
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Serializes synthesis per voice on a warm persistent socket with automatic 1-retry recovery
+ * so we skip the ~350ms WebSocket handshake AND avoid Edge concurrent-burst throttling!
+ */
+function synthesizeWithWarmPool(
+  voiceName: string,
+  cleanText: string,
+  rateStr: string,
+  pitch: string
+): Promise<Buffer> {
+  const pool = getPool();
+  let slot = pool.get(voiceName);
+  if (!slot) {
+    slot = { tts: null, lastUsed: 0, chain: Promise.resolve() };
+    pool.set(voiceName, slot);
+  }
+
+  const run = async (): Promise<Buffer> => {
+    try {
+      const buf = await synthesizeOnce(slot!, voiceName, cleanText, rateStr, pitch, false);
+      if (buf.byteLength > 0) return buf;
+      throw new Error("Empty audio buffer");
+    } catch {
+      // Automatically reconnect once on a fresh socket if the warm socket went stale
+      const retryBuf = await synthesizeOnce(
+        slot!,
+        voiceName,
+        cleanText,
+        rateStr,
+        pitch,
+        true
+      );
+      if (retryBuf.byteLength > 0) return retryBuf;
+      throw new Error("Empty audio buffer after retry");
+    }
+  };
+
+  const next = slot.chain.then(run, run);
+  slot.chain = next.catch(() => undefined);
+  return next;
 }
 
 export async function OPTIONS() {
@@ -114,42 +213,20 @@ export async function POST(request: Request) {
       headers: {
         ...CORS_HEADERS,
         "Content-Type": "audio/mpeg",
-        "Cache-Control": "public, max-age=300",
+        "Cache-Control": "public, max-age=600",
         "X-TTS-Voice": voiceName,
       },
     });
   }
 
-  const tts = new MsEdgeTTS({
-    connectionTimeoutMs: 4200,
-    synthesisTimeoutMs: 6500,
-  });
-
   try {
-    await tts.setMetadata(
+    const combined = await synthesizeWithWarmPool(
       voiceName,
-      OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
+      cleanText,
+      rateStr,
+      pitch
     );
 
-    const { audioStream } = tts.toStream(cleanText, {
-      rate: rateStr,
-      pitch,
-    });
-
-    const chunks: Buffer[] = [];
-    for await (const chunk of audioStream) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    }
-
-    const combined = Buffer.concat(chunks);
-    if (combined.byteLength === 0) {
-      return Response.json(
-        { ok: false, error: "Empty audio stream" },
-        { status: 502, headers: CORS_HEADERS }
-      );
-    }
-
-    // Store in tiny LRU cache
     if (cache.size >= MAX_CACHE) {
       const oldestKey = cache.keys().next().value;
       if (oldestKey) cache.delete(oldestKey);
@@ -159,12 +236,12 @@ export async function POST(request: Request) {
       createdAt: Date.now(),
     });
 
-    return new Response(combined, {
+    return new Response(new Uint8Array(combined), {
       status: 200,
       headers: {
         ...CORS_HEADERS,
         "Content-Type": "audio/mpeg",
-        "Cache-Control": "public, max-age=300",
+        "Cache-Control": "public, max-age=600",
         "X-TTS-Voice": voiceName,
       },
     });
@@ -176,11 +253,5 @@ export async function POST(request: Request) {
       },
       { status: 502, headers: CORS_HEADERS }
     );
-  } finally {
-    try {
-      tts.close();
-    } catch {
-      // Ignore cleanup error
-    }
   }
 }

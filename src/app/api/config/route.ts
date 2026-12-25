@@ -1,12 +1,13 @@
 import { connection } from "next/server";
 import {
+  broadcastStageSync,
   getSnapshot,
   resetSessionStats,
   resetToDefaultConfig,
   setOfficerMode,
   updateSchoolConfig,
 } from "@/lib/spmb-store";
-import type { OfficerMode, SchoolConfig } from "@/lib/types";
+import type { OfficerMode, SchoolConfig, StageSyncPayload } from "@/lib/types";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -34,10 +35,17 @@ export async function POST(request: Request) {
         | "update_config"
         | "reset_session"
         | "reset_defaults"
-        | "set_officer_mode";
+        | "set_officer_mode"
+        | "stage_sync";
       config?: Partial<SchoolConfig>;
       officerMode?: OfficerMode;
+      sync?: StageSyncPayload;
     };
+
+    if (body.action === "stage_sync" && body.sync) {
+      broadcastStageSync(body.sync);
+      return Response.json({ ok: true }, { status: 200, headers: CORS_HEADERS });
+    }
 
     if (body.action === "set_officer_mode" && body.officerMode) {
       const stats = setOfficerMode(body.officerMode);

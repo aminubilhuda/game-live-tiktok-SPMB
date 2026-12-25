@@ -16,6 +16,7 @@ import type {
   SpmbEvent,
   SsePayload,
   SseSnapshot,
+  StageSyncPayload,
   TikTokEventType,
 } from "./types";
 
@@ -404,6 +405,15 @@ export function subscribeSse(listener: Listener): () => void {
   return () => {
     store.listeners.delete(listener);
   };
+}
+
+/**
+ * Broadcasts exact dialogue/verdict timing cues between Studio Control (`/`) and
+ * TikTok LIVE Overlay (`/overlay`) so audio & 3D action stay 100% locked frame-for-frame!
+ */
+export function broadcastStageSync(sync: StageSyncPayload): void {
+  if (!sync.eventId) return;
+  broadcast({ kind: "stage_sync", data: sync });
 }
 
 export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
