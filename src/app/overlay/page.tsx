@@ -127,13 +127,13 @@ export default function OverlayPage() {
         clearTimeout(pendingTimer);
         standaloneTimersRef.current.delete(sync.eventId);
       }
-      // Generous safety cap (13s) just in case Studio tab is closed mid-sentence
+      // Generous safety cap (28s) just in case Studio tab is closed mid-sentence
       const safetyTimer = setTimeout(() => {
         standaloneTimersRef.current.delete(sync.eventId);
         if (!syncedDoneEventsRef.current.has(sync.eventId)) {
           sceneRef.current?.completeActiveAiReply(sync.eventId);
         }
-      }, 13000);
+      }, 28000);
       standaloneTimersRef.current.set(sync.eventId, safetyTimer);
     } else if (sync.phase === "show_reply" && sync.reply) {
       syncedReplyEventsRef.current.add(sync.eventId);
@@ -152,7 +152,7 @@ export default function OverlayPage() {
         if (!syncedDoneEventsRef.current.has(sync.eventId)) {
           sceneRef.current?.completeActiveAiReply(sync.eventId);
         }
-      }, 10500);
+      }, 22000);
       standaloneTimersRef.current.set(sync.eventId, safetyTimer);
     } else if (sync.phase === "ai_done") {
       syncedDoneEventsRef.current.add(sync.eventId);

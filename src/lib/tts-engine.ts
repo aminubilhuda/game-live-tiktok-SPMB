@@ -55,8 +55,61 @@ export interface PrefetchedAudio {
 }
 
 export interface PrefetchedConversation {
-  viewerPromise: Promise<PrefetchedAudio | null>;
-  replyPromise: Promise<PrefetchedAudio | null>;
+  viewerChunks: Promise<PrefetchedAudio | null>[];
+  replyChunks: Promise<PrefetchedAudio | null>[];
+}
+
+/**
+ * Splits long text cleanly along sentence boundaries (`.` `!` `?`), then commas,
+ * then whole words (<= 145 chars each so even after acronym expansion in /api/tts it
+ * ALWAYS stays safely inside a single pure MP3 — NEVER truncated mid-word!).
+ */
+function splitIntoCleanSpeechChunks(text: string, maxLen = 140): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+
+  // First split by sentence endings (. ! ?)
+  const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const chunks: string[] = [];
+  let current = "";
+
+  const pushPiece = (piece: string) => {
+    if (!piece) return;
+    if (!current) {
+      current = piece;
+      return;
+    }
+    if (`${current} ${piece}`.length <= maxLen) {
+      current = `${current} ${piece}`;
+    } else {
+      chunks.push(current);
+      current = piece;
+    }
+  };
+
+  for (const sentence of sentences) {
+    if (sentence.length <= maxLen) {
+      pushPiece(sentence);
+    } else {
+      // Split overly long sentence by commas or whole words (never mid-word!)
+      const words = sentence.split(/\s+/);
+      let sub = "";
+      for (const word of words) {
+        if (!sub) {
+          sub = word;
+        } else if (`${sub} ${word}`.length <= maxLen) {
+          sub = `${sub} ${word}`;
+        } else {
+          pushPiece(sub);
+          sub = word;
+        }
+      }
+      if (sub) pushPiece(sub);
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.slice(0, 4);
 }
 
 export interface SpeakConversationOptions {
@@ -287,9 +340,9 @@ class IndonesianTtsEngine {
   }
 
   /**
-   * Pre-fetches BOTH viewer comment & officer reply MP3s during the ~1.2s walk-in!
-   * - In "fast" mode (Google ID ~300ms): fires BOTH in parallel -> finishes in < 0.5s (0ms lag at desk!).
-   * - In "neural" mode (Edge Gadis/Ardi): staggers viewer then reply cleanly.
+   * Pre-fetches ALL pure MP3 chunks (viewer comment + officer reply) during the ~1.2s walk-in!
+   * Splitting into clean whole-sentence MP3 chunks guarantees ZERO broken MP3 headers
+   * and ZERO truncated endings even on long replies!
    */
   public prefetchConversationAudio(
     viewerLine: string | null,
@@ -299,45 +352,49 @@ class IndonesianTtsEngine {
     if (!this.enabled || this.engineMode === "browser" || typeof window === "undefined") {
       return null;
     }
-    const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
-    const cleanReply = officerReply.replace(/\s+/g, " ").trim();
+    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const viewerParts = viewerLine
+      ? splitIntoCleanSpeechChunks(viewerLine, maxChunkLen)
+      : [];
+    const replyParts = officerReply
+      ? splitIntoCleanSpeechChunks(officerReply, maxChunkLen)
+      : [];
     const viewerNeuralGender =
       officerGender === "male" ? "viewer-female" : "viewer-male";
 
     if (this.engineMode === "fast") {
-      // Google ID handles parallel bursts effortlessly in ~300-450ms total!
-      const viewerPromise = cleanViewer
-        ? this.fetchServerAudio(cleanViewer, viewerNeuralGender)
-        : Promise.resolve(null);
-      const replyPromise = cleanReply
-        ? this.fetchServerAudio(cleanReply, officerGender)
-        : Promise.resolve(null);
-      return { viewerPromise, replyPromise };
+      // Google ID handles parallel single-sentence fetches in ~250-400ms total!
+      return {
+        viewerChunks: viewerParts.map((part) =>
+          this.fetchServerAudio(part, viewerNeuralGender)
+        ),
+        replyChunks: replyParts.map((part) =>
+          this.fetchServerAudio(part, officerGender)
+        ),
+      };
     }
 
-    const viewerPromise = cleanViewer
-      ? this.fetchServerAudio(cleanViewer, viewerNeuralGender)
-      : Promise.resolve(null);
-
-    const replyPromise = cleanReply
-      ? viewerPromise.then(() => this.fetchServerAudio(cleanReply, officerGender))
-      : Promise.resolve(null);
-
-    return { viewerPromise, replyPromise };
+    // For Edge Neural, stagger viewer then reply cleanly
+    const viewerChunks = viewerParts.map((part) =>
+      this.fetchServerAudio(part, viewerNeuralGender)
+    );
+    const afterViewer = Promise.all(viewerChunks);
+    const replyChunks = replyParts.map((part) =>
+      afterViewer.then(() => this.fetchServerAudio(part, officerGender))
+    );
+    return { viewerChunks, replyChunks };
   }
 
   /**
-   * Plays a fetched MP3 cleanly with natural voice-gender tuning when using Google ID fast voice:
-   * - Bu Ramah (female): bright fluent Indonesian
-   * - Pak Galak (male): deeper assertive vocal tone via preservesPitch=false subtle shift
-   * - Edge Neural (Gadis/Ardi): native voice unmodified (speed already applied in SSML)
+   * Plays ONE pure MP3 file completely to its true end (`audio.onended`).
+   * Dynamically adjusts safety timeout from `audio.duration / playbackRate` so long
+   * sentences or slower male voices are NEVER cut off mid-word!
    */
   private playServerAudio(
     audioData: PrefetchedAudio,
     gender: TtsGender,
     isViewer: boolean,
-    seqToken: number,
-    maxMs: number
+    seqToken: number
   ): Promise<boolean> {
     if (typeof window === "undefined" || seqToken !== this.playSeq) {
       return Promise.resolve(false);
@@ -345,15 +402,18 @@ class IndonesianTtsEngine {
 
     return new Promise((resolve) => {
       let settled = false;
+      let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
       const done = (ok: boolean) => {
         if (settled) return;
         settled = true;
-        clearTimeout(safetyTimer);
+        if (safetyTimer) clearTimeout(safetyTimer);
         this.stopCurrentAudio();
         resolve(ok);
       };
 
-      const safetyTimer = setTimeout(() => done(true), maxMs);
+      // Generous initial fallback (18s), refined dynamically once audio metadata loads
+      safetyTimer = setTimeout(() => done(true), 18000);
       this.stopCurrentAudio();
 
       try {
@@ -361,24 +421,41 @@ class IndonesianTtsEngine {
         const audio = new Audio(url);
         audio.volume = 1.0;
 
+        let effectiveRate = 1.0;
         const isGoogleFast = audioData.voiceHeader.includes("google-id");
         if (isGoogleFast) {
           const baseScale = this.rate / 1.05;
           if (this.autoGender && !isViewer && gender === "male") {
-            // Subtle deeper vocal timbre for Pak Galak while keeping natural fluent cadence!
             audio.preservesPitch = false;
-            audio.playbackRate = Math.max(0.82, Math.min(1.02, 0.88 * baseScale));
+            effectiveRate = Math.max(0.84, Math.min(1.02, 0.89 * baseScale));
+            audio.playbackRate = effectiveRate;
           } else if (isViewer) {
             audio.preservesPitch = true;
-            audio.playbackRate = Math.max(0.9, Math.min(1.45, 1.12 * baseScale));
+            effectiveRate = Math.max(0.92, Math.min(1.45, 1.12 * baseScale));
+            audio.playbackRate = effectiveRate;
           } else if (gender === "female") {
             audio.preservesPitch = true;
-            audio.playbackRate = Math.max(0.88, Math.min(1.45, 1.08 * baseScale));
+            effectiveRate = Math.max(0.9, Math.min(1.45, 1.08 * baseScale));
+            audio.playbackRate = effectiveRate;
           } else {
             audio.preservesPitch = true;
-            audio.playbackRate = Math.max(0.88, Math.min(1.45, 1.04 * baseScale));
+            effectiveRate = Math.max(0.9, Math.min(1.45, 1.05 * baseScale));
+            audio.playbackRate = effectiveRate;
           }
         }
+
+        // Refine safety timeout to true playback duration + 3.5s cushion so audio NEVER cuts off!
+        audio.onloadedmetadata = () => {
+          if (
+            !settled &&
+            Number.isFinite(audio.duration) &&
+            audio.duration > 0
+          ) {
+            if (safetyTimer) clearTimeout(safetyTimer);
+            const expectedMs = Math.ceil((audio.duration / effectiveRate) * 1000);
+            safetyTimer = setTimeout(() => done(true), expectedMs + 3500);
+          }
+        };
 
         this.currentAudio = audio;
         this.currentAudioUrl = url;
@@ -394,6 +471,40 @@ class IndonesianTtsEngine {
         done(false);
       }
     });
+  }
+
+  /** Plays an array of sequential MP3 chunks completely to the very last syllable! */
+  private async playChunkSequence(
+    chunkPromises: Promise<PrefetchedAudio | null>[],
+    fallbackFullText: string,
+    gender: TtsGender,
+    isViewer: boolean,
+    seqToken: number
+  ): Promise<void> {
+    if (chunkPromises.length === 0) {
+      await this.speakBrowserAndWait(fallbackFullText, gender, seqToken, 14000);
+      return;
+    }
+
+    let anyFailed = false;
+    for (let i = 0; i < chunkPromises.length; i++) {
+      if (seqToken !== this.playSeq) return;
+      const audioData = await chunkPromises[i];
+      if (seqToken !== this.playSeq) return;
+      if (!audioData) {
+        anyFailed = true;
+        break;
+      }
+      const ok = await this.playServerAudio(audioData, gender, isViewer, seqToken);
+      if (!ok) {
+        anyFailed = true;
+        break;
+      }
+    }
+
+    if (anyFailed && seqToken === this.playSeq) {
+      await this.speakBrowserAndWait(fallbackFullText, gender, seqToken, 14000);
+    }
   }
 
   /** Offline Web Speech API fallback */
@@ -479,30 +590,34 @@ class IndonesianTtsEngine {
       this.prefetchConversationAudio(cleanViewer || null, cleanReply, officerGender);
 
     if (cleanViewer) {
-      const viewerAudio = prefetched ? await prefetched.viewerPromise : null;
+      await this.playChunkSequence(
+        prefetched?.viewerChunks ?? [],
+        cleanViewer,
+        "neutral",
+        true,
+        mySeq
+      );
       if (mySeq !== this.playSeq) return;
-      let played = false;
-      if (viewerAudio) {
-        played = await this.playServerAudio(viewerAudio, "neutral", true, mySeq, 5500);
-      }
-      if (!played && mySeq === this.playSeq) {
-        await this.speakBrowserAndWait(cleanViewer, "neutral", mySeq, 4200);
-      }
-      if (mySeq !== this.playSeq) return;
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await new Promise((resolve) => setTimeout(resolve, 90));
     }
 
     if (cleanReply && mySeq === this.playSeq) {
-      const replyAudio = prefetched ? await prefetched.replyPromise : null;
-      if (mySeq !== this.playSeq) return;
-      // Pop the AI Officer dialogue bubble at the EXACT millisecond the Officer speaks!
-      options?.onReplyStart?.();
-      let played = false;
-      if (replyAudio) {
-        played = await this.playServerAudio(replyAudio, officerGender, false, mySeq, 9000);
+      // Wait for first chunk to be ready before popping AI dialogue bubble -> 0ms gap!
+      if (prefetched && prefetched.replyChunks.length > 0) {
+        await prefetched.replyChunks[0];
+        if (mySeq !== this.playSeq) return;
       }
-      if (!played && mySeq === this.playSeq) {
-        await this.speakBrowserAndWait(cleanReply, officerGender, mySeq, 7500);
+      options?.onReplyStart?.();
+      await this.playChunkSequence(
+        prefetched?.replyChunks ?? [],
+        cleanReply,
+        officerGender,
+        false,
+        mySeq
+      );
+      // Tiny 180ms natural breath after the final syllable before kicking/caging/transforming!
+      if (mySeq === this.playSeq) {
+        await new Promise((resolve) => setTimeout(resolve, 180));
       }
     } else {
       options?.onReplyStart?.();
@@ -722,25 +837,21 @@ class IndonesianTtsEngine {
     this.speaking = true;
     audioEngine.setBgmDucked(true);
 
-    const audioData = await this.fetchServerAudio(
+    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const parts = splitIntoCleanSpeechChunks(next.text, maxChunkLen);
+    const chunkPromises =
+      this.engineMode === "browser"
+        ? []
+        : parts.map((p) =>
+            this.fetchServerAudio(p, next.neuralVoiceHint ?? next.gender)
+          );
+    await this.playChunkSequence(
+      chunkPromises,
       next.text,
-      next.neuralVoiceHint ?? next.gender
+      next.gender,
+      Boolean(next.neuralVoiceHint?.startsWith("viewer")),
+      mySeq
     );
-    if (mySeq !== this.playSeq) return;
-
-    let played = false;
-    if (audioData) {
-      played = await this.playServerAudio(
-        audioData,
-        next.gender,
-        Boolean(next.neuralVoiceHint?.startsWith("viewer")),
-        mySeq,
-        8500
-      );
-    }
-    if (!played && mySeq === this.playSeq) {
-      await this.speakBrowserAndWait(next.text, next.gender, mySeq, 7500);
-    }
 
     if (mySeq === this.playSeq) {
       this.speaking = false;

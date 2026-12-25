@@ -32,7 +32,7 @@ function sanitizeText(input: string): string {
     .replace(/[&<>"]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 260);
+    .slice(0, 340);
 }
 
 /**
@@ -107,59 +107,33 @@ function casualizeForSpeech(input: string, isViewerComment: boolean): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
-/** Splits text into natural chunks <= 175 chars for Google ID TTS without breaking words. */
-function splitChunks(text: string, maxLen = 175): string[] {
-  if (text.length <= maxLen) return [text];
-  const parts = text.split(/(?<=[.!?,\s])\s*/);
-  const chunks: string[] = [];
-  let current = "";
-  for (const part of parts) {
-    if (!part) continue;
-    if ((current + " " + part).trim().length <= maxLen) {
-      current = (current + " " + part).trim();
-    } else {
-      if (current) chunks.push(current);
-      if (part.length > maxLen) {
-        chunks.push(part.slice(0, maxLen));
-        current = part.slice(maxLen).trim();
-      } else {
-        current = part.trim();
-      }
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks.slice(0, 3);
-}
-
-/** Ultra-fast (~250-450ms) fluent Indonesian MP3 via Google ID TTS! */
+/**
+ * Single clean Google ID TTS request (max ~190 chars) returning ONE pure, valid MP3 file
+ * (never concatenating raw MP3 headers so Chrome/Safari NEVER cuts off the ending!).
+ */
 async function synthesizeGoogleFast(text: string): Promise<Buffer> {
-  const chunks = splitChunks(text, 175);
-  const buffers = await Promise.all(
-    chunks.map(async (chunk) => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3200);
-      try {
-        const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=id&client=tw-ob&q=${encodeURIComponent(
-          chunk
-        )}`;
-        const res = await fetch(url, {
-          signal: controller.signal,
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-            Referer: "https://translate.google.com/",
-          },
-        });
-        if (!res.ok) throw new Error(`Google TTS HTTP ${res.status}`);
-        const arr = await res.arrayBuffer();
-        if (arr.byteLength === 0) throw new Error("Empty Google TTS audio");
-        return Buffer.from(arr);
-      } finally {
-        clearTimeout(timer);
-      }
-    })
-  );
-  return Buffer.concat(buffers);
+  const safeChunk = text.slice(0, 195).trim();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3600);
+  try {
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=id&client=tw-ob&q=${encodeURIComponent(
+      safeChunk
+    )}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        Referer: "https://translate.google.com/",
+      },
+    });
+    if (!res.ok) throw new Error(`Google TTS HTTP ${res.status}`);
+    const arr = await res.arrayBuffer();
+    if (arr.byteLength === 0) throw new Error("Empty Google TTS audio");
+    return Buffer.from(arr);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function resolveNeuralVoice(

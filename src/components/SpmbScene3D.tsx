@@ -1716,9 +1716,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
             act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
 
-            // Trigger verdict IMMEDIATELY once TTS finishes speaking (min 0.2s, max 13s safety cap)
+            // Wait patiently until TTS finishes the VERY LAST syllable (generous 28s emergency failsafe only!)
             const readyToExecute =
-              (act.aiDone && act.timer >= 0.2) || act.timer >= 13.0;
+              (act.aiDone && act.timer >= 0.2) || act.timer >= 28.0;
 
             if (readyToExecute) {
               if (act.decision === "rejected") {
