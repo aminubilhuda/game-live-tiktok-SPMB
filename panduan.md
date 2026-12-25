@@ -69,9 +69,10 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - **Normal ⚖️:** Mengikuti kepribadian asli 3 petugas (**Bu Ramah 😊** 80%, **Kak Teliti 🧐** 65%, **Pak Galak 😡** 45%) ditambah bonus dari **Mood Like** (hingga +18%).
   - **Galak 😡:** Peluang ditolak lebih tinggi (seru untuk memancing tawa & komentar ulang penonton).
   - **Baik 😊:** 100% semua pendaftar diterima.
-- **Audio SFX & TTS Bahasa Indonesia (`id-ID`):**
-  - Default **ON** di halaman `/` (Studio Control) dan **OFF** di `/overlay` agar suara tidak menggema/dobel di satu komputer.
-  - Pilih suara Bahasa Indonesia, atur kecepatan bicara (`0.7x–1.5x`), lalu klik **Tes SFX & Suara TTS**.
+- **Audio BGM Santai, SFX & TTS Bahasa Indonesia (`id-ID`):**
+  - Dilengkapi **Musik Latar Santai (Lo-Fi Chill 88 BPM)** 100% lokal (bebas hak cipta TikTok Live!) dengan **Auto-Ducking** yang otomatis meredup halus saat TTS sedang berbicara.
+  - Default **ON** di halaman `/` (Studio Control) dan **OFF** di `/overlay` agar suara tidak menggema/dobel di satu komputer (bisa diaktifkan di `/overlay` via `?audio=1` atau `?bgm=1`).
+  - Atur volume musik santai (`0%–100%`), pilih suara Bahasa Indonesia, atur kecepatan bicara (`0.7x–1.5x`), lalu klik **Tes SFX & Suara TTS**.
 
 ### Panel Kanan (Statistik & Kustomisasi)
 - **Tab Statistik & Log:** Memantau jumlah siswa **Masuk**, **Tendang**, **Likes**, **VIP ★**, **Gift 🏆**, progres kuota 5 jurusan, tombol **Reset Sesi**, dan log komentar real-time.

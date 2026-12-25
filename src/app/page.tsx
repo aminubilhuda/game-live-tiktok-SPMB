@@ -9,6 +9,7 @@ import {
   Gift,
   Heart,
   MessageSquare,
+  Music,
   Play,
   RefreshCw,
   RotateCcw,
@@ -68,8 +69,11 @@ export default function StudioControlPage() {
   const [rightTab, setRightTab] = useState<RightTab>("stats");
   const [demoMode, setDemoMode] = useState<DemoMode>("off");
 
-  // Audio & TTS Controls (Default ON in Studio Control `/` per preference)
+  // Audio, BGM & TTS Controls (Default ON in Studio Control `/` per preference)
   const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [bgmEnabled, setBgmEnabled] = useState(true);
+  const [bgmVolume, setBgmVolume] = useState(0.42);
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [ttsRate, setTtsRate] = useState(1.05);
   const [ttsVoiceURI, setTtsVoiceURI] = useState("");
@@ -102,6 +106,17 @@ export default function StudioControlPage() {
     sfxRef.current = sfxEnabled;
     audioEngine.setEnabled(sfxEnabled);
   }, [sfxEnabled]);
+
+  useEffect(() => {
+    audioEngine.setBgmEnabled(bgmEnabled);
+    return () => {
+      audioEngine.setBgmEnabled(false);
+    };
+  }, [bgmEnabled]);
+
+  useEffect(() => {
+    audioEngine.setBgmVolume(bgmVolume);
+  }, [bgmVolume]);
 
   useEffect(() => {
     ttsRef.current = ttsEnabled;
@@ -142,9 +157,12 @@ export default function StudioControlPage() {
     }
   }, [ttsVoiceURI]);
 
-  // Unlock Web Audio on first click anywhere in studio
+  // Unlock Web Audio (SFX + Chill BGM) on first click anywhere in studio
   useEffect(() => {
-    const unlock = () => audioEngine.unlock();
+    const unlock = () => {
+      audioEngine.unlock();
+      setAudioUnlocked(true);
+    };
     window.addEventListener("pointerdown", unlock, { once: true });
     return () => window.removeEventListener("pointerdown", unlock);
   }, []);
@@ -702,26 +720,44 @@ export default function StudioControlPage() {
             </form>
           </section>
 
-          {/* Audio SFX & Indonesian TTS Controls */}
+          {/* Audio BGM, SFX & Indonesian TTS Controls */}
           <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5">
             <div className="mb-2.5 flex items-center justify-between">
               <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-200">
                 <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                Audio SFX &amp; TTS (id-ID)
+                Audio BGM, SFX &amp; TTS
               </h2>
               <span className="text-[10px] font-semibold text-slate-400">
-                Aktif di Studio
+                Bebas Copyright
               </span>
             </div>
 
-            <div className="mb-3 grid grid-cols-2 gap-2">
+            <div className="mb-3 grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   audioEngine.unlock();
+                  setAudioUnlocked(true);
+                  setBgmEnabled((v) => !v);
+                }}
+                className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                  bgmEnabled
+                    ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                    : "border-slate-700 bg-slate-950 text-slate-400"
+                }`}
+              >
+                <Music className="h-3.5 w-3.5" />
+                <span>BGM {bgmEnabled ? "ON" : "OFF"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.unlock();
+                  setAudioUnlocked(true);
                   setSfxEnabled((v) => !v);
                 }}
-                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
                   sfxEnabled
                     ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                     : "border-slate-700 bg-slate-950 text-slate-400"
@@ -737,8 +773,12 @@ export default function StudioControlPage() {
 
               <button
                 type="button"
-                onClick={() => setTtsEnabled((v) => !v)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                onClick={() => {
+                  audioEngine.unlock();
+                  setAudioUnlocked(true);
+                  setTtsEnabled((v) => !v);
+                }}
+                className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
                   ttsEnabled
                     ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
                     : "border-slate-700 bg-slate-950 text-slate-400"
@@ -753,7 +793,44 @@ export default function StudioControlPage() {
               </button>
             </div>
 
+            {bgmEnabled && !audioUnlocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.unlock();
+                  setAudioUnlocked(true);
+                }}
+                className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-400/25"
+              >
+                <Music className="h-3.5 w-3.5" />
+                <span>Klik untuk mulai putar Musik Santai (BGM)</span>
+              </button>
+            )}
+
             <div className="space-y-2.5">
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-400">
+                    Volume Musik Santai (Auto-Duck TTS)
+                  </span>
+                  <span className="font-mono font-bold text-amber-300">
+                    {Math.round(bgmVolume * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={bgmVolume}
+                  onChange={(e) => {
+                    audioEngine.unlock();
+                    setAudioUnlocked(true);
+                    setBgmVolume(Number(e.target.value));
+                  }}
+                  className="w-full accent-amber-400"
+                />
+              </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-400">
                   Suara Bahasa Indonesia (Web Speech)

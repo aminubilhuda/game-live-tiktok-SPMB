@@ -1,5 +1,6 @@
 "use client";
 
+import { audioEngine } from "./audio-engine";
 import type { SpmbEvent } from "./types";
 
 interface TtsItem {
@@ -43,6 +44,7 @@ class IndonesianTtsEngine {
   public clear(): void {
     this.queue = [];
     this.speaking = false;
+    audioEngine.setBgmDucked(false);
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -180,20 +182,24 @@ class IndonesianTtsEngine {
   private pump(): void {
     if (!this.enabled) {
       this.speaking = false;
+      audioEngine.setBgmDucked(false);
       return;
     }
     const next = this.queue.shift();
     if (!next) {
       this.speaking = false;
+      audioEngine.setBgmDucked(false);
       return;
     }
 
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       this.speaking = false;
+      audioEngine.setBgmDucked(false);
       return;
     }
 
     this.speaking = true;
+    audioEngine.setBgmDucked(true);
     const utterance = new SpeechSynthesisUtterance(next.text);
     utterance.lang = "id-ID";
     utterance.rate = this.rate;
@@ -206,6 +212,9 @@ class IndonesianTtsEngine {
 
     const done = () => {
       this.speaking = false;
+      if (this.queue.length === 0) {
+        audioEngine.setBgmDucked(false);
+      }
       setTimeout(() => this.pump(), 120);
     };
 
@@ -216,6 +225,7 @@ class IndonesianTtsEngine {
       window.speechSynthesis.speak(utterance);
     } catch {
       this.speaking = false;
+      audioEngine.setBgmDucked(false);
     }
   }
 }

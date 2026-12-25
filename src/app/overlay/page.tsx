@@ -31,24 +31,27 @@ export default function OverlayPage() {
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Audio in /overlay is OFF by default so it doesn't echo when `/` is open.
-  // Enable selectively via ?audio=1 (or ?sfx=1 / ?tts=1) in Browser Source URL.
-  const audioFlagsRef = useRef({ sfx: false, tts: false });
+  // Enable selectively via ?audio=1 (enables SFX, TTS & BGM) or ?sfx=1 / ?tts=1 / ?bgm=1.
+  const audioFlagsRef = useRef({ sfx: false, tts: false, bgm: false });
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
     const allAudio = sp.get("audio") === "1" || sp.get("audio") === "true";
     const sfxOn = allAudio || sp.get("sfx") === "1";
     const ttsOn = allAudio || sp.get("tts") === "1";
+    const bgmOn = allAudio || sp.get("bgm") === "1";
 
-    audioFlagsRef.current = { sfx: sfxOn, tts: ttsOn };
+    audioFlagsRef.current = { sfx: sfxOn, tts: ttsOn, bgm: bgmOn };
     audioEngine.setEnabled(sfxOn);
+    audioEngine.setBgmEnabled(bgmOn);
     ttsEngine.setEnabled(ttsOn);
 
-    if (sfxOn) {
+    if (sfxOn || bgmOn) {
       audioEngine.unlock();
     }
 
     return () => {
+      audioEngine.setBgmEnabled(false);
       if (vipTimerRef.current) clearTimeout(vipTimerRef.current);
       if (quotaTimerRef.current) clearTimeout(quotaTimerRef.current);
     };

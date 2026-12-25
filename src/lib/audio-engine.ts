@@ -1,14 +1,72 @@
 "use client";
 
 /**
- * 100% procedural Web Audio API sound effects engine (zero external audio files).
+ * 100% procedural Web Audio API sound effects + copyright-free Chill Lo-Fi BGM engine
+ * (zero external audio files).
  * Covers: comment pop, registered stamp chime, like sparkle, follow VIP arpeggio,
- * gift trophy-rain fanfare, and quota 100% celebration.
+ * gift trophy-rain fanfare, quota 100% celebration, uniform transform, cartoon kick,
+ * and a cozy 88 BPM 64-step Lo-Fi electric-piano + kalimba background loop with TTS auto-ducking.
  */
+
+// 8-bar chill jazz-pop progression (Fmaj7 -> Em7 -> Dm7 -> G7 -> Cmaj7)
+const BGM_CHORDS: number[][] = [
+  [174.61, 220.0, 261.63, 329.63], // Bar 1: Fmaj7
+  [174.61, 220.0, 261.63, 329.63], // Bar 2: Fmaj7
+  [164.81, 196.0, 246.94, 293.66], // Bar 3: Em7
+  [164.81, 196.0, 246.94, 293.66], // Bar 4: Em7
+  [146.83, 174.61, 220.0, 261.63], // Bar 5: Dm7
+  [146.83, 174.61, 220.0, 261.63], // Bar 6: Dm7
+  [196.0, 246.94, 293.66, 349.23], // Bar 7: G7
+  [130.81, 196.0, 246.94, 329.63], // Bar 8: Cmaj7
+];
+
+const BGM_BASS_ROOTS = [
+  87.31, // F2
+  87.31, // F2
+  82.41, // E2
+  82.41, // E2
+  73.42, // D2
+  73.42, // D2
+  98.0, // G2
+  65.41, // C2
+];
+
+// Gentle, spacious 64-step (eighth-note) chill kalimba melody (Hz or 0 for rest)
+const BGM_MELODY: number[] = [
+  // Bar 1 (Fmaj7)
+  523.25, 0, 659.25, 0, 587.33, 523.25, 0, 440.0,
+  // Bar 2 (Fmaj7)
+  0, 0, 523.25, 0, 659.25, 0, 0, 0,
+  // Bar 3 (Em7)
+  587.33, 0, 493.88, 0, 523.25, 493.88, 0, 392.0,
+  // Bar 4 (Em7)
+  0, 0, 440.0, 493.88, 587.33, 0, 0, 0,
+  // Bar 5 (Dm7)
+  523.25, 0, 440.0, 0, 587.33, 523.25, 0, 349.23,
+  // Bar 6 (Dm7)
+  0, 0, 440.0, 0, 523.25, 0, 587.33, 0,
+  // Bar 7 (G7)
+  659.25, 0, 587.33, 0, 493.88, 0, 587.33, 0,
+  // Bar 8 (Cmaj7)
+  523.25, 0, 0, 392.0, 493.88, 0, 0, 0,
+];
+
 class SpmbAudioEngine {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private volume = 0.7;
+
+  // Chill BGM synthesizer state
+  private bgmEnabled = false;
+  private bgmVolume = 0.4;
+  private bgmDucked = false;
+  private bgmMasterGain: GainNode | null = null;
+  private bgmDuckGain: GainNode | null = null;
+  private bgmFilter: BiquadFilterNode | null = null;
+  private bgmHatBuffer: AudioBuffer | null = null;
+  private bgmTimer: ReturnType<typeof setInterval> | null = null;
+  private bgmNextNoteTime = 0;
+  private bgmStep = 0;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -26,8 +84,48 @@ class SpmbAudioEngine {
     return this.ctx;
   }
 
+  private ensureBgmBus(ctx: AudioContext): BiquadFilterNode {
+    if (!this.bgmFilter || !this.bgmDuckGain || !this.bgmMasterGain) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(1950, ctx.currentTime);
+      filter.Q.setValueAtTime(0.7, ctx.currentTime);
+
+      const duckGain = ctx.createGain();
+      duckGain.gain.setValueAtTime(this.bgmDucked ? 0.35 : 1.0, ctx.currentTime);
+
+      const masterGain = ctx.createGain();
+      masterGain.gain.setValueAtTime(this.bgmVolume * 0.65, ctx.currentTime);
+
+      filter.connect(duckGain);
+      duckGain.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      this.bgmFilter = filter;
+      this.bgmDuckGain = duckGain;
+      this.bgmMasterGain = masterGain;
+
+      // Tiny soft noise buffer for gentle lo-fi brush hi-hat
+      const len = Math.floor(ctx.sampleRate * 0.045);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+      }
+      this.bgmHatBuffer = buf;
+    }
+    return this.bgmFilter;
+  }
+
   public unlock(): void {
-    this.ensureContext();
+    const ctx = this.ensureContext();
+    if (ctx && this.bgmEnabled && !this.bgmTimer) {
+      this.startBgmLoop();
+    }
+  }
+
+  public isAudioUnlocked(): boolean {
+    return this.ctx !== null && this.ctx.state === "running";
   }
 
   public setEnabled(enabled: boolean): void {
@@ -40,6 +138,191 @@ class SpmbAudioEngine {
 
   public setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
+  }
+
+  public setBgmEnabled(enabled: boolean): void {
+    this.bgmEnabled = enabled;
+    if (enabled) {
+      this.startBgmLoop();
+    } else {
+      this.stopBgmLoop();
+    }
+  }
+
+  public isBgmEnabled(): boolean {
+    return this.bgmEnabled;
+  }
+
+  public setBgmVolume(v: number): void {
+    this.bgmVolume = Math.max(0, Math.min(1, v));
+    if (this.ctx && this.bgmMasterGain) {
+      this.bgmMasterGain.gain.setTargetAtTime(
+        this.bgmVolume * 0.65,
+        this.ctx.currentTime,
+        0.08
+      );
+    }
+  }
+
+  /** Smoothly lowers BGM volume while TTS is speaking, then gently brings it back up */
+  public setBgmDucked(ducked: boolean): void {
+    this.bgmDucked = ducked;
+    if (this.ctx && this.bgmDuckGain) {
+      this.bgmDuckGain.gain.setTargetAtTime(
+        ducked ? 0.34 : 1.0,
+        this.ctx.currentTime,
+        ducked ? 0.12 : 0.35
+      );
+    }
+  }
+
+  private startBgmLoop(): void {
+    if (typeof window === "undefined") return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    this.ensureBgmBus(ctx);
+    if (this.bgmMasterGain) {
+      this.bgmMasterGain.gain.setTargetAtTime(
+        this.bgmVolume * 0.65,
+        ctx.currentTime,
+        0.15
+      );
+    }
+    if (this.bgmTimer) return;
+
+    this.bgmNextNoteTime = ctx.currentTime + 0.08;
+    const stepDuration = 60 / 88 / 2; // 88 BPM eighth-note (~0.341s)
+
+    this.bgmTimer = setInterval(() => {
+      if (!this.bgmEnabled || !this.ctx) return;
+      if (this.ctx.state !== "running") return;
+
+      // Catch up cleanly if tab was backgrounded
+      if (this.bgmNextNoteTime < this.ctx.currentTime - 0.5) {
+        this.bgmNextNoteTime = this.ctx.currentTime + 0.05;
+      }
+
+      while (this.bgmNextNoteTime < this.ctx.currentTime + 0.25) {
+        this.scheduleBgmStep(this.ctx, this.bgmStep, this.bgmNextNoteTime, stepDuration);
+        this.bgmNextNoteTime += stepDuration;
+        this.bgmStep = (this.bgmStep + 1) % 64;
+      }
+    }, 80);
+  }
+
+  private stopBgmLoop(): void {
+    if (this.bgmTimer) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+    if (this.ctx && this.bgmMasterGain) {
+      this.bgmMasterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.12);
+    }
+  }
+
+  private scheduleBgmStep(
+    ctx: AudioContext,
+    step: number,
+    time: number,
+    stepDur: number
+  ): void {
+    const bus = this.ensureBgmBus(ctx);
+    const barIdx = Math.floor(step / 8);
+    const beatStep = step % 8;
+
+    // 1. Warm Rhodes Electric Piano Pad on beat 1 of each bar (and gentle re-voicing on beat 3.5 of even bars)
+    if (beatStep === 0 || (barIdx % 2 === 1 && beatStep === 6)) {
+      const chord = BGM_CHORDS[barIdx];
+      const dur = beatStep === 0 ? stepDur * 7.6 : stepDur * 2.2;
+      for (let i = 0; i < chord.length; i++) {
+        const freq = chord[i];
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = i === 0 ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(freq, time);
+        osc.detune.setValueAtTime(i % 2 === 0 ? -3 : 3, time);
+
+        const peak = beatStep === 0 ? 0.055 : 0.032;
+        g.gain.setValueAtTime(0.0001, time);
+        g.gain.linearRampToValueAtTime(peak, time + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(time);
+        osc.stop(time + dur + 0.04);
+      }
+    }
+
+    // 2. Soft Mellow Sub-Bass on beats 1 and 3 (steps 0 and 4)
+    if (beatStep === 0 || beatStep === 4) {
+      const root = BGM_BASS_ROOTS[barIdx];
+      const freq = beatStep === 0 ? root : root * 1.498; // Root then soft fifth
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, time);
+
+      const dur = stepDur * 3.4;
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(beatStep === 0 ? 0.14 : 0.095, time + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(time);
+      osc.stop(time + dur + 0.03);
+    }
+
+    // 3. Cozy Plucked Kalimba / Bell Melody
+    const melFreq = BGM_MELODY[step];
+    if (melFreq > 0) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(melFreq, time);
+
+      const dur = stepDur * 2.1;
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(0.072, time + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(time);
+      osc.stop(time + dur + 0.03);
+    }
+
+    // 4. Ultra-Soft Lo-Fi Warm Kick (beat 1 & gentle syncopation on beat 3.5)
+    if (beatStep === 0 || beatStep === 5) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(105, time);
+      osc.frequency.exponentialRampToValueAtTime(42, time + 0.11);
+
+      const peak = beatStep === 0 ? 0.13 : 0.075;
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(peak, time + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
+
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(time);
+      osc.stop(time + 0.16);
+    }
+
+    // 5. Whisper-Soft Brushed Lo-Fi Hi-Hat on off-beats (steps 2, 4, 6)
+    if ((beatStep === 2 || beatStep === 4 || beatStep === 6) && this.bgmHatBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.bgmHatBuffer;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(beatStep === 4 ? 0.026 : 0.014, time);
+      src.connect(g);
+      g.connect(bus);
+      src.start(time);
+    }
   }
 
   private playTone(
