@@ -158,10 +158,16 @@ export function OverlayHud({
                     {rejectionBadgeText}
                   </span>
                 ) : applicant ? (
-                  <span className="text-[21px] font-extrabold text-amber-600">
-                    {applicant.majorCode} — Diperiksa{" "}
-                    {applicant.officerName || "petugas"}...
-                  </span>
+                  applicant.majorCode ? (
+                    <span className="text-[21px] font-extrabold text-amber-600">
+                      {applicant.majorCode} — Diperiksa{" "}
+                      {applicant.officerName || "petugas"}...
+                    </span>
+                  ) : (
+                    <span className="rounded-[10px] bg-sky-600 px-[14px] py-[4px] text-[20px] font-black text-white">
+                      💬 TANYA JAWAB &amp; SARAN JURUSAN
+                    </span>
+                  )
                 ) : (
                   <span className="text-[20px] font-bold text-slate-400">
                     Siap melayani di loket...

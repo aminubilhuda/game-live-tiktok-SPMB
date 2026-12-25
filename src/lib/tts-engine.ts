@@ -251,17 +251,18 @@ class IndonesianTtsEngine {
       .trim();
   }
 
-  /** Speaks an AI officer reply using the Officer's gender voice (Bu=Cewek, Pak=Cowok!) */
-  public speakAiReplyAndWait(
+  /**
+   * Speaks a single utterance and resolves when finished (or after maxMs safety timeout).
+   */
+  private speakSingleAndWait(
     text: string,
-    gender: TtsGender = "neutral"
+    gender: TtsGender,
+    maxMs: number
   ): Promise<void> {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean) return Promise.resolve();
-
-    // If TTS is disabled or unavailable, wait a crisp 2.1s so viewers can read the AI speech bubble
     if (!this.enabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
-      return new Promise((resolve) => setTimeout(resolve, 2100));
+      return Promise.resolve();
     }
 
     return new Promise((resolve) => {
@@ -270,25 +271,10 @@ class IndonesianTtsEngine {
         if (settled) return;
         settled = true;
         clearTimeout(safetyTimer);
-        this.speaking = false;
-        if (this.queue.length === 0) {
-          audioEngine.setBgmDucked(false);
-        }
         resolve();
       };
 
-      const safetyTimer = setTimeout(finish, 5800);
-
-      this.queue = [];
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore
-      }
-
-      this.speaking = true;
-      audioEngine.setBgmDucked(true);
-
+      const safetyTimer = setTimeout(finish, maxMs);
       const { voice, pitch, rate } = this.pickVoiceAndTuning(gender);
       const utterance = new SpeechSynthesisUtterance(clean);
       utterance.lang = "id-ID";
@@ -305,6 +291,93 @@ class IndonesianTtsEngine {
         finish();
       }
     });
+  }
+
+  /**
+   * Speaks the viewer's comment FIRST (neutral viewer voice), then the Officer's AI reply
+   * in the Officer's gender voice (Bu=Cewek, Pak=Cowok!), resolving once both finish.
+   */
+  public async speakConversationAndWait(
+    viewerLine: string | null,
+    officerReply: string,
+    officerGender: TtsGender = "neutral"
+  ): Promise<void> {
+    const cleanReply = officerReply.replace(/\s+/g, " ").trim();
+    const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
+    if (!cleanReply && !cleanViewer) return;
+
+    // If TTS is disabled or unavailable, wait ~2.2s so viewers can read the AI bubble
+    if (!this.enabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      return;
+    }
+
+    this.queue = [];
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore
+    }
+
+    this.speaking = true;
+    audioEngine.setBgmDucked(true);
+
+    if (cleanViewer) {
+      await this.speakSingleAndWait(cleanViewer, "neutral", 3400);
+      await new Promise((resolve) => setTimeout(resolve, 140));
+    }
+
+    if (cleanReply) {
+      await this.speakSingleAndWait(cleanReply, officerGender, 6000);
+    }
+
+    this.speaking = false;
+    if (this.queue.length === 0) {
+      audioEngine.setBgmDucked(false);
+    } else {
+      setTimeout(() => this.pump(), 120);
+    }
+  }
+
+  /**
+   * Queues a 2-step conversation (viewer comment first, then Officer AI reply)
+   * for unmatched/general live chat comments without cutting off active 3D scenes.
+   */
+  public enqueueConversation(
+    viewerLine: string | null,
+    officerReply: string,
+    officerGender: TtsGender = "female"
+  ): void {
+    if (!this.enabled || !this.readUnmatchedComments) return;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+
+    const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
+    const cleanReply = officerReply.replace(/\s+/g, " ").trim();
+    if (!cleanViewer && !cleanReply) return;
+
+    // Keep backlog compact so general Q&A stays fresh
+    if (this.queue.length >= 4) {
+      this.queue = this.queue.filter((item) => item.priority >= 2);
+    }
+
+    if (cleanViewer) {
+      this.queue.push({ text: cleanViewer, priority: 1, gender: "neutral" });
+    }
+    if (cleanReply) {
+      this.queue.push({ text: cleanReply, priority: 1, gender: officerGender });
+    }
+
+    if (!this.speaking) {
+      this.pump();
+    }
+  }
+
+  /** Speaks an AI officer reply using the Officer's gender voice (Bu=Cewek, Pak=Cowok!) */
+  public speakAiReplyAndWait(
+    text: string,
+    gender: TtsGender = "neutral"
+  ): Promise<void> {
+    return this.speakConversationAndWait(null, text, gender);
   }
 
   /** Called right when a 3D character actually steps onto the stage (synced 1:1 with visual!) */

@@ -90,9 +90,21 @@ export default function OverlayPage() {
       else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
 
-    if (audioFlagsRef.current.tts && !event.majorId && event.type === "comment") {
+    if (!event.majorId && event.type === "comment" && event.comment) {
+      const cleanName = (event.nickname || event.uniqueId)
+        .replace(/[@_]+/g, " ")
+        .slice(0, 24)
+        .trim();
+      const viewerLine = `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`;
       void fetchAiOfficerReply(event).then((res) => {
-        if (res.reply) ttsEngine.enqueueText(res.reply, 1, false, "female");
+        if (res.reply) {
+          sceneRef.current?.showGeneralChatReply(event, res.reply, res.source);
+          if (audioFlagsRef.current.tts) {
+            ttsEngine.enqueueConversation(viewerLine, res.reply, "female");
+          }
+        } else if (audioFlagsRef.current.tts) {
+          ttsEngine.speakUnmatchedComment(event);
+        }
       });
     }
   }, []);
@@ -116,15 +128,23 @@ export default function OverlayPage() {
     aiPromisesRef.current.set(event.id, promise);
   }, []);
 
-  // Right when student reaches desk -> show AI Officer reply bubble, speak via gender-matched TTS, then signal scene!
+  // Right when student reaches desk -> read viewer comment FIRST, then speak AI Officer reply in gender-matched TTS!
   const handleReviewStart = useCallback(async (event: SpmbEvent) => {
     const pending = aiPromisesRef.current.get(event.id) ?? fetchAiOfficerReply(event);
     aiPromisesRef.current.delete(event.id);
     const result = await pending;
     const gender = resolveOfficerGender(event.officerName, event.officerIndex);
+    const cleanName = (event.nickname || event.uniqueId)
+      .replace(/[@_]+/g, " ")
+      .slice(0, 24)
+      .trim();
+    const viewerLine =
+      event.type === "comment" && event.comment
+        ? `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`
+        : null;
     if (result.reply) {
       sceneRef.current?.setActiveAiReply(event.id, result.reply, result.source);
-      await ttsEngine.speakAiReplyAndWait(result.reply, gender);
+      await ttsEngine.speakConversationAndWait(viewerLine, result.reply, gender);
     } else if (audioFlagsRef.current.tts) {
       ttsEngine.speakApplicantIntro(event);
     }

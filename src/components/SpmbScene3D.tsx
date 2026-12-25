@@ -60,6 +60,7 @@ export interface SpmbSceneHandle {
   triggerEvent: (event: SpmbEvent) => void;
   setActiveAiReply: (eventId: string, reply: string, source: string) => void;
   completeActiveAiReply: (eventId: string) => void;
+  showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => void;
   triggerFireworks: () => void;
   clearEntities: () => void;
 }
@@ -216,6 +217,8 @@ interface SceneRuntime {
   acceptedPassTimer: number;
   aiReply: string | null;
   aiReplySource: string | null;
+  generalChatEvent: SpmbEvent | null;
+  generalChatTimer: number;
   ironCage: THREE.Group;
   ufoRig: UfoRig;
   cameraShake: number;
@@ -238,6 +241,7 @@ interface SceneRuntime {
   enqueueEvent: (event: SpmbEvent, cfg: SchoolConfig) => void;
   setActiveAiReply: (eventId: string, reply: string, source: string) => void;
   completeActiveAiReply: (eventId: string) => void;
+  showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => void;
   triggerFireworks: () => void;
   refreshDeskAndOfficer: (officerIndex: number, cfg: SchoolConfig) => void;
 }
@@ -322,6 +326,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       },
       completeActiveAiReply: (eventId: string) => {
         runtimeRef.current?.completeActiveAiReply(eventId);
+      },
+      showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => {
+        runtimeRef.current?.showGeneralChatReply(event, reply, source);
       },
       triggerFireworks: () => {
         runtimeRef.current?.triggerFireworks();
@@ -1062,9 +1069,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
         const nextSlotIdx = rt.crowd.length % CROWD_SLOTS.length;
 
-        // Clear any leftover AI reply from previous student
+        // Clear any leftover AI reply / general chat from previous event
         rt.aiReply = null;
         rt.aiReplySource = null;
+        rt.generalChatEvent = null;
+        rt.generalChatTimer = 0;
         rt.ironCage.visible = false;
         rt.ufoRig.group.visible = false;
 
@@ -1127,6 +1136,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         acceptedPassTimer: 0,
         aiReply: null,
         aiReplySource: null,
+        generalChatEvent: null,
+        generalChatTimer: 0,
         ironCage,
         ufoRig,
         cameraShake: 0,
@@ -1171,6 +1182,21 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             runtime.active.aiDone = true;
           }
         },
+        showGeneralChatReply: (event: SpmbEvent, reply: string, source: string) => {
+          // Only show general Q&A banner when no 3D student is actively at the desk
+          if (runtime.active) return;
+          runtime.generalChatEvent = {
+            ...event,
+            officerName: event.officerName || "Bu Ramah 😊",
+          };
+          runtime.generalChatTimer = 7.2;
+          runtime.aiReply = reply;
+          runtime.aiReplySource = source;
+          runtime.officerSwapHop = 1.0;
+          runtime.officerState = "cheering";
+          runtime.officerTimer = 0;
+          emitStageSnapshot(runtime.generalChatEvent, "reviewing");
+        },
         clearEntities: () => {
           pendingEvents.length = 0;
           if (runtime.active) {
@@ -1213,6 +1239,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           runtime.acceptedPassTimer = 0;
           runtime.aiReply = null;
           runtime.aiReplySource = null;
+          runtime.generalChatEvent = null;
+          runtime.generalChatTimer = 0;
           runtime.officerState = "idle";
           runtime.officerTimer = 0;
           runtime.officer.root.position.copy(OFFICER_HOME);
@@ -1283,6 +1311,19 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               runtime.active?.event ?? null,
               runtime.active ? "approaching" : "idle"
             );
+          }
+        }
+
+        // Clear general live-chat Q&A reply banner cleanly after timeout
+        if (runtime.generalChatTimer > 0) {
+          runtime.generalChatTimer -= rawDt;
+          if (runtime.generalChatTimer <= 0 && !runtime.active) {
+            runtime.generalChatEvent = null;
+            runtime.aiReply = null;
+            runtime.aiReplySource = null;
+            runtime.officerState = "idle";
+            runtime.officerTimer = 0;
+            emitStageSnapshot(null, "idle");
           }
         }
 
@@ -1639,9 +1680,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
             act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
 
-            // Wait until AI reply finishes speaking/showing (min 0.9s, max 5.6s safety cap) before executing verdict!
+            // Wait until 2-step conversation (comment + AI reply) finishes (min 0.9s, max 8.8s safety cap)
             const readyToExecute =
-              (act.aiDone && act.timer >= 0.9) || act.timer >= 5.6;
+              (act.aiDone && act.timer >= 0.9) || act.timer >= 8.8;
 
             if (readyToExecute) {
               if (act.decision === "rejected") {

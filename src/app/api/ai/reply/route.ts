@@ -127,6 +127,92 @@ function findMatchingKnowledgeFact(
   return bestScore >= 2 && bestLine ? bestLine.slice(0, 160) : null;
 }
 
+/**
+ * Playful, witty Indonesian dream-job / interest -> SMK Abdi Negara Tuban major recommender
+ * for general comments that don't mention a major code yet (e.g. "saya mau jadi dokter kak").
+ */
+function buildFunnyCareerSuggestion(
+  comment: string,
+  name: string,
+  schoolName: string
+): string | null {
+  const c = comment.toLowerCase();
+
+  // Kesehatan / Dokter / Perawat / Bidan -> FARMASI (LPKKK)
+  if (
+    /\b(dokter|perawat|bidan|suster|medis|kesehatan|rumah sakit|klinik|apoteker|stetoskop|bedah|dokter gigi|mantri)\b/i.test(
+      c
+    )
+  ) {
+    return pick([
+      `Haha siap Dokter masa depan Kak ${name}! Biar gak salah kasih resep parasetamol, mulai dulu dari jurusan FARMASI di ${schoolName}! Yuk ketik FARMASI di komentar!`,
+      `Wih mantap banget cita-citanya Kak ${name}! Sebelum pegang stetoskop, pas banget pemanasan di jurusan FARMASI ${schoolName}! Coba ketik FARMASI biar langsung masuk antrean!`,
+    ]);
+  }
+
+  // Teknologi / Gamer / Hacker / Coding -> RPL
+  if (
+    /\b(gamer|game|gaming|hacker|programmer|developer|aplikasi|website|web|komputer|laptop|robot|ai|ngoding|teknologi|it|pro player|esport)\b/i.test(
+      c
+    )
+  ) {
+    return pick([
+      `Wuih calon suhu IT nih Kak ${name}! Daripada cuma main game, mending bikin gamenya sendiri di jurusan RPL ${schoolName}! Gas ketik RPL di komentar!`,
+      `Haha keren Kak ${name}, cocok banget jadi hacker jalur halal di jurusan RPL! Yuk ketik RPL sekarang biar karakter kamu maju ke loket!`,
+    ]);
+  }
+
+  // Bisnis / Pengusaha / Konten Kreator / TikToker -> BD (Bisnis Digital)
+  if (
+    /\b(pengusaha|bos|kaya|sultan|jualan|dagang|olshop|shopee|tiktoker|selebgram|youtuber|konten|kreator|affiliator|ceo|bisnis|viral|influencer|artis)\b/i.test(
+      c
+    )
+  ) {
+    return pick([
+      `Aamiin calon sultan muda Kak ${name}! Biar kontennya FYP terus dan jualannya laris manis, cocok banget masuk Bisnis Digital alias BD! Coba ketik BD di komentar!`,
+      `Wih aura bos besarnya sudah kerasa Kak ${name}! Jurusan BD Bisnis Digital di ${schoolName} pas banget buat kamu, yuk ketik BD sekarang!`,
+    ]);
+  }
+
+  // Keuangan / Bank / Uang / Hitung -> AK (Akuntansi)
+  if (
+    /\b(bank|teller|duit|uang|cuan|hitung|matematika|pajak|bendahara|kasir|akuntan|pegawai bank|gaji|finansial)\b/i.test(
+      c
+    )
+  ) {
+    return pick([
+      `Haha yang penting cuannya ngalir terus ya Kak ${name}! Kalau jago hitung duit, jurusan AK Akuntansi di ${schoolName} cocok banget buat kamu! Yuk ketik AK di komentar!`,
+      `Wih calon bos bank nih Kak ${name}! Langsung cocok masuk jurusan AK Akuntansi biar makin jago kelola keuangan, ketik AK yuk!`,
+    ]);
+  }
+
+  // Perhotelan / Chef / Masak / Kapal Pesiar / Travel -> PH (Perhotelan)
+  if (
+    /\b(chef|koki|masak|kuliner|pesiar|kapal|pramugari|wisata|travel|jalan|barista|kopi|restoran|kafe|cafe|liburan|bintang lima)\b/i.test(
+      c
+    )
+  ) {
+    return pick([
+      `Wih keren banget Kak ${name}, siap keliling dunia sambil kerja kece! Cocok banget masuk jurusan PH Perhotelan di ${schoolName}! Yuk ketik PH di komentar!`,
+      `Haha mantap Kak ${name}! Biar makin jago pelayanan kelas hotel bintang lima, langsung pilih jurusan PH Perhotelan ya! Coba ketik PH sekarang!`,
+    ]);
+  }
+
+  // Cita-cita kocak / random lain (polisi, pilot, presiden, nikah, rebahan, tidur, makan)
+  if (
+    /\b(polisi|tentara|tni|pilot|presiden|penyanyi|nikah|tidur|rebahan|makan|gabut|jodoh|pacar|bucin|astronot)\b/i.test(
+      c
+    )
+  ) {
+    return pick([
+      `Haha ada-ada aja nih Kak ${name}! Sambil ngejar mimpi itu, yuk intip dulu 5 jurusan kece di ${schoolName}: ketik BD, AK, PH, RPL, atau FARMASI di komentar!`,
+      `Waduh cita-cita yang sangat mulia dan kocak Kak ${name}! Coba pilih dulu jurusan favoritmu, ketik BD, AK, PH, RPL, atau FARMASI ya!`,
+    ]);
+  }
+
+  return null;
+}
+
 function buildFallbackReply(
   req: AiReplyRequest,
   schoolName: string,
@@ -188,7 +274,14 @@ function buildFallbackReply(
     ]);
   }
 
-  // Unmatched general chat / Q&A -> first try answering from custom school knowledge prompt!
+  // Unmatched general chat / Q&A -> 1) funny career/interest recommendation, 2) custom school knowledge fact!
+  if (req.comment) {
+    const careerJoke = buildFunnyCareerSuggestion(req.comment, name, schoolName);
+    if (careerJoke) {
+      return careerJoke;
+    }
+  }
+
   const matchedFact = req.comment
     ? findMatchingKnowledgeFact(req.comment, systemPrompt, schoolName)
     : null;
@@ -308,7 +401,8 @@ export async function POST(request: Request) {
     `Aturan balasan WAJIB:`,
     `- Bahasa Indonesia santai, ramah, lucu, gaya host TikTok Live SMK.`,
     `- Jawab pertanyaan penonton secara AKURAT menggunakan Data Resmi Sekolah di atas; jangan mengarang data biaya/tanggal yang tidak tertulis — arahkan ke ${config.schoolWebsite}.`,
-    `- Maksimal 1-2 kalimat padat (maks 28 kata) agar enak langsung dibacakan suara TTS.`,
+    `- Jika penonton berkomentar soal cita-cita, hobi, atau hal kocak tanpa menyebut jurusan (misal mau jadi dokter, gamer, pengusaha, chef, pegawai bank, rebahan), tanggapi dulu dengan candaan yang lucu dan akrab, lalu sarankan jurusan yang paling cocok di ${config.schoolName} (dokter/kesehatan -> FARMASI, gamer/coding -> RPL, pengusaha/konten -> BD, bank/keuangan -> AK, chef/travel -> PH) dan ajak ketik kode jurusannya di komentar!`,
+    `- Maksimal 1-2 kalimat padat (maks 30 kata) agar enak langsung dibacakan suara TTS.`,
     `- Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
     `- Jika ditolak, goda dengan alasan lucu singkat sesuai karakter ${officer} lalu sebutkan nasib kocaknya (ditendang / masuk kurungan / dijemput UFO).`,
   ]
