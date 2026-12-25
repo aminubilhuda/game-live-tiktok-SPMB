@@ -204,6 +204,12 @@ export function OverlayHud({
                   <span className="rounded-[10px] bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 px-[14px] py-[4px] text-[20px] font-black text-white shadow">
                     👑 KARPET MERAH SULTAN VIP • PENONTON BERSORAK! 🎉
                   </span>
+                ) : stage.followVipActive &&
+                  stage.status === "approaching" &&
+                  applicant?.type === "follow" ? (
+                  <span className="rounded-[10px] bg-gradient-to-r from-blue-700 via-indigo-600 to-amber-500 px-[14px] py-[4px] text-[20px] font-black text-white shadow">
+                    ⭐ JALUR PRESTASI VIP ★ • GERBANG BINTANG EMAS!
+                  </span>
                 ) : stage.status === "accepted" ? (
                   <span className="rounded-[10px] bg-emerald-600 px-[14px] py-[4px] text-[21px] font-black text-white">
                     ✅ DITERIMA • {applicant?.majorCode}
@@ -338,7 +344,7 @@ export function OverlayHud({
                     <span className="text-amber-300">{majorCodesShort}</span>
                   </p>
                   <p>❤️ Tap Like: Naikkan Mood</p>
-                  <p>⭐ Follow: Jalur VIP + Toga</p>
+                  <p>⭐ Follow: Gerbang Emas VIP ★</p>
                   <p>👑 Gift: Karpet Merah + Sorak (+2)</p>
                 </div>
 
@@ -470,10 +476,11 @@ export function OverlayHud({
             </div>
           )}
 
-          {/* 4. TRANSIENT FOLLOW VIP TOAST (Red Carpet Gift badge now lives cleanly inside top card so ZERO card blocks the 3D scene!) */}
+          {/* 4. TRANSIENT FOLLOW VIP TOAST (Suppressed during 3D Golden Archway & Red Carpet so ZERO floating card blocks the scene!) */}
           {vipBannerEvent &&
             vipBannerEvent.type === "follow" &&
-            !stage.redCarpetActive && (
+            !stage.redCarpetActive &&
+            !stage.followVipActive && (
               <div className="animate-vip-banner mt-[12px] self-start rounded-[22px] border-2 border-amber-200 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-[22px] py-[12px] text-stone-950 shadow-2xl">
                 <div className="flex items-center gap-[14px]">
                   <Sparkles className="h-[34px] w-[34px] shrink-0" />

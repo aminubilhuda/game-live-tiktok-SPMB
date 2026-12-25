@@ -523,6 +523,11 @@ export default function StudioControlPage() {
     audioEngine.playCannonBlast();
   }, []);
 
+  const handleFireworkLaunch = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playFireworkRocketLaunch();
+  }, []);
+
   const handleFirework = useCallback(() => {
     if (!sfxRef.current) return;
     audioEngine.playFireworkBurst();
@@ -531,6 +536,11 @@ export default function StudioControlPage() {
   const handleRedCarpetStart = useCallback(() => {
     if (!sfxRef.current) return;
     audioEngine.playRedCarpetCheer();
+  }, []);
+
+  const handleFollowVipStart = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playFollowVipShow();
   }, []);
 
   const handleSetOfficerMode = async (mode: OfficerMode) => {
@@ -1608,8 +1618,10 @@ export default function StudioControlPage() {
               onOjolPickup={handleOjolPickup}
               onAmbulancePickup={handleAmbulancePickup}
               onCannonFire={handleCannonFire}
+              onFireworkLaunch={handleFireworkLaunch}
               onFirework={handleFirework}
               onRedCarpetStart={handleRedCarpetStart}
+              onFollowVipStart={handleFollowVipStart}
               onStageChange={setStage}
               className="h-full w-full"
             />

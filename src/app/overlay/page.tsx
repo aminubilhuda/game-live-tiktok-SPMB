@@ -373,6 +373,11 @@ export default function OverlayPage() {
     audioEngine.playCannonBlast();
   }, []);
 
+  const handleFireworkLaunch = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playFireworkRocketLaunch();
+  }, []);
+
   const handleFirework = useCallback(() => {
     if (!audioFlagsRef.current.sfx) return;
     audioEngine.playFireworkBurst();
@@ -381,6 +386,11 @@ export default function OverlayPage() {
   const handleRedCarpetStart = useCallback(() => {
     if (!audioFlagsRef.current.sfx) return;
     audioEngine.playRedCarpetCheer();
+  }, []);
+
+  const handleFollowVipStart = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playFollowVipShow();
   }, []);
 
   return (
@@ -401,8 +411,10 @@ export default function OverlayPage() {
         onOjolPickup={handleOjolPickup}
         onAmbulancePickup={handleAmbulancePickup}
         onCannonFire={handleCannonFire}
+        onFireworkLaunch={handleFireworkLaunch}
         onFirework={handleFirework}
         onRedCarpetStart={handleRedCarpetStart}
+        onFollowVipStart={handleFollowVipStart}
         onStageChange={setStage}
         className="h-full w-full"
       />

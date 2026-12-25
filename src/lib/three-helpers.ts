@@ -1324,8 +1324,40 @@ export function createChibiStudentMesh(
     } else {
       const togaCap = createTogaCapMesh(toonMap, true);
       togaCap.position.set(0, 0.32, 0);
-      togaCap.scale.setScalar(1.1);
+      togaCap.scale.setScalar(1.12);
       head.add(togaCap);
+
+      // Glorious Golden-White Star Wings on the back for Follow VIP!
+      const wingGoldMat = new THREE.MeshToonMaterial({
+        color: 0xfacc15,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.42,
+        gradientMap: toonMap,
+      });
+      const wingTipMat = new THREE.MeshToonMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfacc15,
+        emissiveIntensity: 0.55,
+        gradientMap: toonMap,
+      });
+      for (const side of [-1, 1] as const) {
+        const wing = new THREE.Group();
+        wing.position.set(side * 0.24, 0.78, -0.36);
+        wing.rotation.y = side * -0.32;
+        wing.rotation.z = side * 0.28;
+
+        const feather1 = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.17, 0.05), wingGoldMat);
+        feather1.position.set(side * 0.26, 0.16, 0);
+        feather1.rotation.z = side * 0.24;
+        const feather2 = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.05), wingTipMat);
+        feather2.position.set(side * 0.22, 0.0, 0.01);
+        feather2.rotation.z = side * 0.08;
+        const feather3 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.05), wingGoldMat);
+        feather3.position.set(side * 0.16, -0.14, 0.02);
+        feather3.rotation.z = side * -0.08;
+        wing.add(feather1, feather2, feather3);
+        bodyGroup.add(wing);
+      }
     }
 
     // Cool VIP sunglasses (just like the reference VIP close-up!)
@@ -1340,12 +1372,21 @@ export function createChibiStudentMesh(
     const auraMat = new THREE.MeshBasicMaterial({
       color: 0xfacc15,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       side: THREE.DoubleSide,
     });
-    auraRing = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.72, 24), auraMat);
+    auraRing = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.74, 24), auraMat);
     auraRing.rotation.x = -Math.PI / 2;
     auraRing.position.y = 0.04;
+    // Add 4 glowing mini orbit orbs right onto the rotating aura ring!
+    const orbGeo = new THREE.OctahedronGeometry(0.11, 0);
+    const orbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    for (let oi = 0; oi < 4; oi++) {
+      const a = (oi / 4) * Math.PI * 2;
+      const orb = new THREE.Mesh(orbGeo, orbMat);
+      orb.position.set(Math.cos(a) * 0.78, Math.sin(a) * 0.78, 0.32 + (oi % 2) * 0.36);
+      auraRing.add(orb);
+    }
     root.add(auraRing);
   }
 
@@ -3125,5 +3166,347 @@ export function createGiantCannonMesh(toonMap: THREE.DataTexture): CannonRig {
     fuseSpark,
     fuseSparkMat,
     muzzlePoint,
+  };
+}
+
+// ============================================================================
+// FOLLOW VIP GOLDEN STARLIGHT ARCHWAY & COLD-SPARKLER FOUNTAINS + FIREWORK HALO
+// ============================================================================
+
+export function createFireworkFlashTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  const cx = 128;
+  const cy = 128;
+
+  const rad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 124);
+  rad.addColorStop(0, "rgba(255, 255, 255, 1)");
+  rad.addColorStop(0.24, "rgba(255, 250, 210, 0.92)");
+  rad.addColorStop(0.55, "rgba(255, 220, 120, 0.38)");
+  rad.addColorStop(1, "rgba(255, 200, 80, 0)");
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Crisp radiant glowing pinpoint + soft neon corona + 4-point star flare
+ * for blazing AdditiveBlending 3D firework sparks & cold-sparkler fountains!
+ */
+export function createFireworkSparkTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  const c = 64;
+
+  // Soft neon outer corona
+  const glow = ctx.createRadialGradient(c, c, 2, c, c, 60);
+  glow.addColorStop(0, "rgba(255, 255, 255, 1)");
+  glow.addColorStop(0.18, "rgba(255, 255, 255, 0.96)");
+  glow.addColorStop(0.42, "rgba(255, 255, 255, 0.45)");
+  glow.addColorStop(0.75, "rgba(255, 255, 255, 0.1)");
+  glow.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Subtle crisp 4-point star flare spikes
+  ctx.save();
+  ctx.translate(c, c);
+  for (let i = 0; i < 2; i++) {
+    ctx.rotate(Math.PI / 2);
+    const spike = ctx.createLinearGradient(-56, 0, 56, 0);
+    spike.addColorStop(0, "rgba(255,255,255,0)");
+    spike.addColorStop(0.45, "rgba(255,255,255,0.65)");
+    spike.addColorStop(0.5, "rgba(255,255,255,1)");
+    spike.addColorStop(0.55, "rgba(255,255,255,0.65)");
+    spike.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = spike;
+    ctx.fillRect(-56, -2.5, 112, 5);
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createStarlightVipCarpetTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+
+  // Royal Sapphire-Indigo Starlight Carpet
+  const grad = ctx.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0, "#1e3a8a");
+  grad.addColorStop(0.16, "#2563eb");
+  grad.addColorStop(0.5, "#3b82f6");
+  grad.addColorStop(0.84, "#2563eb");
+  grad.addColorStop(1, "#1e3a8a");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Glowing Gold Double Trim
+  ctx.fillStyle = "#facc15";
+  ctx.fillRect(10, 0, 14, 512);
+  ctx.fillRect(232, 0, 14, 512);
+  ctx.fillStyle = "#fef9c3";
+  ctx.fillRect(30, 0, 5, 512);
+  ctx.fillRect(221, 0, 5, 512);
+
+  // Sparkling VIP Star Crests
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (let y = 64; y < 512; y += 128) {
+    ctx.fillStyle = "rgba(254, 240, 138, 0.55)";
+    ctx.font = `900 46px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillText("★", 128, y);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.font = `900 22px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillText("VIP PRESTASI", 128, y + 48);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 2.5);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFollowVipBannerTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 160;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 0, 640, 160);
+  grad.addColorStop(0, "#fef08a");
+  grad.addColorStop(0.5, "#f59e0b");
+  grad.addColorStop(1, "#fde047");
+
+  drawRoundedRect(ctx, 10, 10, 620, 140, 30);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.lineWidth = 12;
+  ctx.strokeStyle = "#1e3a8a";
+  ctx.stroke();
+
+  drawRoundedRect(ctx, 28, 26, 584, 108, 20);
+  ctx.fillStyle = "#0f172a";
+  ctx.fill();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#fde047";
+  ctx.font = `900 46px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("★ JALUR PRESTASI VIP ★", 320, 66, 540);
+
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = `800 24px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("AUTO LOLOS • ANTI TENDANG", 320, 112, 520);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface FollowVipGateRig {
+  group: THREE.Group;
+  carpetPivot: THREE.Group;
+  archGroup: THREE.Group;
+  portalRingOuter: THREE.Mesh;
+  portalRingInner: THREE.Mesh;
+  bulbMats: THREE.MeshBasicMaterial[];
+  spotlights: Array<{ cone: THREE.Mesh; mat: THREE.MeshBasicMaterial; baseX: number }>;
+  fountainNozzles: Array<[number, number]>;
+  dispose: () => void;
+}
+
+/**
+ * Grand Golden Starlight VIP Archway + Royal Blue-Gold Carpet + 12 Flashing Marquee Bulbs
+ * + Spinning Portal Rings + 4 Cold-Sparkler Fountain Bases for Follow VIP!
+ */
+export function createFollowVipGateRig(
+  toonMap: THREE.DataTexture
+): FollowVipGateRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const CARPET_START_Z = 7.75;
+  const CARPET_LEN = 6.6;
+
+  // 1. Royal Blue-Gold Starlight VIP Carpet
+  const carpetTex = createStarlightVipCarpetTexture();
+  const carpetPivot = new THREE.Group();
+  carpetPivot.position.set(0, 0.095, CARPET_START_Z);
+  carpetPivot.scale.set(1, 1, 0.01);
+
+  const carpetMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1.8, 0.032, CARPET_LEN),
+    new THREE.MeshToonMaterial({ map: carpetTex, gradientMap: toonMap })
+  );
+  carpetMesh.position.set(0, 0, -CARPET_LEN / 2);
+  carpetMesh.receiveShadow = true;
+  carpetPivot.add(carpetMesh);
+  group.add(carpetPivot);
+
+  // 2. Grand Glowing Golden VIP Archway at z = 6.15 (framed 100% clear of HUD!)
+  const archGroup = new THREE.Group();
+  archGroup.position.set(0, 0.06, 6.15);
+  archGroup.scale.setScalar(0.01);
+  group.add(archGroup);
+
+  const goldMat = new THREE.MeshToonMaterial({
+    color: 0xfacc15,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.38,
+    gradientMap: toonMap,
+  });
+  const royalMat = new THREE.MeshToonMaterial({
+    color: 0x1d4ed8,
+    emissive: 0x1e3a8a,
+    emissiveIntensity: 0.25,
+    gradientMap: toonMap,
+  });
+
+  // Left & Right Pillars
+  for (const side of [-1, 1] as const) {
+    const px = side * 1.18;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.46), goldMat);
+    base.position.set(px, 0.12, 0);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 2.55, 12), royalMat);
+    pillar.position.set(px, 1.48, 0);
+    pillar.castShadow = true;
+    const ringMid = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 8, 14), goldMat);
+    ringMid.rotation.x = Math.PI / 2;
+    ringMid.position.set(px, 1.45, 0);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.2, 0.44), goldMat);
+    cap.position.set(px, 2.8, 0);
+    const starTop = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), goldMat);
+    starTop.position.set(px, 3.12, 0);
+    archGroup.add(base, pillar, ringMid, cap, starTop);
+  }
+
+  // Curved Golden Arch Spanning Overhead
+  const archRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.18, 0.13, 10, 24, Math.PI),
+    goldMat
+  );
+  archRing.position.set(0, 2.72, 0);
+  archGroup.add(archRing);
+
+  // 12 Flashing Marquee Lightbulbs lining the Golden Arch!
+  const bulbMats: THREE.MeshBasicMaterial[] = [];
+  for (let i = 0; i < 12; i++) {
+    const angle = (i / 11) * Math.PI;
+    const mat = new THREE.MeshBasicMaterial({
+      color: i % 2 === 0 ? 0xffffff : 0xfef08a,
+    });
+    bulbMats.push(mat);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), mat);
+    bulb.position.set(Math.cos(angle) * 1.18, 2.72 + Math.sin(angle) * 1.18, -0.15);
+    archGroup.add(bulb);
+  }
+
+  // Top Illuminated Crest Banner ("★ JALUR PRESTASI VIP ★") facing BOTH front (-Z) & back (+Z)!
+  const bannerTex = createFollowVipBannerTexture();
+  const bannerBox = new THREE.Mesh(
+    new THREE.BoxGeometry(2.28, 0.6, 0.16),
+    [
+      goldMat,
+      goldMat,
+      goldMat,
+      goldMat,
+      new THREE.MeshBasicMaterial({ map: bannerTex }),
+      new THREE.MeshBasicMaterial({ map: bannerTex }),
+    ]
+  );
+  bannerBox.position.set(0, 3.42, 0);
+  archGroup.add(bannerBox);
+
+  // Swirling Holographic Golden Portal Rings inside the Arch!
+  const portalRingOuter = new THREE.Mesh(
+    new THREE.TorusGeometry(1.02, 0.04, 8, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  portalRingOuter.position.set(0, 1.62, 0);
+  const portalRingInner = new THREE.Mesh(
+    new THREE.TorusGeometry(0.76, 0.035, 8, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  portalRingInner.position.set(0, 1.62, 0);
+  archGroup.add(portalRingOuter, portalRingInner);
+
+  // 3. Four Cold-Sparkler Fountain Bases flanking the Starlight Carpet!
+  const fountainNozzles: Array<[number, number]> = [
+    [-1.06, 4.15],
+    [1.06, 4.15],
+    [-1.06, 6.75],
+    [1.06, 6.75],
+  ];
+  for (const [fx, fz] of fountainNozzles) {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 0.24, 10), goldMat);
+    pot.position.set(fx, 0.16, fz);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 10), royalMat);
+    ring.position.set(fx, 0.28, fz);
+    group.add(pot, ring);
+  }
+
+  // 4. Two Subtle Stage Spotlights shining onto the Follow VIP Star!
+  const spotlights: Array<{
+    cone: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    baseX: number;
+  }> = [];
+  for (const sx of [-2.1, 2.1]) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: sx < 0 ? 0xfef08a : 0x7dd3fc,
+      transparent: true,
+      opacity: 0.13,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.3, 7.2, 18, 1, true), mat);
+    cone.position.set(sx * 0.45, 3.6, 3.6);
+    cone.rotation.z = sx < 0 ? 0.28 : -0.28;
+    group.add(cone);
+    spotlights.push({ cone, mat, baseX: sx });
+  }
+
+  return {
+    group,
+    carpetPivot,
+    archGroup,
+    portalRingOuter,
+    portalRingInner,
+    bulbMats,
+    spotlights,
+    fountainNozzles,
+    dispose: () => {
+      carpetTex.dispose();
+      bannerTex.dispose();
+    },
   };
 }

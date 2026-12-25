@@ -16,6 +16,9 @@ import {
   createAmbulanceMesh,
   createChibiStudentMesh,
   createDeskFrontTexture,
+  createFireworkFlashTexture,
+  createFireworkSparkTexture,
+  createFollowVipGateRig,
   createGiantCannonMesh,
   createHeartGeometry,
   createHeroOfficerMesh,
@@ -34,6 +37,7 @@ import {
   type AmbulanceRig,
   type CannonRig,
   type ChibiStudentParts,
+  type FollowVipGateRig,
   type HeroOfficerParts,
   type OjolRig,
   type RedCarpetParadeRig,
@@ -64,6 +68,7 @@ export interface StageStatusSnapshot {
   aiReplySource: string | null;
   acceptStreak: number;
   redCarpetActive?: boolean;
+  followVipActive?: boolean;
 }
 
 export interface SpmbSceneHandle {
@@ -90,8 +95,10 @@ interface SpmbScene3DProps {
   onOjolPickup?: () => void;
   onAmbulancePickup?: () => void;
   onCannonFire?: () => void;
+  onFireworkLaunch?: () => void;
   onFirework?: () => void;
   onRedCarpetStart?: (event: SpmbEvent) => void;
+  onFollowVipStart?: (event: SpmbEvent) => void;
   onStageChange?: (snapshot: StageStatusSnapshot) => void;
   className?: string;
 }
@@ -180,6 +187,55 @@ interface FloatingParticle {
   age: number;
   maxAge: number;
   gravity?: number;
+  drag?: number;
+  twinkle?: boolean;
+  baseScale?: number;
+}
+
+type FireworkShape = "chrysanthemum" | "double_ring" | "heart" | "willow";
+
+interface FireworkRocket {
+  mesh: THREE.Group;
+  startX: number;
+  startY: number;
+  startZ: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  delay: number;
+  age: number;
+  duration: number;
+  launched: boolean;
+  trailCooldown: number;
+  palette: number[];
+  shape: FireworkShape;
+  facingRunway: boolean;
+}
+
+interface FireworkFlash {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  age: number;
+  maxAge: number;
+  startScale: number;
+  endScale: number;
+}
+
+interface FireworkSpark {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  maxAge: number;
+  gravity: number;
+  drag: number;
+  baseScale: number;
+  color: number;
+  shedTrail: boolean;
+  trailCd: number;
+  twinklePhase: number;
 }
 
 interface BouncingRainItem {
@@ -253,6 +309,18 @@ interface SceneRuntime {
   redCarpetProgress: number;
   redCarpetFade: number;
   redCarpetTime: number;
+  followVipRig: FollowVipGateRig;
+  followVipActive: boolean;
+  followVipProgress: number;
+  followVipFade: number;
+  followVipTime: number;
+  fountainCooldown: number;
+  fireworkRockets: FireworkRocket[];
+  fireworkFlashes: FireworkFlash[];
+  fireworkSparks: FireworkSpark[];
+  fireworkCameraTimer: number;
+  fireworkTwilightTimer: number;
+  skyTwilightBlend: number;
   recentViewers: Array<{ nickname: string; avatarUrl?: string }>;
   cameraShake: number;
   curCamPos: THREE.Vector3;
@@ -303,8 +371,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onOjolPickup,
       onAmbulancePickup,
       onCannonFire,
+      onFireworkLaunch,
       onFirework,
       onRedCarpetStart,
+      onFollowVipStart,
       onStageChange,
       className,
     },
@@ -325,8 +395,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     const onOjolPickupRef = useRef(onOjolPickup);
     const onAmbulancePickupRef = useRef(onAmbulancePickup);
     const onCannonFireRef = useRef(onCannonFire);
+    const onFireworkLaunchRef = useRef(onFireworkLaunch);
     const onFireworkRef = useRef(onFirework);
     const onRedCarpetStartRef = useRef(onRedCarpetStart);
+    const onFollowVipStartRef = useRef(onFollowVipStart);
     const onStageChangeRef = useRef(onStageChange);
 
     useEffect(() => {
@@ -349,8 +421,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onOjolPickupRef.current = onOjolPickup;
       onAmbulancePickupRef.current = onAmbulancePickup;
       onCannonFireRef.current = onCannonFire;
+      onFireworkLaunchRef.current = onFireworkLaunch;
       onFireworkRef.current = onFirework;
       onRedCarpetStartRef.current = onRedCarpetStart;
+      onFollowVipStartRef.current = onFollowVipStart;
       onStageChangeRef.current = onStageChange;
     }, [
       onApplicantAppear,
@@ -364,8 +438,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onOjolPickup,
       onAmbulancePickup,
       onCannonFire,
+      onFireworkLaunch,
       onFirework,
       onRedCarpetStart,
+      onFollowVipStart,
       onStageChange,
     ]);
 
@@ -742,6 +818,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       redCarpetRig.group.position.set(STUDENT_DESK_POS.x, 0, 0);
       scene.add(redCarpetRig.group);
 
+      // Reusable Grand Golden Starlight VIP Archway + 4 Sparkler Fountains Rig for Follow VIP!
+      const followVipRig = createFollowVipGateRig(toonMap);
+      followVipRig.group.position.set(STUDENT_DESK_POS.x, 0, 0);
+      scene.add(followVipRig.group);
+
       // 3 Viral Indonesian Exit Props: Abang Ojol Scooter, Ambulans Van, Giant Circus Cannon!
       const ojolRig = createOjolScooterMesh(toonMap);
       scene.add(ojolRig.group);
@@ -755,6 +836,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       // Reusable Particle Geometries & Comic Bursts
       const heartGeo = createHeartGeometry();
       const starGeo = createStarGeometry(0.22, 0.1);
+      const sparkOrbGeo = new THREE.OctahedronGeometry(0.11, 0);
+      const fwFlashTex = createFireworkFlashTexture();
+      const fwSparkTex = createFireworkSparkTexture();
       const powTex = createPowBurstTexture("POW!");
       const kickTex = createPowBurstTexture("KICK!");
       const boomTex = createPowBurstTexture("BOOM!");
@@ -766,6 +850,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const rainItems: BouncingRainItem[] = [];
       const powEffects: PowBurstEffect[] = [];
       const transformPillars: TransformPillarEffect[] = [];
+      const fireworkRockets: FireworkRocket[] = [];
+      const fireworkFlashes: FireworkFlash[] = [];
+      const fireworkSparks: FireworkSpark[] = [];
+      const daySkyColor = new THREE.Color(0x87cefa);
+      const twilightSkyColor = new THREE.Color(0x090f26);
+      const dayFogColor = new THREE.Color(0xbae6fd);
+      const twilightFogColor = new THREE.Color(0x131d42);
 
       const emitStageSnapshot = (
         applicant: SpmbEvent | null,
@@ -783,54 +874,384 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           aiReplySource: rt.aiReplySource,
           acceptStreak: rt.acceptStreak,
           redCarpetActive: rt.redCarpetActive,
+          followVipActive: rt.followVipActive,
         });
       };
 
-      const spawnFireworkBurst = () => {
-        const palettes = [
-          [0xfacc15, 0xfef08a, 0xf59e0b],
-          [0xf43f5e, 0xfb7185, 0xffffff],
-          [0x38bdf8, 0x34d399, 0xa855f7],
-        ];
-        const centers: Array<[number, number, number]> = [
-          [-2.2, 6.2, -5.5],
-          [2.0, 7.0, -6.2],
-          [0.0, 5.6, -4.8],
-        ];
-
-        centers.forEach(([cx, cy, cz], idx) => {
-          const palette = palettes[idx % palettes.length];
-          for (let k = 0; k < 18; k++) {
-            const color = palette[k % palette.length];
-            const mesh = new THREE.Mesh(
-              starGeo,
-              new THREE.MeshToonMaterial({
-                color,
-                emissive: color,
-                emissiveIntensity: 0.75,
-                gradientMap: toonMap,
-              })
-            );
-            mesh.position.set(cx, cy, cz);
-            mesh.scale.setScalar(1.05 + Math.random() * 0.45);
-            scene.add(mesh);
-
-            const theta = (k / 18) * Math.PI * 2;
-            const phi = (Math.random() - 0.5) * Math.PI * 0.75;
-            const spd = 3.2 + Math.random() * 2.8;
-            particles.push({
-              mesh,
-              vx: Math.cos(theta) * Math.cos(phi) * spd,
-              vy: Math.sin(phi) * spd + 1.4,
-              vz: Math.sin(theta) * Math.cos(phi) * spd,
-              rotSpeed: (Math.random() - 0.5) * 14,
-              age: 0,
-              maxAge: 1.55 + Math.random() * 0.5,
-              gravity: 3.6,
-            });
+      const spawnGlowingSpark = (
+        x: number,
+        y: number,
+        z: number,
+        vx: number,
+        vy: number,
+        vz: number,
+        color: number,
+        scale: number,
+        maxAge: number,
+        gravity: number,
+        drag: number,
+        shedTrail = false
+      ) => {
+        if (fireworkSparks.length > 520) {
+          const old = fireworkSparks.shift();
+          if (old) {
+            scene.remove(old.sprite);
+            old.mat.dispose();
           }
+        }
+        const mat = new THREE.SpriteMaterial({
+          map: fwSparkTex,
+          color,
+          transparent: true,
+          opacity: 1,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
         });
+        const sprite = new THREE.Sprite(mat);
+        sprite.position.set(x, y, z);
+        sprite.scale.set(scale, scale, 1);
+        scene.add(sprite);
+        fireworkSparks.push({
+          sprite,
+          mat,
+          vx,
+          vy,
+          vz,
+          age: 0,
+          maxAge,
+          gravity,
+          drag,
+          baseScale: scale,
+          color,
+          shedTrail,
+          trailCd: 0.04 + Math.random() * 0.04,
+          twinklePhase: Math.random() * Math.PI * 2,
+        });
+      };
+
+      const detonateFireworkRocket = (rocket: FireworkRocket) => {
+        const cx = rocket.targetX;
+        const cy = rocket.targetY;
+        const cz = rocket.targetZ;
+        const pal = rocket.palette;
+        const mainColor = pal[0];
+
+        // 1. Blazing Sky Flash Bloom (white-hot core + huge colored corona!)
+        for (let fi = 0; fi < 2; fi++) {
+          const mat = new THREE.SpriteMaterial({
+            map: fwFlashTex,
+            color: fi === 0 ? 0xffffff : mainColor,
+            transparent: true,
+            opacity: fi === 0 ? 1.0 : 0.88,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          const sprite = new THREE.Sprite(mat);
+          sprite.position.set(cx, cy, cz);
+          const s0 = fi === 0 ? 0.8 : 1.2;
+          sprite.scale.set(s0, s0, 1);
+          scene.add(sprite);
+          fireworkFlashes.push({
+            sprite,
+            mat,
+            age: 0,
+            maxAge: fi === 0 ? 0.32 : 0.78,
+            startScale: s0,
+            endScale: fi === 0 ? 5.2 : 8.2,
+          });
+        }
+
+        // 2. Real Luminous 3D Firework Shells with Trailing Glitter Streamers!
+        if (rocket.shape === "heart") {
+          const count = 42;
+          const rotY = rocket.facingRunway ? 0 : 0.34;
+          const cosR = Math.cos(rotY);
+          const sinR = Math.sin(rotY);
+          for (let k = 0; k < count; k++) {
+            const t = (k / count) * Math.PI * 2;
+            const hx = 16 * Math.pow(Math.sin(t), 3) * 0.24;
+            const hy =
+              (13 * Math.cos(t) -
+                5 * Math.cos(2 * t) -
+                2 * Math.cos(3 * t) -
+                Math.cos(4 * t)) *
+              0.24;
+            const vx = hx * cosR;
+            const vz = -hx * sinR + (Math.random() - 0.5) * 0.3;
+            const color = k % 4 === 0 ? 0xffffff : pal[k % pal.length];
+            spawnGlowingSpark(
+              cx,
+              cy,
+              cz,
+              vx * 1.9,
+              hy * 1.9 + 0.75,
+              vz * 1.9,
+              color,
+              0.68 + Math.random() * 0.24,
+              1.75 + Math.random() * 0.4,
+              1.35,
+              1.85,
+              k % 2 === 0
+            );
+          }
+          for (let c = 0; c < 18; c++) {
+            const a = (c / 18) * Math.PI * 2;
+            spawnGlowingSpark(
+              cx,
+              cy,
+              cz,
+              Math.cos(a) * 2.5,
+              Math.sin(a) * 2.5 + 0.5,
+              (Math.random() - 0.5) * 1.1,
+              0xfef08a,
+              0.52,
+              1.2,
+              1.4,
+              2.0,
+              false
+            );
+          }
+        } else if (rocket.shape === "double_ring") {
+          const tilt = (Math.random() - 0.5) * 0.45;
+          for (let k = 0; k < 38; k++) {
+            const a = (k / 38) * Math.PI * 2;
+            const spd = 7.4 + Math.random() * 0.65;
+            const vx = Math.cos(a) * spd;
+            const vy = Math.sin(a) * spd * Math.cos(tilt) + 0.85;
+            const vz = Math.sin(a) * spd * Math.sin(tilt);
+            spawnGlowingSpark(
+              cx,
+              cy,
+              cz,
+              vx,
+              vy,
+              vz,
+              pal[k % pal.length],
+              0.68 + Math.random() * 0.24,
+              1.75 + Math.random() * 0.45,
+              1.55,
+              1.75,
+              k % 2 === 0
+            );
+          }
+          for (let k = 0; k < 22; k++) {
+            const a = (k / 22) * Math.PI * 2 + 0.15;
+            const spd = 3.9 + Math.random() * 0.45;
+            spawnGlowingSpark(
+              cx,
+              cy,
+              cz,
+              Math.cos(a) * spd,
+              Math.sin(a) * spd + 0.6,
+              (Math.random() - 0.5) * 1.2,
+              0xffffff,
+              0.56,
+              1.35 + Math.random() * 0.3,
+              1.5,
+              1.85,
+              false
+            );
+          }
+        } else if (rocket.shape === "willow") {
+          // Majestic Gold & Silver Drooping Glittering Willow!
+          const count = 48;
+          for (let k = 0; k < count; k++) {
+            const goldenRatio = (1 + Math.sqrt(5)) / 2;
+            const theta = (2 * Math.PI * k) / goldenRatio;
+            const phi = Math.acos(1 - (2 * (k + 0.5)) / count);
+            const spd = 6.2 + Math.random() * 2.4;
+            spawnGlowingSpark(
+              cx,
+              cy,
+              cz,
+              Math.sin(phi) * Math.cos(theta) * spd,
+              Math.cos(phi) * spd + 1.5,
+              Math.sin(phi) * Math.sin(theta) * spd,
+              k % 4 === 0 ? 0xffffff : k % 2 === 0 ? 0xfacc15 : 0xfef08a,
+              0.66 + Math.random() * 0.26,
+              2.25 + Math.random() * 0.55,
+              2.45,
+              1.5,
+              true
+            );
+          }
+        } else {
+          // Huge Peony / Chrysanthemum 3D Burst with Bright White-Gold Core!
+          const outerCount = 46;
+          for (let k = 0; k < outerCount; k++) {
+            const goldenRatio = (1 + Math.sqrt(5)) / 2;
+            const theta = (2 * Math.PI * k) / goldenRatio;
+            const phi = Math.acos(1 - (2 * (k + 0.5)) / outerCount);
+            const spd = 6.6 + Math.random() * 2.1;
+            spawnGlowingSpark(
+              cx,
+              cy,
+              cz,
+              Math.sin(phi) * Math.cos(theta) * spd,
+              Math.cos(phi) * spd + 1.1,
+              Math.sin(phi) * Math.sin(theta) * spd,
+              pal[k % pal.length],
+              0.68 + Math.random() * 0.28,
+              1.85 + Math.random() * 0.45,
+              1.75,
+              1.68,
+              k % 2 === 0
+            );
+          }
+          for (let k = 0; k < 20; k++) {
+            const a = (k / 20) * Math.PI * 2;
+            const spd = 3.1 + Math.random() * 0.9;
+            spawnGlowingSpark(
+              cx,
+              cy,
+              cz,
+              Math.cos(a) * spd,
+              (Math.random() - 0.35) * 3.1 + 0.7,
+              Math.sin(a) * spd,
+              0xffffff,
+              0.52,
+              1.25 + Math.random() * 0.3,
+              1.65,
+              1.85,
+              false
+            );
+          }
+        }
+
+        const rt = runtimeRef.current;
+        if (rt) {
+          rt.cameraShake = Math.max(rt.cameraShake, 0.14);
+        }
         onFireworkRef.current?.();
+      };
+
+      const spawnFireworkBurst = (
+        waveCount = 6,
+        options?: { direction?: "back" | "runway"; tiltCameraIfIdle?: boolean }
+      ) => {
+        const direction = options?.direction ?? "back";
+        const tiltCameraIfIdle = options?.tiltCameraIfIdle ?? false;
+        const rt = runtimeRef.current;
+
+        const palettes: number[][] = [
+          [0xfacc15, 0xfef08a, 0xf97316, 0xffffff],
+          [0xff2e88, 0xfb7185, 0xff77c8, 0xffffff],
+          [0x22d3ee, 0x38bdf8, 0x34d399, 0xffffff],
+          [0xc084fc, 0xe879f9, 0xfacc15, 0xffffff],
+          [0xfb923c, 0xf43f5e, 0xfef08a, 0x38bdf8],
+          [0x4ade80, 0x38bdf8, 0xfacc15, 0xffffff],
+        ];
+        const shapes: FireworkShape[] = [
+          "chrysanthemum",
+          "heart",
+          "double_ring",
+          "willow",
+          "chrysanthemum",
+          "double_ring",
+        ];
+
+        // High sky coordinates cleanly ABOVE classroom roof (y > 7.4) against pure midnight sky!
+        const highSkyTargets: Array<[number, number, number]> = [
+          [-1.35, 8.9, -8.5],
+          [1.85, 9.75, -9.2],
+          [0.25, 8.35, -7.8],
+          [-2.05, 10.1, -9.8],
+          [2.15, 8.85, -8.6],
+          [0.55, 10.55, -10.2],
+          [-0.65, 9.4, -9.0],
+        ];
+        const deskSkyTargets: Array<[number, number, number]> = [
+          [-1.55, 5.8, -7.2],
+          [1.65, 6.4, -7.8],
+          [0.05, 5.5, -6.5],
+          [-2.05, 6.6, -8.4],
+          [2.15, 5.8, -7.1],
+          [0.45, 6.8, -8.2],
+        ];
+        const runwayTargets: Array<[number, number, number]> = [
+          [-2.25, 5.1, 12.2],
+          [0.85, 5.4, 12.6],
+          [-0.75, 5.95, 13.4],
+          [-1.85, 5.65, 13.0],
+          [0.55, 4.95, 11.8],
+          [-0.6, 6.2, 13.8],
+        ];
+        const targets =
+          direction === "runway"
+            ? runwayTargets
+            : tiltCameraIfIdle && !rt?.active
+              ? highSkyTargets
+              : deskSkyTargets;
+
+        for (let i = 0; i < waveCount; i++) {
+          const [tx, ty, tz] = targets[i % targets.length];
+          const jitterX = (Math.random() - 0.5) * 0.45;
+          const jitterY = (Math.random() - 0.5) * 0.35;
+          const finalTx = tx + jitterX;
+          const finalTy = ty + jitterY;
+          const finalTz = tz + (Math.random() - 0.5) * 0.5;
+
+          const rocketGroup = new THREE.Group();
+          const cometSprite = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: fwSparkTex,
+              color: 0xffffff,
+              transparent: true,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          );
+          cometSprite.scale.set(0.85, 0.85, 1);
+          const haloSprite = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: fwSparkTex,
+              color: palettes[i % palettes.length][0],
+              transparent: true,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          );
+          haloSprite.scale.set(1.35, 1.35, 1);
+          rocketGroup.add(haloSprite, cometSprite);
+          rocketGroup.visible = false;
+          scene.add(rocketGroup);
+
+          const startX = finalTx + (Math.random() - 0.5) * 1.1;
+          const startY = direction === "runway" ? 1.2 : 2.6;
+          const startZ = finalTz + (direction === "runway" ? -0.4 : 0.4);
+          rocketGroup.position.set(startX, startY, startZ);
+
+          fireworkRockets.push({
+            mesh: rocketGroup,
+            startX,
+            startY,
+            startZ,
+            targetX: finalTx,
+            targetY: finalTy,
+            targetZ: finalTz,
+            delay: i * 0.28,
+            age: 0,
+            duration: 0.52 + Math.random() * 0.14,
+            launched: false,
+            trailCooldown: 0,
+            palette: palettes[i % palettes.length],
+            shape: shapes[i % shapes.length],
+            facingRunway: direction === "runway",
+          });
+        }
+
+        if (rt) {
+          rt.fireworkTwilightTimer = Math.max(
+            rt.fireworkTwilightTimer,
+            waveCount * 0.32 + 2.6
+          );
+          if (tiltCameraIfIdle && !rt.active) {
+            rt.fireworkCameraTimer = Math.max(
+              rt.fireworkCameraTimer,
+              waveCount * 0.34 + 2.4
+            );
+          }
+        }
       };
 
       const refreshDeskAndOfficer = (officerIndex: number, cfg: SchoolConfig) => {
@@ -1272,6 +1693,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
         if (isGiftSultan) {
           // === GRAND RED CARPET GALA & CHEERING VIEWER CROWD! ===
+          rt.followVipActive = false;
           const FALLBACK_FANS = [
             "Rina",
             "Budi",
@@ -1333,16 +1755,30 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           rt.officerState = "dancing";
           rt.officerTimer = 0;
           parts.setExpression("happy");
-          // Rain trophies & confetti directly over the Red Carpet runway (z = 5.6), safely away from the camera lens!
+          // Rain trophies & confetti + runway sky fireworks directly ahead of the Red Carpet camera!
           spawnGiftOrRoseRain(false, 28, 5.6, STUDENT_DESK_POS.x);
-          spawnFireworkBurst();
+          spawnFireworkBurst(5, { direction: "runway" });
           onRedCarpetStartRef.current?.(event);
         } else {
           rt.redCarpetActive = false;
           if (isVip) {
-            parts.root.position.set(0.0, 0, 2.2);
-            parts.root.rotation.y = 0; // Face camera proudly during VIP close-up!
-            spawnGiftOrRoseRain(event.type === "follow", 18);
+            // === GRAND FOLLOW VIP GOLDEN STARLIGHT ARCHWAY & COLD-SPARKLER FOUNTAINS! ===
+            parts.root.position.set(STUDENT_DESK_POS.x, 0, 7.25);
+            parts.root.rotation.y = Math.PI;
+            parts.setExpression("happy");
+            rt.followVipActive = true;
+            rt.followVipProgress = 0.04;
+            rt.followVipFade = 0.08;
+            rt.followVipTime = 0;
+            rt.fountainCooldown = 0;
+            rt.followVipRig.group.visible = true;
+            rt.officerState = "cheering";
+            rt.officerTimer = 0;
+            spawnGiftOrRoseRain(true, 16, 5.8, STUDENT_DESK_POS.x);
+            spawnFireworkBurst(4, { direction: "runway" });
+            onFollowVipStartRef.current?.(event);
+          } else {
+            rt.followVipActive = false;
           }
         }
 
@@ -1386,6 +1822,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         redCarpetProgress: 0,
         redCarpetFade: 0,
         redCarpetTime: 0,
+        followVipRig,
+        followVipActive: false,
+        followVipProgress: 0,
+        followVipFade: 0,
+        followVipTime: 0,
+        fountainCooldown: 0,
+        fireworkRockets,
+        fireworkFlashes,
+        fireworkSparks,
+        fireworkCameraTimer: 0,
+        fireworkTwilightTimer: 0,
+        skyTwilightBlend: 0,
         recentViewers: [],
         cameraShake: 0,
         curCamPos: idleCamPos.clone(),
@@ -1407,7 +1855,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         entitySeed: 1,
         refreshDeskAndOfficer,
         triggerFireworks: () => {
-          spawnFireworkBurst();
+          spawnFireworkBurst(6, {
+            direction: "back",
+            tiltCameraIfIdle: true,
+          });
         },
         setActiveAiReply: (eventId: string, reply: string, source: string) => {
           if (runtime.active?.id !== eventId) return;
@@ -1494,6 +1945,24 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               tp.ringMat.dispose();
             }
           }
+          while (fireworkRockets.length > 0) {
+            const rk = fireworkRockets.pop();
+            if (rk) scene.remove(rk.mesh);
+          }
+          while (fireworkFlashes.length > 0) {
+            const fl = fireworkFlashes.pop();
+            if (fl) {
+              scene.remove(fl.sprite);
+              fl.mat.dispose();
+            }
+          }
+          while (fireworkSparks.length > 0) {
+            const sp = fireworkSparks.pop();
+            if (sp) {
+              scene.remove(sp.sprite);
+              sp.mat.dispose();
+            }
+          }
           runtime.ironCage.visible = false;
           runtime.ufoRig.group.visible = false;
           runtime.ojolRig.group.visible = false;
@@ -1503,6 +1972,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           runtime.redCarpetProgress = 0;
           runtime.redCarpetFade = 0;
           runtime.redCarpetRig.group.visible = false;
+          runtime.followVipActive = false;
+          runtime.followVipProgress = 0;
+          runtime.followVipFade = 0;
+          runtime.followVipRig.group.visible = false;
+          runtime.fireworkCameraTimer = 0;
+          runtime.fireworkTwilightTimer = 0;
           runtime.recentViewers.length = 0;
           runtime.passCounter = 0;
           runtime.acceptStreak = 0;
@@ -1659,6 +2134,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         let dutchRoll = 0;
         let camSpeed = 4.8;
 
+        // When manual `🎆 Api 3D` Fireworks Show plays while idle, tilt up into the pure midnight sky above the school!
+        if (!act && runtime.fireworkCameraTimer > 0) {
+          runtime.fireworkCameraTimer = Math.max(0, runtime.fireworkCameraTimer - rawDt);
+          desiredCamPos.set(-2.6, 2.25, 6.8);
+          desiredLookAt.set(0.35, 6.95, -5.5);
+          desiredFov = 54;
+          camSpeed = 3.8;
+        }
+
         if (act) {
           if (act.phase === "approaching") {
             // Shot 2: Wider front-3/4 follow camera showing student walking down the street toward the desk!
@@ -1694,12 +2178,26 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               camSpeed = 5.5;
             }
           } else if (act.phase === "vip_showcase") {
-            // Shot 5: Comfortable hero medium-close shot on VIP student + Golden Toga + Aura + raining roses/trophies!
-            const sp = act.parts.root.position;
-            desiredCamPos.set(sp.x - 0.4, 1.88, sp.z + 4.25);
-            desiredLookAt.set(sp.x, 1.24, sp.z);
-            desiredFov = 44;
-            camSpeed = 7.0;
+            // === GRAND FOLLOW VIP GOLDEN STARLIGHT ARCHWAY RUNWAY CAMERA (~3.75s!) ===
+            // Positioned IN FRONT of desk & Officer (z = +0.62) and nudged in -X (right of look vector facing +Z)
+            // so the Golden Archway crest shifts cleanly left of the right-side QR card!
+            if (act.timer < 3.05) {
+              const glide = Math.min(1, act.timer / 3.05);
+              desiredCamPos.set(
+                STUDENT_DESK_POS.x - THREE.MathUtils.lerp(0.28, 0.22, glide),
+                THREE.MathUtils.lerp(2.35, 2.25, glide),
+                THREE.MathUtils.lerp(0.55, 0.85, glide)
+              );
+              desiredLookAt.set(STUDENT_DESK_POS.x - 0.34, 2.08, 6.15);
+              desiredFov = 58;
+              camSpeed = act.timer < 0.35 ? 9.5 : 5.2;
+            } else {
+              // Phase B (3.05 - 3.75s): Smooth swing to classic Officer desk view!
+              desiredCamPos.set(-3.05, 2.58, 5.15);
+              desiredLookAt.set(0.05, 1.32, 0.15);
+              desiredFov = 48;
+              camSpeed = 5.6;
+            }
           } else if (
             act.phase === "reviewing" ||
             act.phase === "accepted_transform" ||
@@ -1857,6 +2355,252 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           runtime.redButtonPress = Math.max(0, runtime.redButtonPress - dt * 3.5);
         }
         redButtonMesh.position.y = 1.24 - runtime.redButtonPress * 0.07;
+
+        // === FESTIVE TWILIGHT SKY CONTRAST DURING 3D FIREWORK SHOWS ===
+        if (runtime.fireworkTwilightTimer > 0) {
+          runtime.fireworkTwilightTimer = Math.max(
+            0,
+            runtime.fireworkTwilightTimer - rawDt
+          );
+        }
+        const targetTwilight =
+          runtime.fireworkTwilightTimer > 0 || fireworkRockets.length > 0 ? 1 : 0;
+        runtime.skyTwilightBlend = THREE.MathUtils.lerp(
+          runtime.skyTwilightBlend,
+          targetTwilight,
+          Math.min(1, rawDt * (targetTwilight ? 3.2 : 1.4))
+        );
+        if (runtime.skyTwilightBlend > 0.002) {
+          (scene.background as THREE.Color).lerpColors(
+            daySkyColor,
+            twilightSkyColor,
+            runtime.skyTwilightBlend * 0.94
+          );
+          if (scene.fog instanceof THREE.Fog) {
+            scene.fog.color.lerpColors(
+              dayFogColor,
+              twilightFogColor,
+              runtime.skyTwilightBlend * 0.92
+            );
+          }
+          sun.intensity = THREE.MathUtils.lerp(1.45, 1.02, runtime.skyTwilightBlend);
+        } else {
+          (scene.background as THREE.Color).copy(daySkyColor);
+          if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(dayFogColor);
+          sun.intensity = 1.45;
+        }
+
+        // === UPDATE STAGGERED RISING 3D FIREWORK ROCKETS, FLASH HALOS & GLOWING SPARKS ===
+        for (let i = fireworkRockets.length - 1; i >= 0; i--) {
+          const rk = fireworkRockets[i];
+          if (rk.delay > 0) {
+            rk.delay -= rawDt;
+            continue;
+          }
+          if (!rk.launched) {
+            rk.launched = true;
+            rk.mesh.visible = true;
+            onFireworkLaunchRef.current?.();
+          }
+          rk.age += rawDt;
+          const p = Math.min(1, rk.age / rk.duration);
+          const easeY = 1 - Math.pow(1 - p, 1.8);
+          const rx = THREE.MathUtils.lerp(rk.startX, rk.targetX, p);
+          const ry = THREE.MathUtils.lerp(rk.startY, rk.targetY, easeY);
+          const rz = THREE.MathUtils.lerp(rk.startZ, rk.targetZ, p);
+          rk.mesh.position.set(rx, ry, rz);
+
+          rk.trailCooldown -= rawDt;
+          if (rk.trailCooldown <= 0) {
+            rk.trailCooldown = 0.018;
+            spawnGlowingSpark(
+              rx + (Math.random() - 0.5) * 0.1,
+              ry - 0.14,
+              rz + (Math.random() - 0.5) * 0.1,
+              (Math.random() - 0.5) * 0.7,
+              -0.8 - Math.random() * 0.6,
+              (Math.random() - 0.5) * 0.7,
+              Math.random() < 0.5 ? 0xfef08a : 0xfb923c,
+              0.44,
+              0.42 + Math.random() * 0.18,
+              1.9,
+              1.6,
+              false
+            );
+          }
+
+          if (p >= 1) {
+            scene.remove(rk.mesh);
+            detonateFireworkRocket(rk);
+            fireworkRockets.splice(i, 1);
+          }
+        }
+
+        for (let i = fireworkFlashes.length - 1; i >= 0; i--) {
+          const fl = fireworkFlashes[i];
+          fl.age += rawDt;
+          const t = Math.min(1, fl.age / fl.maxAge);
+          const sc = THREE.MathUtils.lerp(
+            fl.startScale,
+            fl.endScale,
+            1 - Math.pow(1 - t, 2.4)
+          );
+          fl.sprite.scale.set(sc, sc, 1);
+          fl.mat.opacity = Math.max(0, (1 - t) * (1 - t));
+          if (fl.age >= fl.maxAge) {
+            scene.remove(fl.sprite);
+            fl.mat.dispose();
+            fireworkFlashes.splice(i, 1);
+          }
+        }
+
+        for (let i = fireworkSparks.length - 1; i >= 0; i--) {
+          const sp = fireworkSparks[i];
+          sp.age += rawDt;
+          const damp = Math.max(0, 1 - sp.drag * rawDt);
+          sp.vx *= damp;
+          sp.vy *= damp;
+          sp.vz *= damp;
+          sp.vy -= sp.gravity * rawDt;
+
+          sp.sprite.position.x += sp.vx * rawDt;
+          sp.sprite.position.y += sp.vy * rawDt;
+          sp.sprite.position.z += sp.vz * rawDt;
+
+          // Shed sparkling golden-colored glitter droplets along main firework streamers!
+          if (sp.shedTrail && sp.age < sp.maxAge * 0.72) {
+            sp.trailCd -= rawDt;
+            if (sp.trailCd <= 0) {
+              sp.trailCd = 0.085;
+              spawnGlowingSpark(
+                sp.sprite.position.x,
+                sp.sprite.position.y,
+                sp.sprite.position.z,
+                sp.vx * 0.12,
+                sp.vy * 0.12 - 0.25,
+                sp.vz * 0.12,
+                sp.color,
+                sp.baseScale * 0.44,
+                0.36 + Math.random() * 0.14,
+                1.2,
+                2.5,
+                false
+              );
+            }
+          }
+
+          const remain = Math.max(0, 1 - sp.age / sp.maxAge);
+          const twinkle =
+            0.78 + Math.abs(Math.sin(elapsed * 24 + sp.twinklePhase)) * 0.42;
+          const sc = sp.baseScale * (0.35 + remain * 0.65) * twinkle;
+          sp.sprite.scale.set(sc, sc, 1);
+          sp.mat.opacity = Math.min(1, remain * 1.45);
+
+          if (sp.age >= sp.maxAge) {
+            scene.remove(sp.sprite);
+            sp.mat.dispose();
+            fireworkSparks.splice(i, 1);
+          }
+        }
+
+        // === ANIMATE FOLLOW VIP GOLDEN STARLIGHT ARCHWAY, MARQUEE BULBS & 4 COLD-SPARKLER FOUNTAINS ===
+        if (runtime.followVipActive || runtime.followVipFade > 0.005) {
+          const frig = runtime.followVipRig;
+          frig.group.visible = true;
+          runtime.followVipTime += dt;
+          const ft = runtime.followVipTime;
+
+          if (runtime.followVipActive) {
+            runtime.followVipProgress = Math.min(
+              1,
+              runtime.followVipProgress + dt / 0.78
+            );
+            runtime.followVipFade = Math.min(1, runtime.followVipFade + dt * 2.8);
+          } else {
+            runtime.followVipFade = Math.max(0, runtime.followVipFade - dt * 2.1);
+            runtime.followVipProgress = Math.max(
+              0.01,
+              runtime.followVipProgress - dt * 1.8
+            );
+            if (runtime.followVipFade <= 0.005) {
+              frig.group.visible = false;
+            }
+          }
+
+          const easedCarpet = 1 - Math.pow(1 - runtime.followVipProgress, 2.2);
+          frig.carpetPivot.scale.z = Math.max(0.01, easedCarpet);
+
+          const showFollowGate =
+            runtime.followVipActive &&
+            act?.phase === "vip_showcase" &&
+            act.timer < 3.05;
+          const targetArchSc = showFollowGate ? 0.78 * runtime.followVipFade : 0.001;
+          const nextArchSc = THREE.MathUtils.lerp(
+            frig.archGroup.scale.x,
+            Math.max(0.001, targetArchSc),
+            Math.min(1, dt * (showFollowGate ? 9.5 : 13))
+          );
+          frig.archGroup.scale.setScalar(nextArchSc);
+          frig.archGroup.visible = nextArchSc > 0.02;
+
+          frig.portalRingOuter.rotation.z = ft * 2.6;
+          frig.portalRingInner.rotation.z = -ft * 3.4;
+          const chaseStep = Math.floor(ft * 12);
+          for (let bi = 0; bi < frig.bulbMats.length; bi++) {
+            const lit = (bi + chaseStep) % 3 === 0;
+            frig.bulbMats[bi].color.setHex(
+              lit ? 0xffffff : (bi + chaseStep) % 3 === 1 ? 0xfacc15 : 0x38bdf8
+            );
+          }
+
+          const targetSpotZ =
+            act?.phase === "vip_showcase"
+              ? act.parts.root.position.z
+              : STUDENT_DESK_POS.z;
+          for (let li = 0; li < frig.spotlights.length; li++) {
+            const sp = frig.spotlights[li];
+            sp.cone.position.z = THREE.MathUtils.lerp(
+              sp.cone.position.z,
+              targetSpotZ,
+              Math.min(1, dt * 5)
+            );
+            sp.cone.rotation.z =
+              (sp.baseX < 0 ? 0.28 : -0.28) +
+              Math.sin(ft * 3.1 + li * Math.PI) * 0.12;
+            sp.mat.opacity = showFollowGate ? 0.14 * runtime.followVipFade : 0;
+          }
+
+          if (showFollowGate && easedCarpet > 0.2) {
+            runtime.fountainCooldown -= dt;
+            if (runtime.fountainCooldown <= 0) {
+              runtime.fountainCooldown = 0.038;
+              for (const [fx, fz] of frig.fountainNozzles) {
+                for (let spk = 0; spk < 2; spk++) {
+                  const sparkColor =
+                    Math.random() < 0.42
+                      ? 0xffffff
+                      : Math.random() < 0.78
+                        ? 0xfef08a
+                        : 0xfacc15;
+                  spawnGlowingSpark(
+                    STUDENT_DESK_POS.x + fx + (Math.random() - 0.5) * 0.08,
+                    0.34,
+                    fz + (Math.random() - 0.5) * 0.08,
+                    (Math.random() - 0.5) * 1.1,
+                    4.9 + Math.random() * 2.1,
+                    (Math.random() - 0.5) * 0.9,
+                    sparkColor,
+                    0.46 + Math.random() * 0.24,
+                    0.72 + Math.random() * 0.28,
+                    7.6,
+                    0.55,
+                    false
+                  );
+                }
+              }
+            }
+          }
+        }
 
         // === ANIMATE RED CARPET GALA, VELVET STANCHIONS, CHEERING CROWD, SPOTLIGHTS & FLASHES ===
         if (runtime.redCarpetActive || runtime.redCarpetFade > 0.005) {
@@ -2059,6 +2803,14 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           );
         }
 
+        // Never let Officer's depthTest:false emotion sprite photobomb runway cameras!
+        if (
+          act?.phase === "vip_showcase" ||
+          act?.phase === "red_carpet_parade"
+        ) {
+          off.emotionSprite.visible = false;
+        }
+
         // Gentle playful bob & pulse on Officer's floating 3D emotion bubble!
         if (off.emotionSprite.visible) {
           const pulse = 0.54 + Math.sin(elapsed * 8.5) * 0.06;
@@ -2222,7 +2974,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                   true
                 );
                 spawnGiftOrRoseRain(false, 22, 5.4, STUDENT_DESK_POS.x);
-                spawnFireworkBurst();
+                spawnFireworkBurst(4, { direction: "runway" });
               }
               const waveT = act.timer - 2.85;
               act.parts.leftLeg.rotation.x = 0;
@@ -2277,20 +3029,77 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               onReviewStartRef.current?.(act.event);
             }
           } else if (act.phase === "vip_showcase") {
-            // Brief charismatic close-up on VIP student wearing Golden Toga + Sunglasses!
-            act.parts.root.rotation.y = Math.sin(act.timer * 4.5) * 0.2;
-            act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 8)) * 0.25;
-            act.parts.leftArm.rotation.set(0, 0, 2.35);
-            act.parts.rightArm.rotation.set(0, 0, -2.35);
+            // === GRAND 3.75s FOLLOW VIP GOLDEN STARLIGHT ARCHWAY ENTRANCE! ===
             if (act.parts.auraRing) {
-              act.parts.auraRing.rotation.z = elapsed * 3.5;
+              act.parts.auraRing.rotation.z = elapsed * 4.5;
             }
-            if (act.timer >= 1.0) {
+
+            if (act.timer < 0.95) {
+              // 0.0 - 0.95s: Stride triumphantly through the glowing Golden VIP Archway (z = 7.25 -> 4.95)!
+              const walkP = act.timer / 0.95;
+              act.parts.root.position.set(
+                STUDENT_DESK_POS.x,
+                0,
+                THREE.MathUtils.lerp(7.25, 4.95, walkP)
+              );
+              act.parts.root.rotation.y = Math.PI;
+              act.walkPhase += dt * 11.2;
+              const swing = Math.sin(act.walkPhase) * 0.52;
+              act.parts.leftLeg.rotation.x = swing;
+              act.parts.rightLeg.rotation.x = -swing;
+              act.parts.leftArm.rotation.set(-swing * 0.55, 0, 0.35);
+              act.parts.rightArm.rotation.set(swing * 0.55, 0, -0.35);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.16;
+            } else if (act.timer < 1.75) {
+              // 0.95 - 1.75s: Superstar Hero Wave framed in front of Golden Archway & 4 Cold-Sparkler Fountains!
+              if (!act.paradeSparkled) {
+                act.paradeSparkled = true;
+                spawnSparkles(STUDENT_DESK_POS.x, 1.25, 4.95, true);
+              }
+              const waveT = act.timer - 0.95;
+              act.parts.leftLeg.rotation.x = 0;
+              act.parts.rightLeg.rotation.x = 0;
+              act.parts.root.rotation.y = Math.PI + Math.sin(waveT * 5.8) * 0.45;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(waveT * 9.5)) * 0.26;
+              act.parts.leftArm.rotation.set(0, 0, 2.45 + Math.sin(waveT * 14) * 0.22);
+              act.parts.rightArm.rotation.set(0, 0, -2.45 - Math.cos(waveT * 14) * 0.22);
+            } else if (act.timer < 2.55) {
+              // 1.75 - 2.55s: Celebratory 360° Golden Superstar Jump Twirl + Encore Sky Firework!
+              const spinP = (act.timer - 1.75) / 0.8;
+              if (!act.paradeEncoreFired) {
+                act.paradeEncoreFired = true;
+                spawnSparkles(STUDENT_DESK_POS.x, 1.35, 4.95, true);
+                spawnFireworkBurst(2, { direction: "runway" });
+              }
+              act.parts.root.rotation.y = Math.PI + spinP * Math.PI * 2;
+              act.parts.bodyGroup.position.y = Math.sin(spinP * Math.PI) * 0.72;
+              act.parts.leftArm.rotation.set(0, 0, 2.5);
+              act.parts.rightArm.rotation.set(0, 0, -2.5);
+            } else if (act.timer < 3.72) {
+              // 2.55 - 3.72s: Glide up the Starlight Carpet straight to the Officer desk (z = 4.95 -> 1.55)!
+              const glideP = (act.timer - 2.55) / 1.17;
+              act.parts.root.position.set(
+                STUDENT_DESK_POS.x,
+                0,
+                THREE.MathUtils.lerp(4.95, STUDENT_DESK_POS.z, glideP)
+              );
+              act.parts.root.rotation.y = Math.PI;
+              act.walkPhase += dt * 11.0;
+              const swing = Math.sin(act.walkPhase) * 0.5;
+              act.parts.leftLeg.rotation.x = swing;
+              act.parts.rightLeg.rotation.x = -swing;
+              act.parts.leftArm.rotation.set(-swing * 0.5, 0, 0.3);
+              act.parts.rightArm.rotation.set(swing * 0.5, 0, -0.3);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.14;
+            } else {
+              // Arrived proudly at the Officer desk -> AI Officer praises Follow VIP!
               act.parts.root.position.copy(STUDENT_DESK_POS);
               act.parts.root.rotation.y = Math.PI - 0.35;
+              act.parts.leftLeg.rotation.x = 0;
+              act.parts.rightLeg.rotation.x = 0;
               act.phase = "reviewing";
               act.timer = 0;
-              runtime.officerState = act.event.type === "gift" ? "dancing" : "cheering";
+              runtime.officerState = "cheering";
               runtime.officerTimer = 0;
               emitStageSnapshot(act.event, "reviewing");
               onReviewStartRef.current?.(act.event);
@@ -2381,7 +3190,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 runtime.officerTimer = 0;
                 spawnTransformPillar(STUDENT_DESK_POS.x, STUDENT_DESK_POS.z, act.isVip);
                 if (runtime.acceptStreak >= 3 && runtime.acceptStreak % 3 === 0) {
-                  spawnFireworkBurst();
+                  spawnFireworkBurst(5, { direction: "back" });
                 }
                 onStampRef.current?.(act.isVip);
               }
@@ -2471,6 +3280,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
               runtime.active = null;
               runtime.redCarpetActive = false;
+              runtime.followVipActive = false;
               runtime.aiReply = null;
               runtime.aiReplySource = null;
               runtime.officerState = "idle";
@@ -2949,20 +3759,31 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
         }
 
-        // Update Floating Particles & Papers
+        // Update Floating Particles, Papers, Firework Willow Sparks & Cold-Sparkler Fountains
         for (let i = particles.length - 1; i >= 0; i--) {
           const p = particles[i];
           p.age += dt;
+          if (p.drag) {
+            const damp = Math.max(0, 1 - p.drag * dt);
+            p.vx *= damp;
+            p.vy *= damp;
+            p.vz *= damp;
+          }
           if (p.gravity) p.vy -= p.gravity * dt;
-          p.mesh.position.x += (p.vx + Math.sin(elapsed * 4 + i) * 0.2) * dt;
+          p.mesh.position.x += (p.vx + (p.drag ? 0 : Math.sin(elapsed * 4 + i) * 0.2)) * dt;
           p.mesh.position.y += p.vy * dt;
           p.mesh.position.z += p.vz * dt;
           p.mesh.rotation.y += p.rotSpeed * dt;
           p.mesh.rotation.x += p.rotSpeed * 0.4 * dt;
 
           const remain = 1 - p.age / p.maxAge;
-          if (remain < 0.28) {
-            p.mesh.scale.setScalar(Math.max(0.01, remain / 0.28));
+          const bScale = p.baseScale ?? 1;
+          const fadeSc = remain < 0.32 ? Math.max(0.01, remain / 0.32) : 1;
+          if (p.twinkle) {
+            const flicker = 0.72 + Math.abs(Math.sin(elapsed * 26 + i * 2.1)) * 0.55;
+            p.mesh.scale.setScalar(Math.max(0.01, bScale * fadeSc * flicker));
+          } else if (remain < 0.28) {
+            p.mesh.scale.setScalar(Math.max(0.01, bScale * (remain / 0.28)));
           }
           if (p.age >= p.maxAge) {
             scene.remove(p.mesh);
@@ -3014,11 +3835,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         resizeObserver.disconnect();
         runtime.clearEntities();
         runtime.redCarpetRig.dispose();
+        runtime.followVipRig.dispose();
         runtime.ojolRig.dispose();
         runtime.ambulanceRig.dispose();
         runtimeRef.current = null;
         heartGeo.dispose();
         starGeo.dispose();
+        sparkOrbGeo.dispose();
+        fwFlashTex.dispose();
+        fwSparkTex.dispose();
         toonMap.dispose();
         flagTex.dispose();
         powTex.dispose();

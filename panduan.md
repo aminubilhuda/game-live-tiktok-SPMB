@@ -69,9 +69,11 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - `🏍️ Ojol` — adegan **Abang Ojol (`GO-PULANG`)** datang ngebut pakai motor matic & helm hijau (klakson *tin-tin!*), pendaftar langsung dibonceng lalu kabur sambil *wheelie*!
   - `🚑 Ambulans` — adegan **Mobil Ambulans 3D** dengan sirine merah-biru (*wee-woo!*) membuka pintu belakang, menarik pendaftar masuk, lalu tancap gas!
   - `💥 Meriam` — adegan **Meriam Sirkus Raksasa** memasukkan pendaftar ke moncong sambil meronta, sumbu menyala, lalu **BOOM!** melesat ke langit!
-  - `🎆 Nyalakan Kembang Api 3D!` — menembakkan kembang api warna-warni 3D ke langit (juga menyala otomatis saat **Gift VIP** atau **Streak Diterima ×3**!).
-  - `Burst Like` — memunculkan partikel hati/bintang & menaikkan **Mood Petugas**.
-  - `Follow VIP ★` & `Gift Karpet` — Follow memicu jalur VIP bertoga emas, sedangkan **Gift** membuka **Adegan Karpet Merah Sultan VIP** lengkap dengan karpet merah berlis emas yang terbentang otomatis, tiang tali beludru emas, lampu sorot, **10 avatar penonton bersorak-sorai** dengan lightstick & balon sorakan (`SULTAN!!`, `WOOHOO!!`), blitz kamera paparazzi, hujan piala/konfeti, kembang api 3D, dan efek suara sorak-sorai & tepuk tangan!
+  - `🎆 Api 3D` — menembakkan **Pertunjukan Kembang Api Roket 3D Multi-Gelombang** (6 roket meluncur beruntun dengan jejak api ke langit senja otomatis, kilatan cahaya *flash halo*, meledak jadi bentuk **Krisan 3D, Hati 3D, Cincin Ganda, dan Willow Emas** berkilauan + suara peluncuran & dentuman langit; juga menyala otomatis saat **Follow VIP**, **Gift VIP**, atau **Streak Diterima ×3**!).
+  - `Like` — memunculkan partikel hati/bintang & menaikkan **Mood Petugas**.
+  - `Follow ★` & `Gift Karpet`:
+    - **Follow ★ (Jalur Prestasi VIP):** Membentangkan **Karpet Bintang Biru-Emas**, memunculkan **Gerbang Emas `★ JALUR PRESTASI VIP ★`** dengan 12 lampu berjalan & cincin portal berputar, **4 air mancur percikan kembang api dingin (*cold sparkler*)**, karakter bersayap bintang emas + toga emas + aura bintang mengorbit + spin 360° & kembang api 3D!
+    - **Gift Karpet (Jalur Beasiswa Sultan VIP):** Membuka **Adegan Karpet Merah Sultan VIP** lengkap dengan karpet merah berlis emas yang terbentang otomatis, tiang tali beludru emas, lampu sorot, **10 avatar penonton bersorak-sorai** dengan lightstick & balon sorakan (`SULTAN!!`, `WOOHOO!!`), blitz kamera paparazzi, hujan piala/konfeti, kembang api 3D, dan efek suara sorak-sorai & tepuk tangan!
 - **Mode Petugas Panitia:**
   - **Normal ⚖️:** Mengikuti kepribadian asli 3 petugas (**Bu Ramah 😊** 80%, **Kak Teliti 🧐** 65%, **Pak Galak 😡** 45%) ditambah bonus dari **Mood Like** (hingga +18%).
   - **Galak 😡:** Peluang ditolak lebih tinggi (seru untuk memancing tawa & komentar ulang penonton).
@@ -157,7 +159,7 @@ Di TikFinity (menu **Tindakan → Event**), klik tombol **`Simulasi follow`** (a
   - `RPL` / `pplg` / `coding` / `software` / `4` → **Rekayasa Perangkat Lunak**
   - `FARMASI` / `kefarmasian` / `lpkk` / `lpkkk` / `apotek` / `obat` / `5` → **Kefarmasian**
 - **Tap-Tap Layar (Like):** Menaikkan **Mood Petugas** agar peluang lolos lebih tinggi!
-- **Follow:** Langsung masuk **Jalur Prestasi VIP ★** (Anti-Tendang + Topi Toga Emas + Kacamata VIP).
+- **Follow:** Langsung masuk **Jalur Prestasi VIP ★** (Anti-Tendang + Gerbang Bintang Emas + 4 Air Mancur Kembang Api Dingin + Sayap Emas + Topi Toga Emas + Kembang Api 3D).
 - **Gift:** Langsung masuk **Jalur Beasiswa VIP 🏆** (+2 Poin Jurusan + Hujan Piala Emas + Petugas Joget!).
 
 ---

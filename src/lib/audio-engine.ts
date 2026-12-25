@@ -508,36 +508,122 @@ class SpmbAudioEngine {
     this.playTone(620, 1.05, 0.35, "sine", 0.16, 2200);
   }
 
-  /** Celebratory firework whistle up + crackling burst POP! */
+  /** Rising firework rocket whistle as a 3D rocket streaks into the sky! */
+  public playFireworkRocketLaunch(): void {
+    if (!this.enabled) return;
+    const base = 460 + Math.random() * 180;
+    this.playTone(base, 0, 0.46, "sine", 0.085, base * 3.1);
+    this.playTone(base * 1.5, 0.04, 0.36, "triangle", 0.04, base * 3.8);
+  }
+
+  /** Deep resonant sky firework BOOM + glittering crackling willow sparkle tails! */
   public playFireworkBurst(): void {
     if (!this.enabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    // Ascending whistle
-    this.playTone(580, 0, 0.24, "sine", 0.12, 1650);
+    const now = ctx.currentTime;
 
-    // Burst crackle noise at t + 0.24s
-    const startAt = ctx.currentTime + 0.24;
-    const len = Math.floor(ctx.sampleRate * 0.26);
+    // 1. Punchy low-end firework sky BOOM!
+    this.playTone(135, 0, 0.34, "sine", 0.34, 34);
+    this.playTone(95, 0, 0.28, "triangle", 0.18, 30);
+
+    // 2. Wide low-pass explosion burst
+    const boomLen = Math.floor(ctx.sampleRate * 0.42);
+    const boomBuf = ctx.createBuffer(1, boomLen, ctx.sampleRate);
+    const boomData = boomBuf.getChannelData(0);
+    for (let i = 0; i < boomLen; i++) {
+      boomData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / boomLen, 1.7);
+    }
+    const boomSrc = ctx.createBufferSource();
+    boomSrc.buffer = boomBuf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(1400, now);
+    lp.frequency.exponentialRampToValueAtTime(220, now + 0.42);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.28 * this.volume, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    boomSrc.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    boomSrc.start(now);
+
+    // 3. Sparkling willow crackle pops (8 staggered shimmering micro-crackles!)
+    const crackLen = Math.floor(ctx.sampleRate * 0.032);
+    const crackBuf = ctx.createBuffer(1, crackLen, ctx.sampleRate);
+    const crackData = crackBuf.getChannelData(0);
+    for (let i = 0; i < crackLen; i++) {
+      crackData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / crackLen, 2.5);
+    }
+    for (let c = 0; c < 8; c++) {
+      const off = 0.14 + c * 0.065 + Math.random() * 0.04;
+      const src = ctx.createBufferSource();
+      src.buffer = crackBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "bandpass";
+      hp.frequency.setValueAtTime(2600 + Math.random() * 2200, now + off);
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime((0.08 + Math.random() * 0.05) * this.volume, now + off);
+      src.connect(hp);
+      hp.connect(cg);
+      cg.connect(ctx.destination);
+      src.start(now + off);
+    }
+
+    // 4. Shimmering high stardust chimes
+    this.playTone(1318.5, 0.06, 0.24, "sine", 0.08);
+    this.playTone(1760.0, 0.13, 0.26, "sine", 0.075);
+    this.playTone(2093.0, 0.21, 0.28, "sine", 0.065);
+  }
+
+  /** Glamorous Follow VIP Golden Archway Entrance: shimmering harp + royal starlight fanfare + sparkler crackle! */
+  public playFollowVipShow(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    // 1. Magical ascending golden harp glissando
+    const harp = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98, 2093.0];
+    harp.forEach((f, i) => {
+      this.playTone(f, i * 0.055, 0.34, "sine", 0.14);
+      this.playTone(f * 0.5, i * 0.055, 0.28, "triangle", 0.08);
+    });
+
+    // 2. Heroic VIP Brass Chime Motif (0.45s - 1.3s)
+    const motif: Array<[number, number, number]> = [
+      [523.25, 0.45, 0.16],
+      [659.25, 0.6, 0.16],
+      [783.99, 0.75, 0.22],
+      [1046.5, 0.96, 0.55],
+    ];
+    for (const [freq, off, dur] of motif) {
+      this.playTone(freq, off, dur, "triangle", 0.18);
+      this.playTone(freq * 1.003, off, dur, "sawtooth", 0.07);
+    }
+
+    // 3. Soft shimmering cold-sparkler fountain hiss (0.3s - 2.3s)
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 1.9);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
-      const env = Math.pow(1 - i / len, 1.8);
-      data[i] = (Math.random() * 2 - 1) * env;
+      const env = Math.sin((i / len) * Math.PI);
+      const pop = Math.random() < 0.05 ? 2.1 : 0.65;
+      data[i] = (Math.random() * 2 - 1) * env * pop;
     }
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(4200, now + 0.3);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.24 * this.volume, startAt);
-    g.gain.exponentialRampToValueAtTime(0.001, startAt + 0.26);
-    src.connect(g);
+    g.gain.setValueAtTime(0.055 * this.volume, now + 0.3);
+    src.connect(hp);
+    hp.connect(g);
     g.connect(ctx.destination);
-    src.start(startAt);
-
-    // Sparkling high bells
-    this.playTone(1318.5, 0.25, 0.2, "sine", 0.1);
-    this.playTone(1760.0, 0.31, 0.22, "sine", 0.09);
+    src.start(now + 0.3);
+    src.stop(now + 2.2);
   }
 
   /** Warm 2-note school PA / live host broadcast ding-dong chime before Admin speaks! */
