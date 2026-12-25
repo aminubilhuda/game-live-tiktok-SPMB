@@ -7,6 +7,8 @@ export interface MajorConfig {
   quota: number;
 }
 
+export type AiProviderMode = "auto" | "groq" | "gemini";
+
 export interface SchoolConfig {
   schoolName: string;
   boardTitle: string;
@@ -17,6 +19,9 @@ export interface SchoolConfig {
   autoPromoIntervalMinutes: number;
   autoPromoText: string;
   aiEnabled: boolean;
+  aiProvider: AiProviderMode;
+  groqApiKey: string;
+  groqModel: string;
   geminiApiKey: string;
   geminiModel: string;
   aiSystemPrompt: string;

@@ -552,6 +552,9 @@ export default function StudioControlPage() {
           nickname: "Calon Siswa",
           comment: aiTestQuestion.trim() || "Jurusan apa saja yang ada?",
           officerName: "Bu Ramah 😊",
+          testProvider: draftConfig?.aiProvider,
+          testGroqApiKey: draftConfig?.groqApiKey,
+          testGroqModel: draftConfig?.groqModel,
           testApiKey: draftConfig?.geminiApiKey,
           testModel: draftConfig?.geminiModel,
           testSystemPrompt: draftConfig?.aiSystemPrompt,
@@ -559,15 +562,20 @@ export default function StudioControlPage() {
       });
       const data = (await res.json()) as {
         source?: string;
+        activeModel?: string;
         reply?: string;
+        providerError?: string;
         geminiError?: string;
       };
+      const errDetail = data.providerError || data.geminiError;
       const tag =
-        data.source === "gemini"
-          ? "✅ Gemini API Aktif"
-          : data.geminiError
-            ? `⚠️ Fallback Lokal (${data.geminiError})`
-            : "ℹ️ Mode Balasan Lokal (API Key kosong)";
+        data.source === "groq"
+          ? `✅ Groq AI Aktif (${data.activeModel || "Groq"})`
+          : data.source === "gemini"
+            ? `✅ Gemini AI Aktif (${data.activeModel || "Gemini"})`
+            : errDetail
+              ? `⚠️ Fallback Lokal (${errDetail})`
+              : "ℹ️ Mode Balasan Lokal (API Key kosong)";
       setAiTestResult(`${tag}: “${data.reply || ""}”`);
     } catch {
       setAiTestResult("Gagal menghubungi endpoint /api/ai/reply");

@@ -1,5 +1,9 @@
 import { getRawSchoolConfig } from "@/lib/spmb-store";
-import type { RegistrationDecision, RejectionStyle } from "@/lib/types";
+import type {
+  AiProviderMode,
+  RegistrationDecision,
+  RejectionStyle,
+} from "@/lib/types";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -21,6 +25,9 @@ interface AiReplyRequest {
   eventType?: string;
   giftName?: string;
   testMode?: boolean;
+  testProvider?: AiProviderMode;
+  testGroqApiKey?: string;
+  testGroqModel?: string;
   testApiKey?: string;
   testModel?: string;
   testSystemPrompt?: string;
@@ -28,6 +35,29 @@ interface AiReplyRequest {
 
 // Tracks recent template picks per bucket so consecutive viewers never hear the exact same reply twice!
 const recentPickMap = new Map<string, number>();
+
+// Short-lived 35s cooldown for rate-limited (HTTP 429) key+model combos so live comments skip straight to healthy keys!
+const rateLimitedUntil = new Map<string, number>();
+let keyRoundRobin = 0;
+
+function parseApiKeys(raw?: string, envFallback?: string): string[] {
+  const combined = [raw || "", envFallback || ""].join("\n");
+  return Array.from(
+    new Set(
+      combined
+        .split(/[\r\n,;]+/)
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 8)
+    )
+  );
+}
+
+function rotateKeys(keys: string[]): string[] {
+  if (keys.length <= 1) return keys;
+  const start = keyRoundRobin % keys.length;
+  keyRoundRobin += 1;
+  return [...keys.slice(start), ...keys.slice(0, start)];
+}
 
 function pickFresh<T>(bucket: string, arr: T[]): T {
   if (arr.length <= 1) return arr[0];
@@ -622,23 +652,53 @@ export async function POST(request: Request) {
     );
   }
 
-  const apiKey = (
-    (body.testMode && body.testApiKey !== undefined
+  const providerMode: AiProviderMode =
+    (body.testMode && body.testProvider ? body.testProvider : config.aiProvider) ||
+    "auto";
+
+  const groqKeys = parseApiKeys(
+    body.testMode && body.testGroqApiKey !== undefined
+      ? body.testGroqApiKey
+      : config.groqApiKey,
+    body.testMode ? "" : process.env.GROQ_API_KEY
+  );
+  const geminiKeys = parseApiKeys(
+    body.testMode && body.testApiKey !== undefined
       ? body.testApiKey
-      : config.geminiApiKey) ||
-    process.env.GEMINI_API_KEY ||
-    ""
-  ).trim();
-  if (!apiKey) {
+      : config.geminiApiKey,
+    body.testMode ? "" : process.env.GEMINI_API_KEY
+  );
+
+  if (groqKeys.length === 0 && geminiKeys.length === 0) {
     return Response.json(
       { ok: true, source: "local", reply: fallbackText },
       { status: 200, headers: CORS_HEADERS }
     );
   }
 
-  const model =
+  const primaryGroqModel =
+    (body.testMode && body.testGroqModel ? body.testGroqModel : config.groqModel) ||
+    "llama-3.3-70b-versatile";
+  const primaryGeminiModel =
     (body.testMode && body.testModel ? body.testModel : config.geminiModel) ||
     "gemini-flash-lite-latest";
+
+  const groqModels = Array.from(
+    new Set([
+      primaryGroqModel,
+      "llama-3.1-8b-instant",
+      "llama-3.3-70b-versatile",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+    ])
+  );
+  const geminiModels = Array.from(
+    new Set([
+      primaryGeminiModel,
+      "gemini-flash-lite-latest",
+      "gemini-2.5-flash",
+      "gemini-3.1-flash-lite",
+    ])
+  );
   const matchedConfigOfficer =
     typeof body.officerIndex === "number"
       ? config.officers[body.officerIndex]
@@ -723,7 +783,74 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join("\n");
 
-  const invokeGemini = async (targetModel: string, timeoutMs: number) => {
+  const sanitizeAiOutput = (text: string): string | null => {
+    let cleaned = text
+      .replace(/[*_`"#]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    cleaned = cleaned.replace(/^(wah+|waduh+|wih+|aduh+)[,!.\s]+/i, "").trim();
+    if (cleaned) {
+      cleaned = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+    }
+    const strippedMajorOnly = cleaned
+      .replace(/\b(bd|ak|ph|rpl|farmasi|dan|atau)\b/gi, "")
+      .replace(/[^a-zA-Z]/g, "");
+    if (!cleaned || cleaned.length < 18 || strippedMajorOnly.length < 10) {
+      return null;
+    }
+    return cleaned.slice(0, 220);
+  };
+
+  const invokeGroq = async (
+    key: string,
+    targetModel: string,
+    timeoutMs: number
+  ): Promise<{ status: number; reply?: string; error?: string }> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: targetModel,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.92,
+          max_tokens: 145,
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        return {
+          status: res.status,
+          error: `Groq HTTP ${res.status}: ${errText.slice(0, 120)}`,
+        };
+      }
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const rawReply = data.choices?.[0]?.message?.content || "";
+      const safe = sanitizeAiOutput(rawReply);
+      return { status: 200, reply: safe || undefined };
+    } catch (err) {
+      return {
+        status: 0,
+        error: `Groq ${err instanceof Error ? err.message : "Timeout"}`,
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  const invokeGemini = async (
+    key: string,
+    targetModel: string,
+    timeoutMs: number
+  ): Promise<{ status: number; reply?: string; error?: string }> => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const generationConfig: Record<string, unknown> = {
@@ -737,7 +864,7 @@ export async function POST(request: Request) {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
           targetModel
-        )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        )}:generateContent?key=${encodeURIComponent(key)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -748,75 +875,105 @@ export async function POST(request: Request) {
           }),
         }
       );
-      return res;
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        return {
+          status: res.status,
+          error: `Gemini HTTP ${res.status}: ${errText.slice(0, 120)}`,
+        };
+      }
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const rawReply = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const safe = sanitizeAiOutput(rawReply);
+      return { status: 200, reply: safe || undefined };
+    } catch (err) {
+      return {
+        status: 0,
+        error: `Gemini ${err instanceof Error ? err.message : "Timeout"}`,
+      };
     } finally {
       clearTimeout(timeout);
     }
   };
 
-  try {
-    const timeoutMs = body.testMode ? 9000 : 5000;
-    let res = await invokeGemini(model, timeoutMs);
+  // Build ordered failover attempts:
+  // "auto" & "groq" -> Groq first (ultra fast ~0.3s, 14.4k/day), failover to Gemini if filled!
+  // "gemini" -> Gemini first, failover to Groq if filled!
+  const providerOrder: Array<"groq" | "gemini"> =
+    providerMode === "gemini" ? ["gemini", "groq"] : ["groq", "gemini"];
 
-    if (res.status === 404 && model !== "gemini-flash-lite-latest") {
-      res = await invokeGemini("gemini-flash-lite-latest", timeoutMs);
+  const now = Date.now();
+  const timeoutMs = body.testMode ? 8000 : 4200;
+  const maxAttempts = body.testMode ? 6 : 4;
+  let attempts = 0;
+  let lastError = "";
+
+  for (const prov of providerOrder) {
+    const keys = prov === "groq" ? rotateKeys(groqKeys) : rotateKeys(geminiKeys);
+    const models = prov === "groq" ? groqModels : geminiModels;
+    if (keys.length === 0) continue;
+
+    for (const modelName of models) {
+      for (const key of keys) {
+        if (attempts >= maxAttempts) break;
+        const cacheId = `${prov}:${key.slice(-6)}:${modelName}`;
+        const blockedUntil = rateLimitedUntil.get(cacheId) ?? 0;
+        if (!body.testMode && blockedUntil > now) {
+          continue;
+        }
+
+        attempts += 1;
+        const result =
+          prov === "groq"
+            ? await invokeGroq(key, modelName, timeoutMs)
+            : await invokeGemini(key, modelName, timeoutMs);
+
+        if (result.status === 200 && result.reply) {
+          return Response.json(
+            {
+              ok: true,
+              source: prov,
+              activeModel: modelName,
+              reply: result.reply,
+            },
+            { status: 200, headers: CORS_HEADERS }
+          );
+        }
+
+        if (result.error) lastError = result.error;
+
+        if (result.status === 429) {
+          // Put this key+model on a 35s cooldown and immediately try next key or fallback model!
+          rateLimitedUntil.set(cacheId, Date.now() + 35_000);
+          continue;
+        }
+        if (result.status === 401 || result.status === 403) {
+          // Invalid/revoked key -> cool it down for 2 minutes & move to next key!
+          rateLimitedUntil.set(cacheId, Date.now() + 120_000);
+          continue;
+        }
+        if (result.status === 404) {
+          // Model deprecated/unavailable -> break inner key loop to try next fallback model!
+          break;
+        }
+      }
+      if (attempts >= maxAttempts) break;
     }
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      return Response.json(
-        {
-          ok: true,
-          source: "local-fallback",
-          reply: fallbackText,
-          geminiError: `HTTP ${res.status}: ${errText.slice(0, 140)}`,
-        },
-        { status: 200, headers: CORS_HEADERS }
-      );
-    }
-
-    const data = (await res.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-    let rawReply =
-      data.candidates?.[0]?.content?.parts?.[0]?.text
-        ?.replace(/[*_`"#]/g, "")
-        .replace(/\s+/g, " ")
-        .trim() || "";
-
-    // Strip any accidental repetitive "Wah/Waduh/Wih/Aduh" prefix if Gemini slips!
-    rawReply = rawReply
-      .replace(/^(wah+|waduh+|wih+|aduh+)[,!.\s]+/i, "")
-      .trim();
-    if (rawReply) {
-      rawReply = rawReply.charAt(0).toUpperCase() + rawReply.slice(1);
-    }
-
-    // Guard against overly dry/bare replies (e.g. just listing "AK, BD, PH, RPL, FARMASI" with no warm reaction!)
-    const strippedMajorOnly = rawReply
-      .replace(/\b(bd|ak|ph|rpl|farmasi|dan|atau)\b/gi, "")
-      .replace(/[^a-zA-Z]/g, "");
-    const isDryList = rawReply.length < 18 || strippedMajorOnly.length < 10;
-
-    return Response.json(
-      {
-        ok: true,
-        source: rawReply && !isDryList ? "gemini" : "local-fallback",
-        reply: rawReply && !isDryList ? rawReply.slice(0, 220) : fallbackText,
-      },
-      { status: 200, headers: CORS_HEADERS }
-    );
-  } catch (err) {
-    return Response.json(
-      {
-        ok: true,
-        source: "local-fallback",
-        reply: fallbackText,
-        geminiError: err instanceof Error ? err.message : "Timeout",
-      },
-      { status: 200, headers: CORS_HEADERS }
-    );
+    if (attempts >= maxAttempts) break;
   }
+
+  return Response.json(
+    {
+      ok: true,
+      source: "local-fallback",
+      reply: fallbackText,
+      providerError: lastError || "Semua kuota AI sedang limit",
+      geminiError: lastError || "Semua kuota AI sedang limit",
+    },
+    { status: 200, headers: CORS_HEADERS }
+  );
 }

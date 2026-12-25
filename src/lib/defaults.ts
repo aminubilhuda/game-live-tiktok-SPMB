@@ -119,6 +119,9 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   autoPromoText:
     "Eh gaes, yang di game ini simulasi seru-seruan ya! Buat kamu yang mau daftar asli ke {schoolName}, langsung scan QR di layar, buka {website}, atau klik link di bio!",
   aiEnabled: true,
+  aiProvider: "auto",
+  groqApiKey: "",
+  groqModel: "llama-3.3-70b-versatile",
   geminiApiKey: "",
   geminiModel: "gemini-flash-lite-latest",
   aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,

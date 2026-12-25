@@ -20,6 +20,7 @@ import {
   OFFICER_PROFILES,
 } from "@/lib/defaults";
 import type {
+  AiProviderMode,
   MajorConfig,
   OfficerGender,
   OfficerProfile,
@@ -288,11 +289,11 @@ export function SettingsModal({
           )}
 
           {tab === "ai" && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-[320px_1fr]">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-[360px_1fr]">
               <div className="space-y-3 rounded-xl border border-amber-400/30 bg-slate-950/75 p-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                    Koneksi Gemini AI
+                    Koneksi AI (Groq Gratis &amp; Gemini)
                   </h3>
                   <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold text-slate-200">
                     <input
@@ -307,9 +308,95 @@ export function SettingsModal({
                   </label>
                 </div>
 
+                {/* Provider Mode Switcher */}
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-400">
-                    Gemini API Key (Opsional, Tersimpan Lokal)
+                    Prioritas Provider (Auto-Failover saat Limit 429)
+                  </label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: "auto", label: "Auto ⚡" },
+                        { id: "groq", label: "Groq Gratis" },
+                        { id: "gemini", label: "Gemini" },
+                      ] as const
+                    ).map((p) => {
+                      const active = (draftConfig.aiProvider ?? "auto") === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              aiProvider: p.id as AiProviderMode,
+                            })
+                          }
+                          className={`rounded-lg border px-2 py-1.5 text-[11px] font-extrabold transition ${
+                            active
+                              ? "border-amber-400 bg-amber-400 text-stone-950 shadow"
+                              : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Groq AI Block (Recommended Free Tier: ~14,400 req/day, ~0.3s!) */}
+                <div className="space-y-2 rounded-lg border border-emerald-500/35 bg-emerald-950/20 p-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-extrabold text-emerald-300">
+                      ⚡ Groq API Key (Gratis 14.400/hari • ~0,3s)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKey((v) => !v)}
+                      className="text-[10px] font-bold text-slate-400 hover:text-white"
+                    >
+                      {showApiKey ? "Sembunyikan" : "Lihat Key"}
+                    </button>
+                  </div>
+                  <input
+                    type={showApiKey ? "text" : "password"}
+                    value={draftConfig.groqApiKey ?? ""}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, groqApiKey: e.target.value })
+                    }
+                    placeholder="gsk_... (bisa banyak key, pisah koma)"
+                    className="w-full rounded-lg border border-emerald-500/35 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
+                  />
+                  <select
+                    value={draftConfig.groqModel || "llama-3.3-70b-versatile"}
+                    onChange={(e) =>
+                      setDraftConfig({ ...draftConfig, groqModel: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-100 focus:border-emerald-400 focus:outline-none"
+                  >
+                    <option value="llama-3.3-70b-versatile">
+                      llama-3.3-70b-versatile (Paling Lucu &amp; Natural ~0,4s)
+                    </option>
+                    <option value="llama-3.1-8b-instant">
+                      llama-3.1-8b-instant (Kuota 14.400/hari &amp; ~0,25s)
+                    </option>
+                    <option value="meta-llama/llama-4-scout-17b-16e-instruct">
+                      llama-4-scout-17b (Cepat &amp; Cerdas)
+                    </option>
+                  </select>
+                  <p className="text-[10px] text-slate-400">
+                    Ambil key gratis tanpa kartu kredit di{" "}
+                    <span className="font-mono text-emerald-300">
+                      console.groq.com/keys
+                    </span>
+                  </p>
+                </div>
+
+                {/* Gemini AI Block (Multi-Key + Auto-Model Failover) */}
+                <div className="space-y-2 rounded-lg border border-sky-500/30 bg-sky-950/15 p-2.5">
+                  <label className="block text-[11px] font-extrabold text-sky-300">
+                    Gemini API Key (Bisa Multi-Key, Pisah Koma)
                   </label>
                   <div className="flex gap-1.5">
                     <input
@@ -318,13 +405,13 @@ export function SettingsModal({
                       onChange={(e) =>
                         setDraftConfig({ ...draftConfig, geminiApiKey: e.target.value })
                       }
-                      placeholder="AIzaSy... / AQ..."
-                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                      placeholder="AIzaSy... (bisa banyak key, pisah koma)"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-sky-400 focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowApiKey((v) => !v)}
-                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-slate-300 hover:text-white"
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-2 text-slate-300 hover:text-white"
                     >
                       {showApiKey ? (
                         <EyeOff className="h-3.5 w-3.5" />
@@ -333,18 +420,12 @@ export function SettingsModal({
                       )}
                     </button>
                   </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">
-                    Model Gemini
-                  </label>
                   <select
                     value={draftConfig.geminiModel || "gemini-flash-lite-latest"}
                     onChange={(e) =>
                       setDraftConfig({ ...draftConfig, geminiModel: e.target.value })
                     }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-100 focus:border-sky-400 focus:outline-none"
                   >
                     <option value="gemini-flash-lite-latest">
                       gemini-flash-lite-latest (Tercepat ~1,2s)
@@ -368,7 +449,7 @@ export function SettingsModal({
                       type="text"
                       value={aiTestQuestion}
                       onChange={(e) => setAiTestQuestion(e.target.value)}
-                      placeholder="Contoh: Jurusan apa saja kak?"
+                      placeholder="Contoh: bu saya mau bersekolah di sini"
                       className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
                     />
                     <button

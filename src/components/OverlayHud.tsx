@@ -306,9 +306,16 @@ export function OverlayHud({
                     <span className="text-[16px] font-black uppercase tracking-wider text-amber-300">
                       {applicant?.officerName || "Petugas SPMB"}
                     </span>
-                    {stage.aiReplySource === "gemini" && (
-                      <span className="rounded-full bg-sky-500/25 px-[8px] py-[1px] text-[12px] font-extrabold text-sky-300">
-                        Gemini AI
+                    {(stage.aiReplySource === "gemini" ||
+                      stage.aiReplySource === "groq") && (
+                      <span
+                        className={`rounded-full px-[8px] py-[1px] text-[12px] font-extrabold ${
+                          stage.aiReplySource === "groq"
+                            ? "bg-emerald-500/25 text-emerald-300"
+                            : "bg-sky-500/25 text-sky-300"
+                        }`}
+                      >
+                        {stage.aiReplySource === "groq" ? "Groq AI" : "Gemini AI"}
                       </span>
                     )}
                   </div>

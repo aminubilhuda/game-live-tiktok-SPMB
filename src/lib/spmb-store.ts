@@ -189,7 +189,17 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
         .slice(0, 260) || fallback.autoPromoText,
     aiEnabled:
       typeof raw.aiEnabled === "boolean" ? raw.aiEnabled : fallback.aiEnabled,
-    geminiApiKey: String(raw.geminiApiKey ?? "").trim().slice(0, 140),
+    aiProvider:
+      raw.aiProvider === "groq" ||
+      raw.aiProvider === "gemini" ||
+      raw.aiProvider === "auto"
+        ? raw.aiProvider
+        : fallback.aiProvider,
+    groqApiKey: String(raw.groqApiKey ?? "").trim().slice(0, 800),
+    groqModel:
+      String(raw.groqModel ?? fallback.groqModel).trim().slice(0, 80) ||
+      fallback.groqModel,
+    geminiApiKey: String(raw.geminiApiKey ?? "").trim().slice(0, 800),
     geminiModel:
       String(raw.geminiModel ?? fallback.geminiModel).trim().slice(0, 60) ||
       fallback.geminiModel,
