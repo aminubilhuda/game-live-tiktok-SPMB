@@ -68,7 +68,7 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - `🛸 UFO Alien` — adegan **Piring Terbang UFO** menyedot pendaftar dengan sinar traktor hijau lalu kabur ke angkasa.
   - `🎆 Nyalakan Kembang Api 3D!` — menembakkan kembang api warna-warni 3D ke langit (juga menyala otomatis saat **Gift VIP** atau **Streak Diterima ×3**!).
   - `Burst Like` — memunculkan partikel hati/bintang & menaikkan **Mood Petugas**.
-  - `Follow VIP ★` & `Gift VIP 🏆 +2` — memicu karakter VIP (Topi Toga Emas + Kacamata VIP + Hujan Piala/Mawar + Petugas Joget).
+  - `Follow VIP ★` & `Gift Karpet` — Follow memicu jalur VIP bertoga emas, sedangkan **Gift** membuka **Adegan Karpet Merah Sultan VIP** lengkap dengan karpet merah berlis emas yang terbentang otomatis, tiang tali beludru emas, lampu sorot, **10 avatar penonton bersorak-sorai** dengan lightstick & balon sorakan (`SULTAN!!`, `WOOHOO!!`), blitz kamera paparazzi, hujan piala/konfeti, kembang api 3D, dan efek suara sorak-sorai & tepuk tangan!
 - **Mode Petugas Panitia:**
   - **Normal ⚖️:** Mengikuti kepribadian asli 3 petugas (**Bu Ramah 😊** 80%, **Kak Teliti 🧐** 65%, **Pak Galak 😡** 45%) ditambah bonus dari **Mood Like** (hingga +18%).
   - **Galak 😡:** Peluang ditolak lebih tinggi (seru untuk memancing tawa & komentar ulang penonton).

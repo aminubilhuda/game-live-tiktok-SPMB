@@ -487,6 +487,11 @@ export default function StudioControlPage() {
     audioEngine.playFireworkBurst();
   }, []);
 
+  const handleRedCarpetStart = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playRedCarpetCheer();
+  }, []);
+
   const handleSetOfficerMode = async (mode: OfficerMode) => {
     audioEngine.unlock();
     await fetch("/api/config", {
@@ -1209,10 +1214,11 @@ export default function StudioControlPage() {
                   <button
                     type="button"
                     onClick={() => handleQuickTest("gift")}
-                    className="flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 py-1.5 text-[10px] font-black text-stone-950 shadow transition hover:brightness-105"
+                    title="Simulasi Gift VIP — Karpet Merah + Sorak Penonton + Kembang Api (+2)"
+                    className="flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-300 py-1.5 text-[10px] font-black text-stone-950 shadow transition hover:brightness-105"
                   >
                     <Gift className="h-3 w-3" />
-                    <span>Gift +2</span>
+                    <span>Gift Karpet</span>
                   </button>
                   <button
                     type="button"
@@ -1485,6 +1491,7 @@ export default function StudioControlPage() {
               onCageDrop={handleCageDrop}
               onUfoAbduct={handleUfoAbduct}
               onFirework={handleFirework}
+              onRedCarpetStart={handleRedCarpetStart}
               onStageChange={setStage}
               className="h-full w-full"
             />

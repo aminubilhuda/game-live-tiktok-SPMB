@@ -1057,7 +1057,8 @@ export function createChibiStudentMesh(
   majorColor: string,
   isVip: boolean,
   toonMap: THREE.DataTexture,
-  seed: number
+  seed: number,
+  isGiftSultan = false
 ): ChibiStudentParts {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
@@ -1285,13 +1286,47 @@ export function createChibiStudentMesh(
     panicFace.visible = expr === "panic";
   };
 
-  // VIP accessories: Golden Graduation Cap + Stylish VIP Sunglasses + Golden Aura Ring
+  // VIP accessories: Golden Royal Crown + Red-Gold Cape (for Gift Sultan!) OR Golden Toga Cap (for Follow VIP) + Sunglasses + Golden Aura Ring
   let auraRing: THREE.Mesh | null = null;
   if (isVip) {
-    const togaCap = createTogaCapMesh(toonMap, true);
-    togaCap.position.set(0, 0.32, 0);
-    togaCap.scale.setScalar(1.1);
-    head.add(togaCap);
+    if (isGiftSultan) {
+      // Majestic Royal Golden Crown for Gift Sultan!
+      const sultanCrown = createCrownMesh(toonMap);
+      // Hide the floating "#1" badge on the crown so Sultan's head & avatar look ultra clean
+      for (const child of sultanCrown.children) {
+        if (child instanceof THREE.Sprite) child.visible = false;
+      }
+      sultanCrown.position.set(0, 0.31, 0);
+      sultanCrown.scale.setScalar(0.86);
+      head.add(sultanCrown);
+
+      // Royal Crimson & Gold VIP Cape flowing behind backpack!
+      const capeMat = new THREE.MeshToonMaterial({
+        color: 0xdc2626,
+        emissive: 0x991b1b,
+        emissiveIntensity: 0.22,
+        side: THREE.DoubleSide,
+        gradientMap: toonMap,
+      });
+      const capeTrimMat = new THREE.MeshToonMaterial({
+        color: 0xfacc15,
+        emissive: 0xb45309,
+        emissiveIntensity: 0.3,
+        gradientMap: toonMap,
+      });
+      const cape = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.05), capeMat);
+      cape.position.set(0, 0.56, -0.44);
+      cape.rotation.x = 0.24;
+      const capeTrim = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.09, 0.07), capeTrimMat);
+      capeTrim.position.set(0, 0.23, -0.52);
+      capeTrim.rotation.x = 0.24;
+      bodyGroup.add(cape, capeTrim);
+    } else {
+      const togaCap = createTogaCapMesh(toonMap, true);
+      togaCap.position.set(0, 0.32, 0);
+      togaCap.scale.setScalar(1.1);
+      head.add(togaCap);
+    }
 
     // Cool VIP sunglasses (just like the reference VIP close-up!)
     const shadesMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
@@ -1308,7 +1343,7 @@ export function createChibiStudentMesh(
       opacity: 0.85,
       side: THREE.DoubleSide,
     });
-    auraRing = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.7, 24), auraMat);
+    auraRing = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.72, 24), auraMat);
     auraRing.rotation.x = -Math.PI / 2;
     auraRing.position.y = 0.04;
     root.add(auraRing);
@@ -1952,5 +1987,626 @@ export function createHeroOfficerMesh(
     shirtMat,
     applyPersonality,
     setExpression,
+  };
+}
+
+// ============================================================================
+// GIFT SULTAN RED CARPET GALA & CHEERING SPECTATOR CROWD RIG
+// ============================================================================
+
+function createRedCarpetTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+
+  // Rich Royal Crimson Velvet Base
+  const grad = ctx.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0, "#991b1b");
+  grad.addColorStop(0.14, "#dc2626");
+  grad.addColorStop(0.5, "#ef4444");
+  grad.addColorStop(0.86, "#dc2626");
+  grad.addColorStop(1, "#991b1b");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Double Gold Trim Borders along both edges
+  ctx.fillStyle = "#facc15";
+  ctx.fillRect(10, 0, 14, 512);
+  ctx.fillRect(232, 0, 14, 512);
+  ctx.fillStyle = "#fef08a";
+  ctx.fillRect(30, 0, 5, 512);
+  ctx.fillRect(221, 0, 5, 512);
+
+  // Subtle Royal Golden Star Emblems repeating down the center
+  ctx.fillStyle = "rgba(254, 240, 138, 0.36)";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `900 54px "Plus Jakarta Sans", system-ui, sans-serif`;
+  for (let y = 64; y < 512; y += 128) {
+    ctx.fillText("★", 128, y);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 3);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createCheerBubbleTexture(
+  label: string,
+  bgColor: string,
+  borderColor: string,
+  textColor = "#0f172a"
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 116;
+  const ctx = canvas.getContext("2d")!;
+
+  drawRoundedRect(ctx, 10, 8, 300, 74, 24);
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+
+  // Speech pointer
+  ctx.beginPath();
+  ctx.moveTo(146, 80);
+  ctx.lineTo(160, 106);
+  ctx.lineTo(174, 80);
+  ctx.closePath();
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(148, 75, 24, 9);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = textColor;
+  ctx.font = `900 30px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText(label, 160, 46, 276);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createCameraFlashTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 192;
+  canvas.height = 192;
+  const ctx = canvas.getContext("2d")!;
+  const cx = 96;
+  const cy = 96;
+
+  const rad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 90);
+  rad.addColorStop(0, "rgba(255, 255, 255, 1)");
+  rad.addColorStop(0.28, "rgba(254, 249, 195, 0.92)");
+  rad.addColorStop(0.65, "rgba(250, 204, 21, 0.32)");
+  rad.addColorStop(1, "rgba(250, 204, 21, 0)");
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, 192, 192);
+
+  // Crisp 4-point Hollywood starburst flare
+  ctx.fillStyle = "#ffffff";
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((i * Math.PI) / 4);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, i % 2 === 0 ? 84 : 52, i % 2 === 0 ? 7 : 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSpectatorAvatarTexture(
+  nickname: string,
+  accentColor: string,
+  avatarUrl?: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 220;
+  canvas.height = 148;
+  const ctx = canvas.getContext("2d")!;
+
+  const draw = (img?: HTMLImageElement | null) => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const cx = 110;
+    const cy = 48;
+    const r = 36;
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 6, 0, Math.PI * 2);
+    ctx.fillStyle = accentColor;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      const size = r * 2;
+      const sc = Math.max(size / img.naturalWidth, size / img.naturalHeight);
+      const dw = img.naturalWidth * sc;
+      const dh = img.naturalHeight * sc;
+      ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+    } else {
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `900 38px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.fillText((nickname.trim().charAt(0) || "P").toUpperCase(), cx, cy + 2);
+    }
+    ctx.restore();
+
+    drawRoundedRect(ctx, 18, 96, 184, 42, 21);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#facc15";
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `800 22px "Plus Jakarta Sans", system-ui, sans-serif`;
+    const clipped = nickname.length > 10 ? `${nickname.slice(0, 9)}…` : nickname;
+    ctx.fillText(clipped, 110, 118, 164);
+  };
+
+  draw(null);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+
+  const safeSrc = resolveAvatarSrc(avatarUrl);
+  if (safeSrc && typeof window !== "undefined") {
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      draw(img);
+      tex.needsUpdate = true;
+    };
+    img.src = safeSrc;
+  }
+
+  return tex;
+}
+
+export interface RedCarpetSpectator {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  avatarSprite: THREE.Sprite;
+  cheerSprite: THREE.Sprite;
+  baseZ: number;
+  side: -1 | 1;
+  phaseOffset: number;
+  accentColor: string;
+}
+
+export interface RedCarpetFlash {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  cooldown: number;
+  life: number;
+}
+
+export interface RedCarpetParadeRig {
+  group: THREE.Group;
+  carpetPivot: THREE.Group;
+  carpetRoll: THREE.Mesh;
+  stanchionPairs: Array<{ group: THREE.Group; z: number }>;
+  spectators: RedCarpetSpectator[];
+  spotlights: Array<{ cone: THREE.Mesh; mat: THREE.MeshBasicMaterial; baseX: number }>;
+  flashes: RedCarpetFlash[];
+  setSpectatorViewers: (
+    viewers: Array<{ nickname: string; avatarUrl?: string }>
+  ) => void;
+  dispose: () => void;
+}
+
+const SPECTATOR_SHIRT_COLORS = [
+  "#38bdf8",
+  "#f43f5e",
+  "#a855f7",
+  "#10b981",
+  "#f97316",
+  "#ec4899",
+  "#eab308",
+  "#6366f1",
+  "#14b8a6",
+  "#2563eb",
+];
+
+const LIGHTSTICK_COLORS = [
+  0xfacc15, 0x38bdf8, 0xf43f5e, 0x4ade80, 0xc084fc, 0xfb923c,
+];
+
+const CHEER_SPECS: Array<[string, string, string, string]> = [
+  ["SULTAN!! 👑", "#fef08a", "#ca8a04", "#1c1917"],
+  ["WOOHOO!! 🔥", "#ffffff", "#ef4444", "#991b1b"],
+  ["KEREN!! ✨", "#ecfdf5", "#10b981", "#065f46"],
+  ["GIFT VIP!! 🏆", "#fef3c7", "#d97706", "#78350f"],
+  ["MANTAP!! 👏", "#eff6ff", "#2563eb", "#1e3a8a"],
+  ["GACOR!! 🎉", "#fdf2f8", "#db2777", "#831843"],
+  ["AUTO LOLOS ⭐", "#f5f3ff", "#7c3aed", "#4c1d95"],
+];
+
+/**
+ * Builds the reusable Royal Red Carpet VIP Gala + 10 Cheering Spectators + Velvet Stanchions
+ * + Golden Stage Spotlights + Paparazzi Camera Flashes along the main walkway!
+ */
+export function createRedCarpetParadeRig(
+  toonMap: THREE.DataTexture
+): RedCarpetParadeRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const CARPET_START_Z = 8.55;
+  const CARPET_LEN = 7.4;
+
+  // 1. Plush Unrolling Royal Red Carpet anchored at z = 8.55 unrolling toward desk (z = 1.15)
+  const carpetTex = createRedCarpetTexture();
+  const carpetPivot = new THREE.Group();
+  carpetPivot.position.set(0, 0.095, CARPET_START_Z);
+  carpetPivot.scale.set(1, 1, 0.01);
+
+  const carpetMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1.82, 0.032, CARPET_LEN),
+    new THREE.MeshToonMaterial({ map: carpetTex, gradientMap: toonMap })
+  );
+  carpetMesh.position.set(0, 0, -CARPET_LEN / 2);
+  carpetMesh.receiveShadow = true;
+  carpetPivot.add(carpetMesh);
+  group.add(carpetPivot);
+
+  // Rolling Red-Gold Carpet Cylinder traveling along the leading edge as it unfurls!
+  const carpetRollMat = new THREE.MeshToonMaterial({
+    color: 0xdc2626,
+    emissive: 0x7f1d1d,
+    emissiveIntensity: 0.25,
+    gradientMap: toonMap,
+  });
+  const carpetRoll = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.18, 2.02, 16),
+    carpetRollMat
+  );
+  carpetRoll.rotation.z = Math.PI / 2;
+  carpetRoll.position.set(0, 0.24, CARPET_START_Z);
+  // Gold end-caps on the carpet roll
+  const goldMat = new THREE.MeshToonMaterial({
+    color: 0xfacc15,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.35,
+    gradientMap: toonMap,
+  });
+  const rollCapL = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 12), goldMat);
+  rollCapL.position.y = 0.99;
+  const rollCapR = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 12), goldMat);
+  rollCapR.position.y = -0.99;
+  carpetRoll.add(rollCapL, rollCapR);
+  group.add(carpetRoll);
+
+  // 2. Gold Stanchion Posts & Velvet Ropes along both sides of the Red Carpet
+  const stanchionPairs: Array<{ group: THREE.Group; z: number }> = [];
+  const stanchionZs = [7.9, 6.4, 4.9, 3.4, 1.9];
+  const ropeMat = new THREE.MeshToonMaterial({
+    color: 0xe11d48,
+    emissive: 0x9f1239,
+    emissiveIntensity: 0.2,
+    gradientMap: toonMap,
+  });
+
+  stanchionZs.forEach((sz, idx) => {
+    const pairGroup = new THREE.Group();
+    pairGroup.position.set(0, 0.06, sz);
+    pairGroup.scale.set(1, 0.001, 1);
+
+    for (const side of [-1, 1] as const) {
+      const px = side * 1.02;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.07, 10), goldMat);
+      base.position.set(px, 0.035, 0);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.72, 8), goldMat);
+      pole.position.set(px, 0.42, 0);
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), goldMat);
+      finial.position.set(px, 0.81, 0);
+      pairGroup.add(base, pole, finial);
+
+      // Velvet rope connecting forward to next stanchion
+      if (idx < stanchionZs.length - 1) {
+        const ropeSeg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.026, 0.026, 1.5, 8),
+          ropeMat
+        );
+        ropeSeg.rotation.x = Math.PI / 2;
+        ropeSeg.position.set(px, 0.65, -0.75);
+        pairGroup.add(ropeSeg);
+      }
+    }
+
+    group.add(pairGroup);
+    stanchionPairs.push({ group: pairGroup, z: sz });
+  });
+
+  // 3. Shared Comic Cheer Speech Bubble Textures (zero per-frame texture creation)
+  const cheerTextures = CHEER_SPECS.map(([label, bg, border, txt]) =>
+    createCheerBubbleTexture(label, bg, border, txt)
+  );
+
+  // 4. 10 Cheering Chibi Spectators lining Left & Right of the Red Carpet!
+  const spectators: RedCarpetSpectator[] = [];
+  const spectatorZs = [7.45, 6.2, 4.95, 3.7, 2.45];
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const smileRedMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
+  const pantsMat = new THREE.MeshToonMaterial({ color: 0x334155, gradientMap: toonMap });
+  const legGeo = new THREE.CapsuleGeometry(0.085, 0.22, 4, 8);
+  const armGeo = new THREE.CapsuleGeometry(0.07, 0.25, 4, 8);
+  const stickGeo = new THREE.CylinderGeometry(0.028, 0.022, 0.34, 8);
+
+  let specIdx = 0;
+  for (let row = 0; row < spectatorZs.length; row++) {
+    const sz = spectatorZs[row];
+    for (const side of [-1, 1] as const) {
+      const accentColor = SPECTATOR_SHIRT_COLORS[specIdx % SPECTATOR_SHIRT_COLORS.length];
+      const skinColor = SKIN_TONES[(specIdx + 1) % SKIN_TONES.length];
+      const hairColor = HAIR_COLORS[(specIdx * 2) % HAIR_COLORS.length];
+
+      const specRoot = new THREE.Group();
+      specRoot.position.set(side * 1.48, 0.05, sz + (side === 1 ? -0.16 : 0.12));
+      // Angle cheering fans toward the Red Carpet AND visibly toward the runway camera (-Z)!
+      specRoot.rotation.y = side === -1 ? Math.PI * 0.74 : -Math.PI * 0.74;
+      specRoot.scale.setScalar(0.001);
+
+      const bodyGroup = new THREE.Group();
+      specRoot.add(bodyGroup);
+
+      const shirtMat = new THREE.MeshToonMaterial({
+        color: new THREE.Color(accentColor),
+        gradientMap: toonMap,
+      });
+      const skinMat = new THREE.MeshToonMaterial({ color: skinColor, gradientMap: toonMap });
+      const hairMat = new THREE.MeshToonMaterial({ color: hairColor, gradientMap: toonMap });
+
+      const legL = new THREE.Mesh(legGeo, pantsMat);
+      legL.position.set(-0.11, 0.22, 0);
+      const legR = new THREE.Mesh(legGeo, pantsMat);
+      legR.position.set(0.11, 0.22, 0);
+      bodyGroup.add(legL, legR);
+
+      const torso = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.26, 0.48, 10),
+        shirtMat
+      );
+      torso.position.y = 0.6;
+      torso.castShadow = true;
+      bodyGroup.add(torso);
+
+      // Raised cheering arms holding glowing neon concert lightsticks!
+      const stickColor = LIGHTSTICK_COLORS[specIdx % LIGHTSTICK_COLORS.length];
+      const stickMat = new THREE.MeshBasicMaterial({ color: stickColor });
+
+      const leftArm = new THREE.Mesh(armGeo, shirtMat);
+      leftArm.position.set(-0.29, 0.72, 0.04);
+      leftArm.rotation.z = 2.4;
+      const stickL = new THREE.Mesh(stickGeo, stickMat);
+      stickL.position.set(0, -0.25, 0);
+      leftArm.add(stickL);
+
+      const rightArm = new THREE.Mesh(armGeo, shirtMat);
+      rightArm.position.set(0.29, 0.72, 0.04);
+      rightArm.rotation.z = -2.4;
+      const stickR = new THREE.Mesh(stickGeo, stickMat);
+      stickR.position.set(0, -0.25, 0);
+      rightArm.add(stickR);
+      bodyGroup.add(leftArm, rightArm);
+
+      // Joyful Chibi Head with ^ ^ excited eyes!
+      const head = new THREE.Group();
+      head.position.set(0, 1.15, 0);
+      bodyGroup.add(head);
+
+      const headSphere = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), skinMat);
+      headSphere.castShadow = true;
+      head.add(headSphere);
+
+      const hair = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+        hairMat
+      );
+      hair.position.set(0, 0.04, -0.02);
+      head.add(hair);
+
+      const arcEyeGeo = new THREE.TorusGeometry(0.048, 0.014, 6, 10, Math.PI);
+      const hEyeL = new THREE.Mesh(arcEyeGeo, eyeMat);
+      hEyeL.position.set(-0.11, 0.02, 0.305);
+      const hEyeR = new THREE.Mesh(arcEyeGeo, eyeMat);
+      hEyeR.position.set(0.11, 0.02, 0.305);
+      const cheerMouth = new THREE.Mesh(
+        new THREE.SphereGeometry(0.06, 8, 8),
+        smileRedMat
+      );
+      cheerMouth.position.set(0, -0.08, 0.295);
+      head.add(hEyeL, hEyeR, cheerMouth);
+
+      // Spectator Avatar Photo + Name Sprite
+      const initAvatarTex = createSpectatorAvatarTexture(
+        `Fans ${specIdx + 1}`,
+        accentColor
+      );
+      const avatarSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: initAvatarTex,
+          transparent: true,
+          depthTest: false,
+        })
+      );
+      avatarSprite.scale.set(0.76, 0.52, 1);
+      avatarSprite.position.set(0, 1.88, 0);
+      avatarSprite.renderOrder = 6;
+      specRoot.add(avatarSprite);
+
+      // Comic Cheer Speech Bubble popping overhead!
+      const cheerTex = cheerTextures[specIdx % cheerTextures.length];
+      const cheerSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: cheerTex,
+          transparent: true,
+          depthTest: false,
+        })
+      );
+      cheerSprite.scale.set(1.08, 0.4, 1);
+      cheerSprite.position.set(0, 2.38, 0);
+      cheerSprite.renderOrder = 9;
+      cheerSprite.visible = false;
+      specRoot.add(cheerSprite);
+
+      group.add(specRoot);
+      spectators.push({
+        root: specRoot,
+        bodyGroup,
+        leftArm,
+        rightArm,
+        avatarSprite,
+        cheerSprite,
+        baseZ: sz,
+        side,
+        phaseOffset: specIdx * 0.72,
+        accentColor,
+      });
+
+      specIdx++;
+    }
+  }
+
+  // 5. Two Sweeping Golden Stage Spotlight Cones shining onto the Sultan VIP!
+  const spotlights: Array<{
+    cone: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    baseX: number;
+  }> = [];
+  for (const sx of [-2.4, 2.4]) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.45, 7.6, 18, 1, true), mat);
+    cone.position.set(sx * 0.45, 3.8, 4.8);
+    cone.rotation.z = sx < 0 ? 0.32 : -0.32;
+    group.add(cone);
+    spotlights.push({ cone, mat, baseX: sx });
+  }
+
+  // 6. Paparazzi Starburst Camera Flash Sprites around the crowd!
+  const flashTex = createCameraFlashTexture();
+  const flashes: RedCarpetFlash[] = [];
+  const flashCoords: Array<[number, number, number]> = [
+    [-1.44, 1.45, 6.9],
+    [1.44, 1.55, 6.2],
+    [-1.46, 1.35, 5.1],
+    [1.46, 1.5, 4.3],
+    [-1.44, 1.45, 3.2],
+    [1.44, 1.4, 2.6],
+  ];
+  flashCoords.forEach(([fx, fy, fz], i) => {
+    const mat = new THREE.SpriteMaterial({
+      map: flashTex,
+      transparent: true,
+      opacity: 0,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(fx, fy, fz);
+    sprite.scale.set(1.15, 1.15, 1);
+    sprite.renderOrder = 11;
+    group.add(sprite);
+    flashes.push({
+      sprite,
+      mat,
+      cooldown: 0.12 + i * 0.17,
+      life: 0,
+    });
+  });
+
+  let dynamicAvatarTextures: THREE.Texture[] = spectators.map(
+    (s) => (s.avatarSprite.material as THREE.SpriteMaterial).map!
+  );
+
+  const setSpectatorViewers = (
+    viewers: Array<{ nickname: string; avatarUrl?: string }>
+  ) => {
+    const FALLBACK_NAMES = [
+      "Budi",
+      "Siti",
+      "Raka",
+      "Nadia",
+      "Fajar",
+      "Dina",
+      "Bayu",
+      "Ayu",
+      "Gilang",
+      "Putri",
+    ];
+    for (const oldTex of dynamicAvatarTextures) {
+      oldTex.dispose();
+    }
+    dynamicAvatarTextures = [];
+
+    spectators.forEach((spec, idx) => {
+      const v = viewers[idx];
+      const name = v?.nickname || FALLBACK_NAMES[idx % FALLBACK_NAMES.length];
+      const tex = createSpectatorAvatarTexture(name, spec.accentColor, v?.avatarUrl);
+      dynamicAvatarTextures.push(tex);
+      const mat = spec.avatarSprite.material as THREE.SpriteMaterial;
+      mat.map = tex;
+      mat.needsUpdate = true;
+    });
+  };
+
+  const dispose = () => {
+    carpetTex.dispose();
+    flashTex.dispose();
+    for (const t of cheerTextures) t.dispose();
+    for (const t of dynamicAvatarTextures) t.dispose();
+    dynamicAvatarTextures = [];
+  };
+
+  return {
+    group,
+    carpetPivot,
+    carpetRoll,
+    stanchionPairs,
+    spectators,
+    spotlights,
+    flashes,
+    setSpectatorViewers,
+    dispose,
   };
 }

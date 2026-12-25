@@ -546,6 +546,101 @@ class SpmbAudioEngine {
     this.playTone(880.0, 0.0, 0.28, "sine", 0.18);
     this.playTone(659.25, 0.16, 0.42, "sine", 0.2);
   }
+
+  /**
+   * Grand Red Carpet Gala SFX for Gift Sultan:
+   * Silky carpet unroll whoosh + golden chimes + lively stadium crowd cheering,
+   * rhythmic applause claps, celebratory cheer whoops & camera flash clicks!
+   */
+  public playRedCarpetCheer(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Silky Golden Carpet Unroll Rising Arpeggio (0.0s - 0.55s)
+    const unrollNotes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98];
+    unrollNotes.forEach((freq, i) => {
+      this.playTone(freq, i * 0.055, 0.24, "sine", 0.13);
+      this.playTone(freq * 0.5, i * 0.055, 0.2, "triangle", 0.07);
+    });
+
+    // 2. Warm Stadium Crowd Cheering Roar (dual vowel-formant filtered noise swell, 0.25s - 3.3s)
+    const cheerDur = 3.1;
+    const cheerLen = Math.floor(ctx.sampleRate * cheerDur);
+    const cheerBuf = ctx.createBuffer(1, cheerLen, ctx.sampleRate);
+    const cheerData = cheerBuf.getChannelData(0);
+    // Soft pink-ish filtered noise so crowd cheer sounds warm, never harsh!
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < cheerLen; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.95 * b2 + white * 0.048;
+      cheerData[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.08) * 1.9));
+    }
+
+    for (const [freq, q, peak] of [
+      [740, 1.4, 0.16],
+      [1480, 1.8, 0.11],
+    ] as Array<[number, number, number]>) {
+      const src = ctx.createBufferSource();
+      src.buffer = cheerBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(freq * 0.85, now + 0.22);
+      bp.frequency.linearRampToValueAtTime(freq * 1.15, now + 1.55);
+      bp.frequency.linearRampToValueAtTime(freq * 0.92, now + 3.25);
+      bp.Q.setValueAtTime(q, now + 0.22);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + 0.22);
+      g.gain.linearRampToValueAtTime(peak * this.volume, now + 0.72);
+      g.gain.setValueAtTime(peak * 0.92 * this.volume, now + 1.65);
+      g.gain.linearRampToValueAtTime(peak * 1.1 * this.volume, now + 2.05); // Superstar pose surge!
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 3.3);
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      src.start(now + 0.22);
+      src.stop(now + 3.32);
+    }
+
+    // 3. Rhythmic Energetic Crowd Hand-Clapping Bursts (24 staggered claps across 0.35s - 3.0s)
+    const clapLen = Math.floor(ctx.sampleRate * 0.045);
+    const clapBuf = ctx.createBuffer(1, clapLen, ctx.sampleRate);
+    const clapData = clapBuf.getChannelData(0);
+    for (let i = 0; i < clapLen; i++) {
+      clapData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / clapLen, 2.8);
+    }
+    for (let c = 0; c < 24; c++) {
+      const offset = 0.35 + c * 0.11 + (Math.random() * 0.045 - 0.02);
+      const src = ctx.createBufferSource();
+      src.buffer = clapBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(1050 + Math.random() * 750, now + offset);
+      bp.Q.setValueAtTime(1.6, now + offset);
+      const g = ctx.createGain();
+      const env = c > 18 ? (24 - c) / 6 : 1;
+      g.gain.setValueAtTime(
+        Math.max(0.0001, (0.11 + Math.random() * 0.07) * env * this.volume),
+        now + offset
+      );
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      src.start(now + offset);
+    }
+
+    // 4. Two Cheerful Crowd "WOOHOO!" Whistle Glides
+    this.playTone(680, 0.58, 0.24, "sine", 0.1, 1340);
+    this.playTone(820, 1.72, 0.26, "sine", 0.11, 1580);
+  }
 }
 
 export const audioEngine = new SpmbAudioEngine();

@@ -7,6 +7,7 @@ import {
   useRef,
 } from "react";
 import * as THREE from "three";
+import { buildDemoAvatarDataUri } from "@/lib/avatar";
 import {
   getOfficerForLane,
   OFFICER_PROFILES,
@@ -19,6 +20,7 @@ import {
   createIronCageMesh,
   createNametagTexture,
   createPowBurstTexture,
+  createRedCarpetParadeRig,
   createSchoolBoardTexture,
   createStarGeometry,
   createTogaCapMesh,
@@ -28,6 +30,7 @@ import {
   createUfoMesh,
   type ChibiStudentParts,
   type HeroOfficerParts,
+  type RedCarpetParadeRig,
   type UfoRig,
 } from "@/lib/three-helpers";
 import type {
@@ -54,6 +57,7 @@ export interface StageStatusSnapshot {
   aiReply: string | null;
   aiReplySource: string | null;
   acceptStreak: number;
+  redCarpetActive?: boolean;
 }
 
 export interface SpmbSceneHandle {
@@ -78,6 +82,7 @@ interface SpmbScene3DProps {
   onCageDrop?: () => void;
   onUfoAbduct?: () => void;
   onFirework?: () => void;
+  onRedCarpetStart?: (event: SpmbEvent) => void;
   onStageChange?: (snapshot: StageStatusSnapshot) => void;
   className?: string;
 }
@@ -121,6 +126,7 @@ interface ActiveApplicant {
   phase:
     | "approaching"
     | "vip_showcase"
+    | "red_carpet_parade"
     | "reviewing"
     | "accepted_transform"
     | "walking_to_crowd"
@@ -134,6 +140,7 @@ interface ActiveApplicant {
   aiDone: boolean;
   cageSlammed: boolean;
   ufoBeamStarted: boolean;
+  paradeSparkled: boolean;
   kickVx: number;
   kickVy: number;
   kickVz: number;
@@ -223,6 +230,12 @@ interface SceneRuntime {
   paused: boolean;
   ironCage: THREE.Group;
   ufoRig: UfoRig;
+  redCarpetRig: RedCarpetParadeRig;
+  redCarpetActive: boolean;
+  redCarpetProgress: number;
+  redCarpetFade: number;
+  redCarpetTime: number;
+  recentViewers: Array<{ nickname: string; avatarUrl?: string }>;
   cameraShake: number;
   curCamPos: THREE.Vector3;
   curLookAt: THREE.Vector3;
@@ -268,6 +281,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onCageDrop,
       onUfoAbduct,
       onFirework,
+      onRedCarpetStart,
       onStageChange,
       className,
     },
@@ -286,6 +300,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     const onCageDropRef = useRef(onCageDrop);
     const onUfoAbductRef = useRef(onUfoAbduct);
     const onFireworkRef = useRef(onFirework);
+    const onRedCarpetStartRef = useRef(onRedCarpetStart);
     const onStageChangeRef = useRef(onStageChange);
 
     useEffect(() => {
@@ -306,6 +321,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onCageDropRef.current = onCageDrop;
       onUfoAbductRef.current = onUfoAbduct;
       onFireworkRef.current = onFirework;
+      onRedCarpetStartRef.current = onRedCarpetStart;
       onStageChangeRef.current = onStageChange;
     }, [
       onApplicantAppear,
@@ -317,6 +333,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onCageDrop,
       onUfoAbduct,
       onFirework,
+      onRedCarpetStart,
       onStageChange,
     ]);
 
@@ -688,6 +705,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       ufoRig.group.visible = false;
       scene.add(ufoRig.group);
 
+      // Reusable Royal Red Carpet + 10 Cheering Spectators + Spotlights + Paparazzi Flashes Rig!
+      const redCarpetRig = createRedCarpetParadeRig(toonMap);
+      redCarpetRig.group.position.set(STUDENT_DESK_POS.x, 0, 0);
+      scene.add(redCarpetRig.group);
+
       // Reusable Particle Geometries & Comic Bursts
       const heartGeo = createHeartGeometry();
       const starGeo = createStarGeometry(0.22, 0.1);
@@ -716,6 +738,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           aiReply: rt.aiReply,
           aiReplySource: rt.aiReplySource,
           acceptStreak: rt.acceptStreak,
+          redCarpetActive: rt.redCarpetActive,
         });
       };
 
@@ -963,7 +986,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         }
       };
 
-      const spawnGiftOrRoseRain = (isRose: boolean, intensity = 26) => {
+      const spawnGiftOrRoseRain = (
+        isRose: boolean,
+        intensity = 26,
+        centerZ = 0,
+        centerX = 0
+      ) => {
         const confettiColors = [0xfacc15, 0xef4444, 0x3b82f6, 0x10b981, 0xa855f7, 0xf43f5e];
         for (let i = 0; i < intensity; i++) {
           if (rainItems.length > 85) {
@@ -982,13 +1010,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 gradientMap: toonMap,
               })
             );
-            obj.scale.setScalar(0.95 + Math.random() * 0.4);
+            obj.scale.setScalar(0.85 + Math.random() * 0.3);
           } else if (r < 0.32) {
             obj = createTrophyMesh(toonMap);
-            obj.scale.setScalar(0.9 + Math.random() * 0.35);
+            obj.scale.setScalar(0.75 + Math.random() * 0.25);
           } else if (r < 0.52) {
             obj = createTogaCapMesh(toonMap, Math.random() < 0.7);
-            obj.scale.setScalar(0.85 + Math.random() * 0.3);
+            obj.scale.setScalar(0.75 + Math.random() * 0.25);
           } else if (r < 0.74) {
             obj = new THREE.Mesh(
               starGeo,
@@ -999,7 +1027,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 gradientMap: toonMap,
               })
             );
-            obj.scale.setScalar(0.95 + Math.random() * 0.35);
+            obj.scale.setScalar(0.8 + Math.random() * 0.28);
           } else {
             const c = confettiColors[Math.floor(Math.random() * confettiColors.length)];
             obj = new THREE.Mesh(
@@ -1009,9 +1037,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
 
           obj.position.set(
-            (Math.random() - 0.5) * 4.8,
-            5.5 + Math.random() * 3.8,
-            (Math.random() - 0.5) * 4.2
+            centerX + (Math.random() - 0.5) * 4.0,
+            5.2 + Math.random() * 3.4,
+            centerZ + (Math.random() - 0.5) * 3.2
           );
           scene.add(obj);
           rainItems.push({
@@ -1041,13 +1069,24 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const isVip = event.isVip;
 
         const seed = rt.entitySeed++;
+        const isGiftSultan = event.type === "gift";
         const outfitColor =
           matchedMajor?.color ??
           GUEST_OUTFIT_COLORS[seed % GUEST_OUTFIT_COLORS.length];
         const badgeCode = matchedMajor?.code ?? "TAMU";
 
-        const parts = createChibiStudentMesh(outfitColor, isVip, toonMap, seed);
-        parts.root.position.set(STUDENT_DESK_POS.x, 0, isVip ? 5.2 : STUDENT_SPAWN_Z);
+        const parts = createChibiStudentMesh(
+          outfitColor,
+          isVip,
+          toonMap,
+          seed,
+          isGiftSultan
+        );
+        parts.root.position.set(
+          STUDENT_DESK_POS.x,
+          0,
+          isGiftSultan ? 7.8 : isVip ? 5.2 : STUDENT_SPAWN_Z
+        );
         parts.root.rotation.y = Math.PI; // Walking toward desk (-Z)
 
         const texturesToDispose: THREE.Texture[] = [];
@@ -1107,13 +1146,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           decision: resolvedDecision,
           rejectionStyle: resolvedStyle,
           officerIndex: assignedOfficerIdx,
-          phase: isVip ? "vip_showcase" : "approaching",
+          phase: isGiftSultan
+            ? "red_carpet_parade"
+            : isVip
+              ? "vip_showcase"
+              : "approaching",
           timer: 0,
           walkPhase: 0,
           transformed: false,
           aiDone: false,
           cageSlammed: false,
           ufoBeamStarted: false,
+          paradeSparkled: false,
           kickVx: 0,
           kickVy: 0,
           kickVz: 0,
@@ -1121,12 +1165,79 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           texturesToDispose,
         };
 
-        if (isVip) {
-          parts.root.position.set(0.0, 0, 2.2);
-          parts.root.rotation.y = 0; // Face camera proudly during VIP close-up!
-          spawnGiftOrRoseRain(event.type === "follow", event.type === "gift" ? 30 : 16);
-          if (event.type === "gift") {
-            spawnFireworkBurst();
+        if (isGiftSultan) {
+          // === GRAND RED CARPET GALA & CHEERING VIEWER CROWD! ===
+          const FALLBACK_FANS = [
+            "Rina",
+            "Budi",
+            "Siti",
+            "Raka",
+            "Nadia",
+            "Fajar",
+            "Dina",
+            "Bayu",
+            "Ayu",
+            "Gilang",
+          ];
+          const FAN_PALETTES: Array<[string, string]> = [
+            ["#38bdf8", "#0284c7"],
+            ["#f43f5e", "#be123c"],
+            ["#a855f7", "#6d28d9"],
+            ["#10b981", "#047857"],
+            ["#f97316", "#c2410c"],
+            ["#ec4899", "#be185d"],
+            ["#eab308", "#a16207"],
+            ["#6366f1", "#4338ca"],
+            ["#14b8a6", "#0f766e"],
+            ["#2563eb", "#1d4ed8"],
+          ];
+          const spectatorList: Array<{ nickname: string; avatarUrl?: string }> = [];
+          const usedNames = new Set<string>([
+            (event.nickname || event.uniqueId).toLowerCase(),
+          ]);
+          for (const rv of rt.recentViewers) {
+            const key = rv.nickname.toLowerCase();
+            if (usedNames.has(key)) continue;
+            usedNames.add(key);
+            spectatorList.push(rv);
+            if (spectatorList.length >= 10) break;
+          }
+          let fbIdx = 0;
+          while (spectatorList.length < 10) {
+            const fanName = FALLBACK_FANS[fbIdx % FALLBACK_FANS.length];
+            const [c1, c2] = FAN_PALETTES[fbIdx % FAN_PALETTES.length];
+            spectatorList.push({
+              nickname: fanName,
+              avatarUrl: buildDemoAvatarDataUri(
+                fanName,
+                c1,
+                c2,
+                "#1e293b",
+                "#ffdfc4",
+                fbIdx % 2 === 0
+              ),
+            });
+            fbIdx++;
+          }
+          rt.redCarpetRig.setSpectatorViewers(spectatorList);
+          rt.redCarpetActive = true;
+          rt.redCarpetProgress = 0.02;
+          rt.redCarpetFade = 0.05;
+          rt.redCarpetTime = 0;
+          rt.redCarpetRig.group.visible = true;
+          rt.officerState = "dancing";
+          rt.officerTimer = 0;
+          parts.setExpression("happy");
+          // Rain trophies & confetti directly over the Red Carpet runway (z = 5.6), safely away from the camera lens!
+          spawnGiftOrRoseRain(false, 28, 5.6, STUDENT_DESK_POS.x);
+          spawnFireworkBurst();
+          onRedCarpetStartRef.current?.(event);
+        } else {
+          rt.redCarpetActive = false;
+          if (isVip) {
+            parts.root.position.set(0.0, 0, 2.2);
+            parts.root.rotation.y = 0; // Face camera proudly during VIP close-up!
+            spawnGiftOrRoseRain(event.type === "follow", 18);
           }
         }
 
@@ -1162,6 +1273,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         paused: false,
         ironCage,
         ufoRig,
+        redCarpetRig,
+        redCarpetActive: false,
+        redCarpetProgress: 0,
+        redCarpetFade: 0,
+        redCarpetTime: 0,
+        recentViewers: [],
         cameraShake: 0,
         curCamPos: idleCamPos.clone(),
         curLookAt: idleLookAt.clone(),
@@ -1189,7 +1306,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           emitStageSnapshot(
             runtime.active.event,
             runtime.active.phase === "approaching" ||
-              runtime.active.phase === "vip_showcase"
+              runtime.active.phase === "vip_showcase" ||
+              runtime.active.phase === "red_carpet_parade"
               ? "approaching"
               : runtime.active.phase === "reviewing"
                 ? "reviewing"
@@ -1268,6 +1386,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
           runtime.ironCage.visible = false;
           runtime.ufoRig.group.visible = false;
+          runtime.redCarpetActive = false;
+          runtime.redCarpetProgress = 0;
+          runtime.redCarpetFade = 0;
+          runtime.redCarpetRig.group.visible = false;
+          runtime.recentViewers.length = 0;
           runtime.passCounter = 0;
           runtime.acceptStreak = 0;
           runtime.acceptedPassEvent = null;
@@ -1284,6 +1407,22 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           emitStageSnapshot(null, "idle");
         },
         enqueueEvent: (event: SpmbEvent, cfg: SchoolConfig) => {
+          // Record real viewers so their names & avatars appear cheering along the Red Carpet!
+          const viewerName = (event.nickname || event.uniqueId || "").trim();
+          if (viewerName) {
+            const idx = runtime.recentViewers.findIndex(
+              (v) => v.nickname.toLowerCase() === viewerName.toLowerCase()
+            );
+            if (idx >= 0) runtime.recentViewers.splice(idx, 1);
+            runtime.recentViewers.unshift({
+              nickname: viewerName,
+              avatarUrl: event.avatarUrl,
+            });
+            if (runtime.recentViewers.length > 24) {
+              runtime.recentViewers.pop();
+            }
+          }
+
           if (event.type === "like") {
             spawnLikeBurst(event.likeCount ?? 5);
             return;
@@ -1309,7 +1448,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             emitStageSnapshot(
               runtime.active.event,
               runtime.active.phase === "approaching" ||
-                runtime.active.phase === "vip_showcase"
+                runtime.active.phase === "vip_showcase" ||
+                runtime.active.phase === "red_carpet_parade"
                 ? "approaching"
                 : runtime.active.phase === "reviewing"
                   ? "reviewing"
@@ -1394,6 +1534,32 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             desiredLookAt.set(sp.x + 0.1, 1.22, sp.z - 0.5);
             desiredFov = 48;
             camSpeed = 5.5;
+          } else if (act.phase === "red_carpet_parade") {
+            // === HOLLYWOOD RED CARPET RUNWAY CAMERA ===
+            // Phase A (0 - 2.95s): Clean symmetrical runway premiere shot looking straight down the Red Carpet
+            // at the Sultan VIP walking toward the camera with 10 cheering spectators lining BOTH sides!
+            const sp = act.parts.root.position;
+            if (act.timer < 2.95) {
+              const glide = Math.min(1, act.timer / 2.95);
+              desiredCamPos.set(
+                STUDENT_DESK_POS.x + 0.1 * (1 - glide),
+                THREE.MathUtils.lerp(2.82, 2.55, glide),
+                THREE.MathUtils.lerp(-0.85, -0.35, glide)
+              );
+              desiredLookAt.set(
+                STUDENT_DESK_POS.x,
+                1.78,
+                THREE.MathUtils.clamp(sp.z, 3.8, 6.8)
+              );
+              desiredFov = 54;
+              camSpeed = act.timer < 0.35 ? 9.5 : 5.2;
+            } else {
+              // Phase B (2.95 - 3.65s): Smooth cinematic swing to classic over-the-shoulder desk view!
+              desiredCamPos.set(-3.05, 2.58, 5.15);
+              desiredLookAt.set(0.05, 1.32, 0.15);
+              desiredFov = 48;
+              camSpeed = 5.5;
+            }
           } else if (act.phase === "vip_showcase") {
             // Shot 5: Comfortable hero medium-close shot on VIP student + Golden Toga + Aura + raining roses/trophies!
             const sp = act.parts.root.position;
@@ -1511,6 +1677,135 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           runtime.redButtonPress = Math.max(0, runtime.redButtonPress - dt * 3.5);
         }
         redButtonMesh.position.y = 1.24 - runtime.redButtonPress * 0.07;
+
+        // === ANIMATE RED CARPET GALA, VELVET STANCHIONS, CHEERING CROWD, SPOTLIGHTS & FLASHES ===
+        if (runtime.redCarpetActive || runtime.redCarpetFade > 0.005) {
+          const rig = runtime.redCarpetRig;
+          rig.group.visible = true;
+          runtime.redCarpetTime += dt;
+
+          if (runtime.redCarpetActive) {
+            runtime.redCarpetProgress = Math.min(
+              1,
+              runtime.redCarpetProgress + dt / 0.85
+            );
+            runtime.redCarpetFade = Math.min(1, runtime.redCarpetFade + dt * 2.8);
+          } else {
+            runtime.redCarpetFade = Math.max(0, runtime.redCarpetFade - dt * 1.9);
+            runtime.redCarpetProgress = Math.max(
+              0.01,
+              runtime.redCarpetProgress - dt * 1.6
+            );
+            if (runtime.redCarpetFade <= 0.005) {
+              rig.group.visible = false;
+            }
+          }
+
+          const easedUnroll = 1 - Math.pow(1 - runtime.redCarpetProgress, 2.2);
+          rig.carpetPivot.scale.z = Math.max(0.01, easedUnroll);
+
+          // Spinning carpet roll stays locked to the unrolling front edge then vanishes cleanly!
+          const leadingZ = 8.55 - 7.4 * easedUnroll;
+          rig.carpetRoll.position.z = leadingZ;
+          rig.carpetRoll.rotation.x -= dt * 16;
+          const rollScale =
+            runtime.redCarpetActive && easedUnroll < 0.98
+              ? Math.max(0.05, 1 - easedUnroll * 0.65)
+              : 0.001;
+          rig.carpetRoll.scale.set(rollScale, 1, rollScale);
+          rig.carpetRoll.visible = runtime.redCarpetActive && easedUnroll < 0.98;
+
+          // Velvet-rope gold stanchions pop up right as the carpet reaches them
+          for (const pair of rig.stanchionPairs) {
+            const revealed = leadingZ <= pair.z + 0.35;
+            const targetSy = revealed ? runtime.redCarpetFade : 0.001;
+            pair.group.scale.y = THREE.MathUtils.lerp(
+              pair.group.scale.y,
+              Math.max(0.001, targetSy),
+              Math.min(1, dt * 11)
+            );
+          }
+
+          // 10 Cheering Spectators jump, wave glowing lightsticks & pop comic cheer bubbles!
+          // Once camera swings to the Officer Desk view (timer >= 2.9s or reviewing+), gracefully clear
+          // spectators so they NEVER block the desk, AI reply, Uniform Transform, or Kartu Pelajar!
+          const showRunwayCrowd =
+            runtime.redCarpetActive &&
+            act?.phase === "red_carpet_parade" &&
+            act.timer < 2.92;
+          const rtNow = runtime.redCarpetTime;
+          const superstarSurge =
+            act?.phase === "red_carpet_parade" &&
+            act.timer >= 1.75 &&
+            act.timer <= 2.75
+              ? 1.45
+              : 1.0;
+
+          for (let si = 0; si < rig.spectators.length; si++) {
+            const spec = rig.spectators[si];
+            const unlocked = showRunwayCrowd && leadingZ <= spec.baseZ + 0.85;
+            const targetSc = unlocked ? runtime.redCarpetFade : 0.001;
+            const curSc = THREE.MathUtils.lerp(
+              spec.root.scale.x,
+              Math.max(0.001, targetSc),
+              Math.min(1, dt * (unlocked ? 10 : 14))
+            );
+            spec.root.scale.setScalar(curSc);
+            spec.root.visible = curSc > 0.03;
+
+            const beat = rtNow * 9.5 + spec.phaseOffset;
+            spec.bodyGroup.position.y = Math.abs(Math.sin(beat)) * 0.25 * superstarSurge;
+            spec.leftArm.rotation.z = 2.35 + Math.sin(beat * 1.6) * 0.42;
+            spec.rightArm.rotation.z = -2.35 - Math.cos(beat * 1.6) * 0.42;
+
+            // Staggered comic cheer speech bubbles popping up cleanly over fans!
+            const cheerWave = Math.sin(rtNow * 2.1 + spec.phaseOffset * 1.4);
+            const showCheer = unlocked && cheerWave > 0.15;
+            spec.cheerSprite.visible = showCheer;
+            if (showCheer) {
+              const popSc = 0.95 + Math.sin(beat) * 0.08;
+              spec.cheerSprite.scale.set(1.08 * popSc, 0.4 * popSc, 1);
+              spec.cheerSprite.position.y = 2.38 + Math.abs(Math.sin(beat)) * 0.12;
+            }
+          }
+
+          // Golden Stage Spotlights sweep & track the Gift Sultan (subtle warm theatrical glow)
+          const targetSpotlightZ =
+            act?.phase === "red_carpet_parade"
+              ? act.parts.root.position.z
+              : STUDENT_DESK_POS.z;
+          for (let li = 0; li < rig.spotlights.length; li++) {
+            const spLight = rig.spotlights[li];
+            spLight.cone.position.z = THREE.MathUtils.lerp(
+              spLight.cone.position.z,
+              targetSpotlightZ,
+              Math.min(1, dt * 4.5)
+            );
+            spLight.cone.rotation.z =
+              (spLight.baseX < 0 ? 0.3 : -0.3) +
+              Math.sin(rtNow * 2.6 + li * Math.PI) * 0.14;
+            spLight.mat.opacity =
+              (showRunwayCrowd ? 0.13 : 0.06) * runtime.redCarpetFade;
+          }
+
+          // Paparazzi Camera Flashes strobing brightly around the cheering crowd!
+          for (const fl of rig.flashes) {
+            if (fl.life > 0) {
+              fl.life = Math.max(0, fl.life - dt * 5.2);
+              fl.mat.opacity = fl.life * (showRunwayCrowd ? runtime.redCarpetFade : 0);
+              const s = 0.75 + fl.life * 0.85;
+              fl.sprite.scale.set(s, s, 1);
+            } else if (showRunwayCrowd && easedUnroll > 0.35) {
+              fl.cooldown -= dt;
+              if (fl.cooldown <= 0) {
+                fl.life = 1.0;
+                fl.cooldown = 0.25 + Math.random() * 0.65;
+              }
+            } else {
+              fl.mat.opacity = 0;
+            }
+          }
+        }
 
         // Animate Accepted Putih Abu-Abu Crowd behind Officer (joyful idle bounce!)
         for (const c of crowd) {
@@ -1707,6 +2002,79 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               emitStageSnapshot(act.event, "reviewing");
               onReviewStartRef.current?.(act.event);
             }
+          } else if (act.phase === "red_carpet_parade") {
+            // === GRAND GIFT SULTAN RED CARPET WALK & SUPERSTAR POSE! ===
+            if (act.parts.auraRing) {
+              act.parts.auraRing.rotation.z = elapsed * 4.2;
+            }
+
+            if (act.timer < 0.78) {
+              // 0.0 - 0.78s: Stand proudly at entrance raising arms while Red Carpet unrolls!
+              act.parts.root.position.set(STUDENT_DESK_POS.x, 0, 7.75);
+              act.parts.root.rotation.y = Math.PI;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 8)) * 0.18;
+              act.parts.leftArm.rotation.set(0, 0, 2.35 + Math.sin(act.timer * 10) * 0.2);
+              act.parts.rightArm.rotation.set(0, 0, -2.35 - Math.sin(act.timer * 10) * 0.2);
+            } else if (act.timer < 1.8) {
+              // 0.78 - 1.8s: Regal confident strut down the Red Carpet (z = 7.75 -> 4.45)!
+              const walkP = (act.timer - 0.78) / 1.02;
+              act.parts.root.position.z = THREE.MathUtils.lerp(7.75, 4.45, walkP);
+              act.parts.root.rotation.y = Math.PI;
+              act.walkPhase += dt * 11;
+              const swing = Math.sin(act.walkPhase) * 0.55;
+              act.parts.leftLeg.rotation.x = swing;
+              act.parts.rightLeg.rotation.x = -swing;
+              act.parts.leftArm.rotation.set(-swing * 0.6, 0, 0.35);
+              act.parts.rightArm.rotation.set(swing * 0.6, 0, -0.35);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.16;
+            } else if (act.timer < 2.65) {
+              // 1.8 - 2.65s: Mid-Runway Superstar 360° Twirl, Wave & Golden Sparkle Burst!
+              const poseP = (act.timer - 1.8) / 0.85;
+              if (!act.paradeSparkled) {
+                act.paradeSparkled = true;
+                spawnSparkles(
+                  act.parts.root.position.x,
+                  1.15,
+                  act.parts.root.position.z,
+                  true
+                );
+                spawnGiftOrRoseRain(false, 16, 5.4, STUDENT_DESK_POS.x);
+              }
+              act.parts.leftLeg.rotation.x = 0;
+              act.parts.rightLeg.rotation.x = 0;
+              act.parts.root.rotation.y = Math.PI + poseP * Math.PI * 2;
+              act.parts.bodyGroup.position.y = Math.sin(poseP * Math.PI) * 0.62;
+              act.parts.leftArm.rotation.set(0, 0, 2.45);
+              act.parts.rightArm.rotation.set(0, 0, -2.45);
+            } else if (act.timer < 3.65) {
+              // 2.65 - 3.65s: Final regal walk straight to Officer's desk (z = 4.45 -> 1.55)!
+              const finalP = (act.timer - 2.65) / 1.0;
+              act.parts.root.position.z = THREE.MathUtils.lerp(
+                4.45,
+                STUDENT_DESK_POS.z,
+                finalP
+              );
+              act.parts.root.rotation.y = Math.PI;
+              act.walkPhase += dt * 11.5;
+              const swing = Math.sin(act.walkPhase) * 0.55;
+              act.parts.leftLeg.rotation.x = swing;
+              act.parts.rightLeg.rotation.x = -swing;
+              act.parts.leftArm.rotation.set(-swing * 0.55, 0, 0.3);
+              act.parts.rightArm.rotation.set(swing * 0.55, 0, -0.3);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.15;
+            } else {
+              // Arrived triumphantly at the desk -> Officer dances & praises Sultan via AI TTS!
+              act.parts.root.position.copy(STUDENT_DESK_POS);
+              act.parts.root.rotation.y = Math.PI - 0.35;
+              act.parts.leftLeg.rotation.x = 0;
+              act.parts.rightLeg.rotation.x = 0;
+              act.phase = "reviewing";
+              act.timer = 0;
+              runtime.officerState = "dancing";
+              runtime.officerTimer = 0;
+              emitStageSnapshot(act.event, "reviewing");
+              onReviewStartRef.current?.(act.event);
+            }
           } else if (act.phase === "vip_showcase") {
             // Brief charismatic close-up on VIP student wearing Golden Toga + Sunglasses!
             act.parts.root.rotation.y = Math.sin(act.timer * 4.5) * 0.2;
@@ -1867,6 +2235,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               });
 
               runtime.active = null;
+              runtime.redCarpetActive = false;
               runtime.aiReply = null;
               runtime.aiReplySource = null;
               runtime.officerState = "idle";
@@ -1910,6 +2279,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               scene.remove(act.parts.root);
               disposeTextures(act.texturesToDispose);
               runtime.active = null;
+              runtime.redCarpetActive = false;
               runtime.aiReply = null;
               runtime.aiReplySource = null;
               runtime.officerState = "idle";
@@ -1965,6 +2335,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               scene.remove(act.parts.root);
               disposeTextures(act.texturesToDispose);
               runtime.active = null;
+              runtime.redCarpetActive = false;
               runtime.aiReply = null;
               runtime.aiReplySource = null;
               runtime.officerState = "idle";
@@ -2025,6 +2396,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               scene.remove(act.parts.root);
               disposeTextures(act.texturesToDispose);
               runtime.active = null;
+              runtime.redCarpetActive = false;
               runtime.aiReply = null;
               runtime.aiReplySource = null;
               if (runtime.pendingEvents.length === 0) {
@@ -2138,6 +2510,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         cancelAnimationFrame(animId);
         resizeObserver.disconnect();
         runtime.clearEntities();
+        runtime.redCarpetRig.dispose();
         runtimeRef.current = null;
         heartGeo.dispose();
         starGeo.dispose();

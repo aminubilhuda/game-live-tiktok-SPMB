@@ -345,6 +345,11 @@ export default function OverlayPage() {
     audioEngine.playFireworkBurst();
   }, []);
 
+  const handleRedCarpetStart = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playRedCarpetCheer();
+  }, []);
+
   return (
     <main className="fixed inset-0 h-dvh w-screen overflow-hidden bg-sky-300">
       {/* 100% Full-Bleed Clean 3D Canvas */}
@@ -361,6 +366,7 @@ export default function OverlayPage() {
         onCageDrop={handleCageDrop}
         onUfoAbduct={handleUfoAbduct}
         onFirework={handleFirework}
+        onRedCarpetStart={handleRedCarpetStart}
         onStageChange={setStage}
         className="h-full w-full"
       />
