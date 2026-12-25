@@ -7,6 +7,7 @@ import {
   type SpmbSceneHandle,
   type StageStatusSnapshot,
 } from "@/components/SpmbScene3D";
+import { fetchAiOfficerReply, type AiReplyResult } from "@/lib/ai-client";
 import { audioEngine } from "@/lib/audio-engine";
 import { ttsEngine } from "@/lib/tts-engine";
 import type { SpmbEvent } from "@/lib/types";
@@ -18,6 +19,9 @@ const INITIAL_STAGE: StageStatusSnapshot = {
   queueCount: 0,
   acceptedPassEvent: null,
   acceptedPassNumber: 0,
+  aiReply: null,
+  aiReplySource: null,
+  acceptStreak: 0,
 };
 
 export default function OverlayPage() {
@@ -29,6 +33,7 @@ export default function OverlayPage() {
   );
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const aiPromisesRef = useRef<Map<string, Promise<AiReplyResult>>>(new Map());
 
   // Audio in /overlay is OFF by default so it doesn't echo when `/` is open.
   // Enable selectively via ?audio=1 (enables SFX, TTS & BGM) or ?sfx=1 / ?tts=1 / ?bgm=1.
@@ -84,13 +89,17 @@ export default function OverlayPage() {
       else if (event.type === "follow") audioEngine.playFollowArpeggio();
       else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
-    if (audioFlagsRef.current.tts && !event.majorId) {
-      ttsEngine.speakUnmatchedComment(event);
+
+    if (audioFlagsRef.current.tts && !event.majorId && event.type === "comment") {
+      void fetchAiOfficerReply(event).then((res) => {
+        if (res.reply) ttsEngine.enqueueText(res.reply, 1, false);
+      });
     }
   }, []);
 
   const handleReset = useCallback(() => {
     sceneRef.current?.clearEntities();
+    aiPromisesRef.current.clear();
     setStage(INITIAL_STAGE);
     setVipBannerEvent(null);
     setQuotaBannerMajorName(null);
@@ -101,10 +110,24 @@ export default function OverlayPage() {
     onReset: handleReset,
   });
 
+  // Pre-fetch AI Officer reply while student walks down the sidewalk so it's instant at the desk!
   const handleApplicantAppear = useCallback((event: SpmbEvent) => {
-    if (audioFlagsRef.current.tts) {
+    const promise = fetchAiOfficerReply(event);
+    aiPromisesRef.current.set(event.id, promise);
+  }, []);
+
+  // Right when student reaches desk -> show AI Officer reply bubble, speak via TTS (if enabled), then signal scene to execute verdict!
+  const handleReviewStart = useCallback(async (event: SpmbEvent) => {
+    const pending = aiPromisesRef.current.get(event.id) ?? fetchAiOfficerReply(event);
+    aiPromisesRef.current.delete(event.id);
+    const result = await pending;
+    if (result.reply) {
+      sceneRef.current?.setActiveAiReply(event.id, result.reply, result.source);
+      await ttsEngine.speakAiReplyAndWait(result.reply);
+    } else if (audioFlagsRef.current.tts) {
       ttsEngine.speakApplicantIntro(event);
     }
+    sceneRef.current?.completeActiveAiReply(event.id);
   }, []);
 
   const handleStamp = useCallback((isVip: boolean) => {
@@ -113,19 +136,32 @@ export default function OverlayPage() {
     else audioEngine.playStampChime();
   }, []);
 
-  const handleTransform = useCallback((event: SpmbEvent) => {
+  const handleTransform = useCallback(() => {
     if (audioFlagsRef.current.sfx) audioEngine.playUniformTransform();
-    if (audioFlagsRef.current.tts) ttsEngine.speakApplicantAccepted(event);
   }, []);
 
-  const handleReject = useCallback((event: SpmbEvent) => {
+  const handleReject = useCallback(() => {
     if (audioFlagsRef.current.sfx) audioEngine.playRejectBuzzer();
-    if (audioFlagsRef.current.tts) ttsEngine.speakApplicantRejected(event);
   }, []);
 
   const handleKick = useCallback(() => {
     if (!audioFlagsRef.current.sfx) return;
     audioEngine.playCartoonKick();
+  }, []);
+
+  const handleCageDrop = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playCageDrop();
+  }, []);
+
+  const handleUfoAbduct = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playUfoAbduct();
+  }, []);
+
+  const handleFirework = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playFireworkBurst();
   }, []);
 
   return (
@@ -136,15 +172,19 @@ export default function OverlayPage() {
         config={config}
         stats={stats}
         onApplicantAppear={handleApplicantAppear}
+        onReviewStart={handleReviewStart}
         onStamp={handleStamp}
         onTransform={handleTransform}
         onReject={handleReject}
         onKick={handleKick}
+        onCageDrop={handleCageDrop}
+        onUfoAbduct={handleUfoAbduct}
+        onFirework={handleFirework}
         onStageChange={setStage}
         className="h-full w-full"
       />
 
-      {/* Minimalist Reference-Style 1080×1920 HUD */}
+      {/* Minimalist Reference-Style 1080×1920 HUD with Website Link & AI Bubble */}
       <OverlayHud
         config={config}
         stats={stats}

@@ -11,6 +11,10 @@ export interface SchoolConfig {
   schoolName: string;
   boardTitle: string;
   tiktokHandle: string;
+  schoolWebsite: string;
+  aiEnabled: boolean;
+  geminiApiKey: string;
+  geminiModel: string;
   majors: MajorConfig[];
 }
 
@@ -21,6 +25,8 @@ export type VipLaneType = "prestasi" | "beasiswa" | null;
 export type OfficerMode = "normal" | "galak" | "baik";
 
 export type RegistrationDecision = "accepted" | "rejected" | null;
+
+export type RejectionStyle = "kick" | "cage" | "ufo";
 
 export interface OfficerProfile {
   index: number;
@@ -44,6 +50,7 @@ export interface SpmbEvent {
   isVip: boolean;
   vipType: VipLaneType;
   decision: RegistrationDecision;
+  rejectionStyle?: RejectionStyle | null;
   officerIndex?: number | null;
   officerName?: string | null;
   pointsAwarded: number;
@@ -96,5 +103,6 @@ export interface IncomingTikTokPayload {
   diamonds?: number | string;
   majorId?: string;
   forceDecision?: "accepted" | "rejected";
+  forceRejectionStyle?: RejectionStyle;
   source?: string;
 }

@@ -61,8 +61,11 @@ Buka **`http://localtest.me:3000`** di browser Anda.
 - **Mode Demo Otomatis (`Stop` / `Santai` / `Ramai` / `Viral`):** Simulasi pendaftar otomatis untuk mengetes tampilan sebelum Live.
 - **Tombol Tes Interaksi:**
   - `+BD`, `+AK`, `+PH`, `+RPL`, `+FARMASI` — tes komentar pendaftar per jurusan.
-  - `👔 Tes Diterima` — langsung memicu adegan diterima + seragam berubah **Putih Abu-Abu SMK** + **Kartu Pelajar SPMB**.
-  - `🥾 Tes Ditendang` — langsung memicu adegan petugas menekan tombol merah, melompat menendang (`POW!`), dan siswa melesat ke langit.
+  - `👔 Diterima` — langsung memicu adegan diterima + seragam berubah **Putih Abu-Abu SMK** + **Kartu Pelajar SPMB**.
+  - `🥾 Tendang` — adegan petugas melompat menendang (`POW!`) dan siswa melesat ke langit.
+  - `⛓️ Penjara` — adegan **Kerangkeng Penjara Besi** jatuh dari langit mengurung pendaftar lalu amblas ke lantai.
+  - `🛸 UFO Alien` — adegan **Piring Terbang UFO** menyedot pendaftar dengan sinar traktor hijau lalu kabur ke angkasa.
+  - `🎆 Nyalakan Kembang Api 3D!` — menembakkan kembang api warna-warni 3D ke langit (juga menyala otomatis saat **Gift VIP** atau **Streak Diterima ×3**!).
   - `Burst Like` — memunculkan partikel hati/bintang & menaikkan **Mood Petugas**.
   - `Follow VIP ★` & `Gift VIP 🏆 +2` — memicu karakter VIP (Topi Toga Emas + Kacamata VIP + Hujan Piala/Mawar + Petugas Joget).
 - **Mode Petugas Panitia:**
@@ -76,7 +79,10 @@ Buka **`http://localtest.me:3000`** di browser Anda.
 
 ### Panel Kanan (Statistik & Kustomisasi)
 - **Tab Statistik & Log:** Memantau jumlah siswa **Masuk**, **Tendang**, **Likes**, **VIP ★**, **Gift 🏆**, progres kuota 5 jurusan, tombol **Reset Sesi**, dan log komentar real-time.
-- **Tab Kustomisasi:** Mengubah **Nama Sekolah**, **Judul Papan 3D**, **Handle TikTok**, serta kode, nama, warna, kuota, dan kata kunci untuk 5 jurusan. Klik **Simpan & Sinkron** — perubahan langsung tersimpan di `data/spmb-config.json` dan otomatis berubah di `/overlay`.
+- **Tab Kustomisasi:**
+  - Mengubah **Nama Sekolah**, **Judul Papan 3D**, **Link Website Sekolah** (langsung tampil sebagai badge resmi `🌐` di bagian atas layar `/overlay` dan di **Kartu Pelajar SPMB**), **Handle TikTok**, serta kode, nama, warna, kuota, dan kata kunci untuk 5 jurusan.
+  - **AI Petugas Jawab Komen (Gemini):** Aktifkan agar setiap pendaftar yang maju ke loket langsung dijawab komentarnya secara otomatis oleh petugas (tampil di balon dialog komik + dibacakan TTS Bahasa Indonesia) **sebelum** masuk ke adegan keputusan berikutnya. Anda bisa memasukkan **Gemini API Key** (didapat gratis dari [aistudio.google.com](https://aistudio.google.com/apikey)) dan memilih model (default `gemini-2.5-flash`), atau biarkan kosong untuk memakai **AI Petugas Lokal Cerdas** otomatis tanpa API key. Gunakan tombol **`Tes AI`** untuk menguji responnya.
+  - Klik **Simpan & Sinkron** — perubahan langsung tersimpan aman di file lokal `data/spmb-config.json` (tidak ikut ter-push ke GitHub) dan otomatis sinkron ke `/overlay`.
 
 ---
 

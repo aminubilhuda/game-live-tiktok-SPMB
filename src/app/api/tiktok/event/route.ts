@@ -54,6 +54,12 @@ function normalizeEnvelope(raw: Record<string, unknown>): IncomingTikTokPayload 
       raw.forceDecision === "accepted" || raw.forceDecision === "rejected"
         ? raw.forceDecision
         : undefined,
+    forceRejectionStyle:
+      raw.forceRejectionStyle === "kick" ||
+      raw.forceRejectionStyle === "cage" ||
+      raw.forceRejectionStyle === "ufo"
+        ? raw.forceRejectionStyle
+        : undefined,
   };
 }
 
@@ -80,6 +86,12 @@ export async function GET(request: Request) {
       sp.get("forceDecision") === "accepted" ||
       sp.get("forceDecision") === "rejected"
         ? (sp.get("forceDecision") as "accepted" | "rejected")
+        : undefined,
+    forceRejectionStyle:
+      sp.get("forceRejectionStyle") === "kick" ||
+      sp.get("forceRejectionStyle") === "cage" ||
+      sp.get("forceRejectionStyle") === "ufo"
+        ? (sp.get("forceRejectionStyle") as "kick" | "cage" | "ufo")
         : undefined,
   };
 

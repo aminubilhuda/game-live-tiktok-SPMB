@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  Bot,
   Crown,
   ExternalLink,
+  Eye,
+  EyeOff,
   Flame,
   Gift,
+  Globe,
   Heart,
   MessageSquare,
   Music,
@@ -31,6 +35,7 @@ import {
   type SpmbSceneHandle,
   type StageStatusSnapshot,
 } from "@/components/SpmbScene3D";
+import { fetchAiOfficerReply, type AiReplyResult } from "@/lib/ai-client";
 import { audioEngine } from "@/lib/audio-engine";
 import { computeOfficerAcceptRate, OFFICER_PROFILES } from "@/lib/defaults";
 import { generateDemoPayload } from "@/lib/demo-data";
@@ -40,6 +45,7 @@ import { ttsEngine, type TtsVoiceInfo } from "@/lib/tts-engine";
 import type {
   MajorConfig,
   OfficerMode,
+  RejectionStyle,
   SchoolConfig,
   SpmbEvent,
 } from "@/lib/types";
@@ -60,6 +66,9 @@ const INITIAL_STAGE: StageStatusSnapshot = {
   queueCount: 0,
   acceptedPassEvent: null,
   acceptedPassNumber: 0,
+  aiReply: null,
+  aiReplySource: null,
+  acceptStreak: 0,
 };
 
 export default function StudioControlPage() {
@@ -93,11 +102,16 @@ export default function StudioControlPage() {
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Customization draft form
+  // Customization draft form + AI test state
   const [draftConfig, setDraftConfig] = useState<SchoolConfig | null>(null);
   const [keywordInputs, setKeywordInputs] = useState<Record<string, string>>({});
   const [savingConfig, setSavingConfig] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<string | null>(null);
+
+  const aiPromisesRef = useRef<Map<string, Promise<AiReplyResult>>>(new Map());
 
   const sfxRef = useRef(sfxEnabled);
   const ttsRef = useRef(ttsEnabled);
@@ -193,14 +207,19 @@ export default function StudioControlPage() {
       else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
 
-    if (ttsRef.current && !event.majorId) {
-      // Only read unmatched general comments immediately; major/VIP applicants are spoken in 1:1 sync when they appear on 3D stage!
-      ttsEngine.speakUnmatchedComment(event);
+    if (ttsRef.current && !event.majorId && event.type === "comment") {
+      // Unmatched general comment / question -> answer via AI Officer when TTS is free!
+      void fetchAiOfficerReply(event).then((res) => {
+        if (res.reply && ttsRef.current) {
+          ttsEngine.enqueueText(res.reply, 1, false);
+        }
+      });
     }
   }, []);
 
   const handleReset = useCallback(() => {
     sceneRef.current?.clearEntities();
+    aiPromisesRef.current.clear();
     setStage(INITIAL_STAGE);
     setVipBannerEvent(null);
     setQuotaBannerMajorName(null);
@@ -259,10 +278,24 @@ export default function StudioControlPage() {
     return () => clearInterval(timer);
   }, [demoMode, postSimulatedEvent]);
 
+  // Pre-fetch AI Officer reply the moment student starts walking up so zero lag at desk!
   const handleApplicantAppear = useCallback((event: SpmbEvent) => {
-    if (ttsRef.current) {
+    const promise = fetchAiOfficerReply(event);
+    aiPromisesRef.current.set(event.id, promise);
+  }, []);
+
+  // Right when student arrives at desk: display AI Officer reply bubble, speak via TTS, then advance scene!
+  const handleReviewStart = useCallback(async (event: SpmbEvent) => {
+    const pending = aiPromisesRef.current.get(event.id) ?? fetchAiOfficerReply(event);
+    aiPromisesRef.current.delete(event.id);
+    const result = await pending;
+    if (result.reply) {
+      sceneRef.current?.setActiveAiReply(event.id, result.reply, result.source);
+      await ttsEngine.speakAiReplyAndWait(result.reply);
+    } else if (ttsRef.current) {
       ttsEngine.speakApplicantIntro(event);
     }
+    sceneRef.current?.completeActiveAiReply(event.id);
   }, []);
 
   const handleStamp = useCallback((isVip: boolean) => {
@@ -271,19 +304,32 @@ export default function StudioControlPage() {
     else audioEngine.playStampChime();
   }, []);
 
-  const handleTransform = useCallback((event: SpmbEvent) => {
+  const handleTransform = useCallback(() => {
     if (sfxRef.current) audioEngine.playUniformTransform();
-    if (ttsRef.current) ttsEngine.speakApplicantAccepted(event);
   }, []);
 
-  const handleReject = useCallback((event: SpmbEvent) => {
+  const handleReject = useCallback(() => {
     if (sfxRef.current) audioEngine.playRejectBuzzer();
-    if (ttsRef.current) ttsEngine.speakApplicantRejected(event);
   }, []);
 
   const handleKick = useCallback(() => {
     if (!sfxRef.current) return;
     audioEngine.playCartoonKick();
+  }, []);
+
+  const handleCageDrop = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playCageDrop();
+  }, []);
+
+  const handleUfoAbduct = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playUfoAbduct();
+  }, []);
+
+  const handleFirework = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playFireworkBurst();
   }, []);
 
   const handleSetOfficerMode = async (mode: OfficerMode) => {
@@ -298,12 +344,49 @@ export default function StudioControlPage() {
   const handleQuickTest = async (
     type: "comment" | "like" | "follow" | "gift",
     majorId?: string,
-    forceDecision?: "accepted" | "rejected"
+    forceDecision?: "accepted" | "rejected",
+    forceRejectionStyle?: RejectionStyle
   ) => {
     const payload = generateDemoPayload(config.majors, type, majorId);
-    await postSimulatedEvent(
-      forceDecision ? { ...payload, forceDecision } : payload
-    );
+    await postSimulatedEvent({
+      ...payload,
+      ...(forceDecision ? { forceDecision } : {}),
+      ...(forceRejectionStyle ? { forceRejectionStyle } : {}),
+    });
+  };
+
+  const handleTestAiConnection = async () => {
+    setTestingAi(true);
+    setAiTestResult(null);
+    try {
+      const res = await fetch("/api/ai/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          testMode: true,
+          nickname: "Operator",
+          officerName: "Bu Ramah 😊",
+          testApiKey: draftConfig?.geminiApiKey,
+          testModel: draftConfig?.geminiModel,
+        }),
+      });
+      const data = (await res.json()) as {
+        source?: string;
+        reply?: string;
+        geminiError?: string;
+      };
+      const tag =
+        data.source === "gemini"
+          ? "✅ Gemini API Aktif"
+          : data.geminiError
+            ? `⚠️ Fallback Lokal (${data.geminiError})`
+            : "ℹ️ Mode Balasan Lokal (API Key kosong)";
+      setAiTestResult(`${tag}: “${data.reply || ""}”`);
+    } catch {
+      setAiTestResult("Gagal menghubungi endpoint /api/ai/reply");
+    } finally {
+      setTestingAi(false);
+    }
   };
 
   const handleCustomCommentSubmit = async (e: React.FormEvent) => {
@@ -606,14 +689,39 @@ export default function StudioControlPage() {
                 onClick={() => handleQuickTest("comment", "bd", "accepted")}
                 className="flex items-center justify-center gap-1 rounded-xl border border-emerald-500/50 bg-emerald-600/20 px-2 py-2 text-[11px] font-extrabold text-emerald-200 transition hover:bg-emerald-600/35"
               >
-                <span>👔 Tes Diterima</span>
+                <span>👔 Diterima</span>
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickTest("comment", "rpl", "rejected")}
+                onClick={() => handleQuickTest("comment", "rpl", "rejected", "kick")}
                 className="flex items-center justify-center gap-1 rounded-xl border border-rose-500/50 bg-rose-600/20 px-2 py-2 text-[11px] font-extrabold text-rose-200 transition hover:bg-rose-600/35"
               >
-                <span>🥾 Tes Ditendang</span>
+                <span>🥾 Tendang</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickTest("comment", "ph", "rejected", "cage")}
+                className="flex items-center justify-center gap-1 rounded-xl border border-orange-500/50 bg-orange-600/20 px-2 py-2 text-[11px] font-extrabold text-orange-200 transition hover:bg-orange-600/35"
+              >
+                <span>⛓️ Penjara</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickTest("comment", "farmasi", "rejected", "ufo")}
+                className="flex items-center justify-center gap-1 rounded-xl border border-teal-500/50 bg-teal-600/20 px-2 py-2 text-[11px] font-extrabold text-teal-200 transition hover:bg-teal-600/35"
+              >
+                <span>🛸 UFO Alien</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.unlock();
+                  setAudioUnlocked(true);
+                  sceneRef.current?.triggerFireworks();
+                }}
+                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-purple-400/50 bg-purple-600/20 px-3 py-1.5 text-[11px] font-extrabold text-purple-200 transition hover:bg-purple-600/35"
+              >
+                <span>🎆 Nyalakan Kembang Api 3D!</span>
               </button>
             </div>
           </section>
@@ -923,10 +1031,14 @@ export default function StudioControlPage() {
                 config={config}
                 stats={stats}
                 onApplicantAppear={handleApplicantAppear}
+                onReviewStart={handleReviewStart}
                 onStamp={handleStamp}
                 onTransform={handleTransform}
                 onReject={handleReject}
                 onKick={handleKick}
+                onCageDrop={handleCageDrop}
+                onUfoAbduct={handleUfoAbduct}
+                onFirework={handleFirework}
                 onStageChange={setStage}
                 className="h-full w-full"
               />
@@ -1133,7 +1245,11 @@ export default function StudioControlPage() {
                                 : evt.type === "like"
                                   ? `❤️ +${evt.likeCount ?? 1}`
                                   : evt.majorCode && evt.decision === "rejected"
-                                    ? `🥾 DITENDANG ${evt.majorCode}`
+                                    ? evt.rejectionStyle === "cage"
+                                      ? `⛓️ PENJARA ${evt.majorCode}`
+                                      : evt.rejectionStyle === "ufo"
+                                        ? `🛸 UFO ${evt.majorCode}`
+                                        : `🥾 TENDANG ${evt.majorCode}`
                                     : evt.majorCode
                                       ? `✅ MASUK ${evt.majorCode}`
                                       : "KOMEN UMUM"}
@@ -1221,6 +1337,113 @@ export default function StudioControlPage() {
                         className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
                       />
                     </div>
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-sky-300">
+                        <Globe className="h-3 w-3" />
+                        <span>Link Website Sekolah (Tampil di Overlay &amp; Kartu)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={draftConfig.schoolWebsite ?? ""}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            schoolWebsite: e.target.value,
+                          })
+                        }
+                        placeholder="spmb.smkabdinegaratuban.sch.id"
+                        className="w-full rounded-lg border border-sky-500/40 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-sky-200 focus:border-sky-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* AI Petugas Otomatis (Gemini API) */}
+                  <div className="space-y-2 rounded-xl border border-amber-400/30 bg-slate-950/75 p-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                        <Bot className="h-3.5 w-3.5" />
+                        AI Petugas Jawab Komen (Gemini)
+                      </h3>
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={draftConfig.aiEnabled ?? true}
+                          onChange={(e) =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              aiEnabled: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 accent-amber-400"
+                        />
+                        <span>{draftConfig.aiEnabled ? "ON" : "OFF"}</span>
+                      </label>
+                    </div>
+                    <p className="text-[10px] leading-snug text-slate-400">
+                      Petugas otomatis membalas komentar penonton sebelum eksekusi adegan.
+                      Isi Gemini API Key agar balasan makin cerdas (tersimpan lokal, aman
+                      tidak ikut push ke GitHub). Kosongkan untuk memakai balasan lokal.
+                    </p>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-400">
+                        Gemini API Key (Opsional)
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type={showApiKey ? "text" : "password"}
+                          value={draftConfig.geminiApiKey ?? ""}
+                          onChange={(e) =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              geminiApiKey: e.target.value,
+                            })
+                          }
+                          placeholder="AIzaSy... (opsional)"
+                          className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-amber-400 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowApiKey((v) => !v)}
+                          className="rounded-lg border border-slate-700 bg-slate-800 px-2 text-slate-300 hover:text-white"
+                          title={showApiKey ? "Sembunyikan API Key" : "Tampilkan API Key"}
+                        >
+                          {showApiKey ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <select
+                        value={draftConfig.geminiModel || "gemini-2.5-flash"}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            geminiModel: e.target.value,
+                          })
+                        }
+                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 font-mono text-[11px] text-slate-100 focus:border-amber-400 focus:outline-none"
+                      >
+                        <option value="gemini-2.5-flash">gemini-2.5-flash (Cepat)</option>
+                        <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Ultra Cepat)</option>
+                        <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleTestAiConnection}
+                        disabled={testingAi}
+                        className="rounded-lg border border-amber-400/50 bg-amber-400/15 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-50"
+                      >
+                        {testingAi ? "Mengetes..." : "Tes AI"}
+                      </button>
+                    </div>
+                    {aiTestResult && (
+                      <p className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] leading-snug text-slate-200">
+                        {aiTestResult}
+                      </p>
+                    )}
                   </div>
 
                   {/* 5 Majors Editor */}

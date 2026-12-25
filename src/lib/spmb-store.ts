@@ -10,6 +10,7 @@ import type {
   MajorConfig,
   OfficerMode,
   RegistrationDecision,
+  RejectionStyle,
   SchoolConfig,
   SessionStats,
   SpmbEvent,
@@ -115,6 +116,17 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
         .trim()
         .replace(/^@+/, "")
         .slice(0, 40) || fallback.tiktokHandle,
+    schoolWebsite:
+      String(raw.schoolWebsite ?? fallback.schoolWebsite)
+        .trim()
+        .replace(/^https?:\/\//i, "")
+        .slice(0, 90) || fallback.schoolWebsite,
+    aiEnabled:
+      typeof raw.aiEnabled === "boolean" ? raw.aiEnabled : fallback.aiEnabled,
+    geminiApiKey: String(raw.geminiApiKey ?? "").trim().slice(0, 140),
+    geminiModel:
+      String(raw.geminiModel ?? fallback.geminiModel).trim().slice(0, 60) ||
+      fallback.geminiModel,
     majors,
   };
 }
@@ -308,6 +320,15 @@ function resolveMajorForVip(
   return majors[idx];
 }
 
+export function getPublicConfig(config: SchoolConfig): SchoolConfig {
+  // Keep API key available locally on localhost dashboard, or mask if needed; since this is a strictly local studio tool, return config cleanly
+  return config;
+}
+
+export function getRawSchoolConfig(): SchoolConfig {
+  return getStore().config;
+}
+
 export function getSnapshot(): SseSnapshot {
   const store = getStore();
   return {
@@ -399,6 +420,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
   let isVip = false;
   let vipType: "prestasi" | "beasiswa" | null = null;
   let decision: RegistrationDecision = null;
+  let rejectionStyle: RejectionStyle | null = null;
   let officerIndex: number | null = null;
   let officerName: string | null = null;
   let pointsAwarded = 0;
@@ -462,9 +484,19 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
           quotaReachedMajorId = selectedMajor.id;
         }
       } else {
-        // Rejected & kicked! Does NOT increase major count or totalRegistered
+        // Rejected! Pick hilarious rejection scene (kick / cage / ufo)
         stats.totalRejected += 1;
         pointsAwarded = 0;
+        const styles: RejectionStyle[] = ["kick", "cage", "ufo"];
+        if (
+          raw.forceRejectionStyle === "kick" ||
+          raw.forceRejectionStyle === "cage" ||
+          raw.forceRejectionStyle === "ufo"
+        ) {
+          rejectionStyle = raw.forceRejectionStyle;
+        } else {
+          rejectionStyle = styles[Math.floor(Math.random() * styles.length)];
+        }
       }
     }
   } else if (type === "like") {
@@ -525,6 +557,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     isVip,
     vipType,
     decision,
+    rejectionStyle,
     officerIndex,
     officerName,
     pointsAwarded,

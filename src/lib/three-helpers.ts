@@ -726,6 +726,170 @@ export function createTogaCapMesh(
   return g;
 }
 
+export function createJailSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d")!;
+
+  drawRoundedRect(ctx, 8, 8, 304, 80, 18);
+  ctx.fillStyle = "#e11d48";
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = "#fef08a";
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 44px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("⛓️ PENJARA!", 160, 50);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Heavy cartoon iron prison cage that drops from the sky onto rejected students! */
+export function createIronCageMesh(toonMap: THREE.DataTexture): THREE.Group {
+  const g = new THREE.Group();
+  const ironMat = new THREE.MeshToonMaterial({
+    color: 0x475569,
+    gradientMap: toonMap,
+  });
+  const darkIronMat = new THREE.MeshToonMaterial({
+    color: 0x1e293b,
+    gradientMap: toonMap,
+  });
+
+  const w = 1.5;
+  const h = 2.35;
+
+  // Heavy top & bottom square frames
+  const topRoof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.18, w + 0.16), darkIronMat);
+  topRoof.position.y = h;
+  g.add(topRoof);
+
+  const botBase = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.12, w + 0.14), darkIronMat);
+  botBase.position.y = 0.06;
+  g.add(botBase);
+
+  // Vertical iron prison bars on all 4 sides
+  const barGeo = new THREE.CylinderGeometry(0.048, 0.048, h, 8);
+  const offsets = [-0.68, -0.34, 0, 0.34, 0.68];
+  for (const off of offsets) {
+    for (const side of [-0.68, 0.68]) {
+      const b1 = new THREE.Mesh(barGeo, ironMat);
+      b1.position.set(off, h / 2, side);
+      b1.castShadow = true;
+      g.add(b1);
+
+      if (Math.abs(off) < 0.65) {
+        const b2 = new THREE.Mesh(barGeo, ironMat);
+        b2.position.set(side, h / 2, off);
+        b2.castShadow = true;
+        g.add(b2);
+      }
+    }
+  }
+
+  // Bold red PENJARA sign on top front of cage
+  const signTex = createJailSignTexture();
+  const signMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1.45, 0.44, 0.12),
+    new THREE.MeshBasicMaterial({ map: signTex })
+  );
+  signMesh.position.set(0, h + 0.34, 0.62);
+  g.add(signMesh);
+
+  return g;
+}
+
+export interface UfoRig {
+  group: THREE.Group;
+  beamMesh: THREE.Mesh;
+  beamMat: THREE.MeshBasicMaterial;
+  lightsRing: THREE.Group;
+}
+
+/** Cartoon 3D Flying Saucer UFO with glowing green tractor beam! */
+export function createUfoMesh(toonMap: THREE.DataTexture): UfoRig {
+  const group = new THREE.Group();
+
+  const hullMat = new THREE.MeshToonMaterial({
+    color: 0xcbd5e1,
+    gradientMap: toonMap,
+  });
+  const rimMat = new THREE.MeshToonMaterial({
+    color: 0x475569,
+    gradientMap: toonMap,
+  });
+  const domeMat = new THREE.MeshToonMaterial({
+    color: 0x34d399,
+    emissive: 0x059669,
+    emissiveIntensity: 0.45,
+    transparent: true,
+    opacity: 0.82,
+    gradientMap: toonMap,
+  });
+
+  // Main saucer disc
+  const saucer = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 1.55, 0.38, 18),
+    hullMat
+  );
+  saucer.castShadow = true;
+  group.add(saucer);
+
+  const under = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.45, 0.65, 0.24, 18),
+    rimMat
+  );
+  under.position.y = -0.28;
+  group.add(under);
+
+  // Glass dome + cute mini green alien head inside!
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.75, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    domeMat
+  );
+  dome.position.y = 0.16;
+  group.add(dome);
+
+  // Spinning colorful saucer rim lights
+  const lightsRing = new THREE.Group();
+  const lightColors = [0xfacc15, 0x38bdf8, 0xf43f5e, 0x4ade80];
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    const orb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 8, 8),
+      new THREE.MeshBasicMaterial({ color: lightColors[i % lightColors.length] })
+    );
+    orb.position.set(Math.cos(angle) * 1.4, -0.05, Math.sin(angle) * 1.4);
+    lightsRing.add(orb);
+  }
+  group.add(lightsRing);
+
+  // Glowing green alien tractor beam cone shooting down!
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0x4ade80,
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const beamMesh = new THREE.Mesh(
+    new THREE.ConeGeometry(1.35, 4.4, 20, 1, true),
+    beamMat
+  );
+  beamMesh.position.y = -2.45;
+  group.add(beamMesh);
+
+  return { group, beamMesh, beamMat, lightsRing };
+}
+
 export function createToonTreeMesh(
   toonMap: THREE.DataTexture,
   scale = 1

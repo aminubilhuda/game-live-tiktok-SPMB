@@ -48,6 +48,10 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   schoolName: "SMK Abdi Negara Tuban",
   boardTitle: "SPMB 2026 — 5 JALUR JURUSAN",
   tiktokHandle: "smkabdinegaratuban",
+  schoolWebsite: "spmb.smkabdinegaratuban.sch.id",
+  aiEnabled: true,
+  geminiApiKey: "",
+  geminiModel: "gemini-2.5-flash",
   majors: [
     {
       id: "bd",

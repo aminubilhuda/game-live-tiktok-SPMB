@@ -16,6 +16,7 @@ import {
   createDeskFrontTexture,
   createHeartGeometry,
   createHeroOfficerMesh,
+  createIronCageMesh,
   createNametagTexture,
   createPowBurstTexture,
   createSchoolBoardTexture,
@@ -24,11 +25,14 @@ import {
   createToonGradientMap,
   createToonTreeMesh,
   createTrophyMesh,
+  createUfoMesh,
   type ChibiStudentParts,
   type HeroOfficerParts,
+  type UfoRig,
 } from "@/lib/three-helpers";
 import type {
   RegistrationDecision,
+  RejectionStyle,
   SchoolConfig,
   SessionStats,
   SpmbEvent,
@@ -47,10 +51,16 @@ export interface StageStatusSnapshot {
   queueCount: number;
   acceptedPassEvent: SpmbEvent | null;
   acceptedPassNumber: number;
+  aiReply: string | null;
+  aiReplySource: string | null;
+  acceptStreak: number;
 }
 
 export interface SpmbSceneHandle {
   triggerEvent: (event: SpmbEvent) => void;
+  setActiveAiReply: (eventId: string, reply: string, source: string) => void;
+  completeActiveAiReply: (eventId: string) => void;
+  triggerFireworks: () => void;
   clearEntities: () => void;
 }
 
@@ -58,10 +68,14 @@ interface SpmbScene3DProps {
   config: SchoolConfig;
   stats: SessionStats;
   onApplicantAppear?: (event: SpmbEvent) => void;
+  onReviewStart?: (event: SpmbEvent) => void;
   onStamp?: (isVip: boolean) => void;
   onTransform?: (event: SpmbEvent) => void;
   onReject?: (event: SpmbEvent) => void;
   onKick?: () => void;
+  onCageDrop?: () => void;
+  onUfoAbduct?: () => void;
+  onFirework?: () => void;
   onStageChange?: (snapshot: StageStatusSnapshot) => void;
   className?: string;
 }
@@ -99,6 +113,7 @@ interface ActiveApplicant {
   parts: ChibiStudentParts;
   isVip: boolean;
   decision: RegistrationDecision;
+  rejectionStyle: RejectionStyle;
   officerIndex: number;
   phase:
     | "approaching"
@@ -107,10 +122,15 @@ interface ActiveApplicant {
     | "accepted_transform"
     | "walking_to_crowd"
     | "reject_button"
-    | "kicked_sky";
+    | "kicked_sky"
+    | "reject_cage"
+    | "reject_ufo";
   timer: number;
   walkPhase: number;
   transformed: boolean;
+  aiDone: boolean;
+  cageSlammed: boolean;
+  ufoBeamStarted: boolean;
   kickVx: number;
   kickVy: number;
   kickVz: number;
@@ -190,8 +210,13 @@ interface SceneRuntime {
   active: ActiveApplicant | null;
   crowd: CrowdMember[];
   passCounter: number;
+  acceptStreak: number;
   acceptedPassEvent: SpmbEvent | null;
   acceptedPassTimer: number;
+  aiReply: string | null;
+  aiReplySource: string | null;
+  ironCage: THREE.Group;
+  ufoRig: UfoRig;
   cameraShake: number;
   curCamPos: THREE.Vector3;
   curLookAt: THREE.Vector3;
@@ -210,6 +235,9 @@ interface SceneRuntime {
   entitySeed: number;
   clearEntities: () => void;
   enqueueEvent: (event: SpmbEvent, cfg: SchoolConfig) => void;
+  setActiveAiReply: (eventId: string, reply: string, source: string) => void;
+  completeActiveAiReply: (eventId: string) => void;
+  triggerFireworks: () => void;
   refreshDeskAndOfficer: (officerIndex: number, cfg: SchoolConfig) => void;
 }
 
@@ -224,10 +252,14 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       config,
       stats,
       onApplicantAppear,
+      onReviewStart,
       onStamp,
       onTransform,
       onReject,
       onKick,
+      onCageDrop,
+      onUfoAbduct,
+      onFirework,
       onStageChange,
       className,
     },
@@ -238,10 +270,14 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     const configRef = useRef(config);
     const statsRef = useRef(stats);
     const onApplicantAppearRef = useRef(onApplicantAppear);
+    const onReviewStartRef = useRef(onReviewStart);
     const onStampRef = useRef(onStamp);
     const onTransformRef = useRef(onTransform);
     const onRejectRef = useRef(onReject);
     const onKickRef = useRef(onKick);
+    const onCageDropRef = useRef(onCageDrop);
+    const onUfoAbductRef = useRef(onUfoAbduct);
+    const onFireworkRef = useRef(onFirework);
     const onStageChangeRef = useRef(onStageChange);
 
     useEffect(() => {
@@ -254,23 +290,40 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
     useEffect(() => {
       onApplicantAppearRef.current = onApplicantAppear;
+      onReviewStartRef.current = onReviewStart;
       onStampRef.current = onStamp;
       onTransformRef.current = onTransform;
       onRejectRef.current = onReject;
       onKickRef.current = onKick;
+      onCageDropRef.current = onCageDrop;
+      onUfoAbductRef.current = onUfoAbduct;
+      onFireworkRef.current = onFirework;
       onStageChangeRef.current = onStageChange;
     }, [
       onApplicantAppear,
+      onReviewStart,
       onStamp,
       onTransform,
       onReject,
       onKick,
+      onCageDrop,
+      onUfoAbduct,
+      onFirework,
       onStageChange,
     ]);
 
     useImperativeHandle(ref, () => ({
       triggerEvent: (event: SpmbEvent) => {
         runtimeRef.current?.enqueueEvent(event, configRef.current);
+      },
+      setActiveAiReply: (eventId: string, reply: string, source: string) => {
+        runtimeRef.current?.setActiveAiReply(eventId, reply, source);
+      },
+      completeActiveAiReply: (eventId: string) => {
+        runtimeRef.current?.completeActiveAiReply(eventId);
+      },
+      triggerFireworks: () => {
+        runtimeRef.current?.triggerFireworks();
       },
       clearEntities: () => {
         runtimeRef.current?.clearEntities();
@@ -612,6 +665,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       officer.applyPersonality(0);
       scene.add(officer.root);
 
+      // Reusable Iron Jail Cage & Flying Saucer UFO Props (hidden until triggered!)
+      const ironCage = createIronCageMesh(toonMap);
+      ironCage.visible = false;
+      scene.add(ironCage);
+
+      const ufoRig = createUfoMesh(toonMap);
+      ufoRig.group.visible = false;
+      scene.add(ufoRig.group);
+
       // Reusable Particle Geometries & Comic Bursts
       const heartGeo = createHeartGeometry();
       const starGeo = createStarGeometry(0.22, 0.1);
@@ -637,7 +699,57 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           queueCount: rt.pendingEvents.length,
           acceptedPassEvent: rt.acceptedPassEvent,
           acceptedPassNumber: rt.passCounter,
+          aiReply: rt.aiReply,
+          aiReplySource: rt.aiReplySource,
+          acceptStreak: rt.acceptStreak,
         });
+      };
+
+      const spawnFireworkBurst = () => {
+        const palettes = [
+          [0xfacc15, 0xfef08a, 0xf59e0b],
+          [0xf43f5e, 0xfb7185, 0xffffff],
+          [0x38bdf8, 0x34d399, 0xa855f7],
+        ];
+        const centers: Array<[number, number, number]> = [
+          [-2.2, 6.2, -5.5],
+          [2.0, 7.0, -6.2],
+          [0.0, 5.6, -4.8],
+        ];
+
+        centers.forEach(([cx, cy, cz], idx) => {
+          const palette = palettes[idx % palettes.length];
+          for (let k = 0; k < 18; k++) {
+            const color = palette[k % palette.length];
+            const mesh = new THREE.Mesh(
+              starGeo,
+              new THREE.MeshToonMaterial({
+                color,
+                emissive: color,
+                emissiveIntensity: 0.75,
+                gradientMap: toonMap,
+              })
+            );
+            mesh.position.set(cx, cy, cz);
+            mesh.scale.setScalar(1.05 + Math.random() * 0.45);
+            scene.add(mesh);
+
+            const theta = (k / 18) * Math.PI * 2;
+            const phi = (Math.random() - 0.5) * Math.PI * 0.75;
+            const spd = 3.2 + Math.random() * 2.8;
+            particles.push({
+              mesh,
+              vx: Math.cos(theta) * Math.cos(phi) * spd,
+              vy: Math.sin(phi) * spd + 1.4,
+              vz: Math.sin(theta) * Math.cos(phi) * spd,
+              rotSpeed: (Math.random() - 0.5) * 14,
+              age: 0,
+              maxAge: 1.55 + Math.random() * 0.5,
+              gravity: 3.6,
+            });
+          }
+        });
+        onFireworkRef.current?.();
       };
 
       const refreshDeskAndOfficer = (officerIndex: number, cfg: SchoolConfig) => {
@@ -938,6 +1050,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const resolvedDecision: RegistrationDecision = isVip
           ? "accepted"
           : event.decision ?? "accepted";
+        const resolvedStyle: RejectionStyle = event.rejectionStyle ?? "kick";
         const assignedOfficerIdx =
           typeof event.officerIndex === "number"
             ? event.officerIndex
@@ -947,17 +1060,27 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
         const nextSlotIdx = rt.crowd.length % CROWD_SLOTS.length;
 
+        // Clear any leftover AI reply from previous student
+        rt.aiReply = null;
+        rt.aiReplySource = null;
+        rt.ironCage.visible = false;
+        rt.ufoRig.group.visible = false;
+
         rt.active = {
           id: event.id,
           event,
           parts,
           isVip,
           decision: resolvedDecision,
+          rejectionStyle: resolvedStyle,
           officerIndex: assignedOfficerIdx,
           phase: isVip ? "vip_showcase" : "approaching",
           timer: 0,
           walkPhase: 0,
           transformed: false,
+          aiDone: false,
+          cageSlammed: false,
+          ufoBeamStarted: false,
           kickVx: 0,
           kickVy: 0,
           kickVz: 0,
@@ -969,6 +1092,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           parts.root.position.set(0.0, 0, 2.2);
           parts.root.rotation.y = 0; // Face camera proudly during VIP close-up!
           spawnGiftOrRoseRain(event.type === "follow", event.type === "gift" ? 30 : 16);
+          if (event.type === "gift") {
+            spawnFireworkBurst();
+          }
         }
 
         emitStageSnapshot(event, "approaching");
@@ -993,8 +1119,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         active: null,
         crowd,
         passCounter: 0,
+        acceptStreak: 0,
         acceptedPassEvent: null,
         acceptedPassTimer: 0,
+        aiReply: null,
+        aiReplySource: null,
+        ironCage,
+        ufoRig,
         cameraShake: 0,
         curCamPos: idleCamPos.clone(),
         curLookAt: idleLookAt.clone(),
@@ -1012,6 +1143,31 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         kickTex,
         entitySeed: 1,
         refreshDeskAndOfficer,
+        triggerFireworks: () => {
+          spawnFireworkBurst();
+        },
+        setActiveAiReply: (eventId: string, reply: string, source: string) => {
+          if (runtime.active?.id !== eventId) return;
+          runtime.aiReply = reply;
+          runtime.aiReplySource = source;
+          emitStageSnapshot(
+            runtime.active.event,
+            runtime.active.phase === "approaching" ||
+              runtime.active.phase === "vip_showcase"
+              ? "approaching"
+              : runtime.active.phase === "reviewing"
+                ? "reviewing"
+                : runtime.active.phase === "accepted_transform" ||
+                    runtime.active.phase === "walking_to_crowd"
+                  ? "accepted"
+                  : "rejected"
+          );
+        },
+        completeActiveAiReply: (eventId: string) => {
+          if (runtime.active?.id === eventId) {
+            runtime.active.aiDone = true;
+          }
+        },
         clearEntities: () => {
           pendingEvents.length = 0;
           if (runtime.active) {
@@ -1046,9 +1202,14 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               tp.ringMat.dispose();
             }
           }
+          runtime.ironCage.visible = false;
+          runtime.ufoRig.group.visible = false;
           runtime.passCounter = 0;
+          runtime.acceptStreak = 0;
           runtime.acceptedPassEvent = null;
           runtime.acceptedPassTimer = 0;
+          runtime.aiReply = null;
+          runtime.aiReplySource = null;
           runtime.officerState = "idle";
           runtime.officerTimer = 0;
           runtime.officer.root.position.copy(OFFICER_HOME);
@@ -1174,6 +1335,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             desiredFov = 46;
             dutchRoll = 0.03;
             camSpeed = 7.5;
+          } else if (act.phase === "reject_cage") {
+            // Clean dramatic angle framing the heavy iron jail cage slamming onto the student!
+            desiredCamPos.set(-3.1, 2.35, 5.25);
+            desiredLookAt.set(-0.45, 1.35, 1.15);
+            desiredFov = 46;
+            camSpeed = 6.5;
+          } else if (act.phase === "reject_ufo") {
+            // Smooth tilt upward framing the glowing green UFO tractor beam beaming the student up!
+            desiredCamPos.set(-3.35, 2.25, 6.2);
+            desiredLookAt.set(-0.5, 2.65, 1.3);
+            desiredFov = 50;
+            camSpeed = 5.5;
           } else if (act.phase === "kicked_sky") {
             // Shot 4: Unclipped Slow-Mo Kick Impact -> Wide Tilt Upward Past Tall Building into Blue Sky!
             if (act.timer < 0.34) {
@@ -1384,7 +1557,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               act.parts.rightArm.rotation.x = -0.35 + swing * 0.35;
               act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.13;
             } else {
-              // Arrived at desk -> transition to Over-the-Shoulder Reviewing!
+              // Arrived at desk -> transition to Over-the-Shoulder Reviewing (AI Officer speaks here!)
               act.parts.root.position.copy(STUDENT_DESK_POS);
               act.parts.leftLeg.rotation.x = 0;
               act.parts.rightLeg.rotation.x = 0;
@@ -1393,6 +1566,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               runtime.officerState = "inspecting";
               runtime.officerTimer = 0;
               emitStageSnapshot(act.event, "reviewing");
+              onReviewStartRef.current?.(act.event);
             }
           } else if (act.phase === "vip_showcase") {
             // Brief charismatic close-up on VIP student wearing Golden Toga + Sunglasses!
@@ -1403,18 +1577,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             if (act.parts.auraRing) {
               act.parts.auraRing.rotation.z = elapsed * 3.5;
             }
-            if (act.timer >= 1.15) {
+            if (act.timer >= 1.25) {
               act.parts.root.position.copy(STUDENT_DESK_POS);
               act.parts.root.rotation.y = Math.PI - 0.35;
-              act.phase = "accepted_transform";
+              act.phase = "reviewing";
               act.timer = 0;
               runtime.officerState = act.event.type === "gift" ? "dancing" : "cheering";
               runtime.officerTimer = 0;
-              spawnTransformPillar(STUDENT_DESK_POS.x, STUDENT_DESK_POS.z, true);
-              onStampRef.current?.(true);
+              emitStageSnapshot(act.event, "reviewing");
+              onReviewStartRef.current?.(act.event);
             }
           } else if (act.phase === "reviewing") {
-            // Face-off over-the-shoulder with Officer inspecting their folder!
+            // Face-off over-the-shoulder while Officer AI replies to viewer comment!
             act.parts.root.rotation.y = THREE.MathUtils.lerp(
               act.parts.root.rotation.y,
               Math.PI - 0.38,
@@ -1423,25 +1597,50 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
             act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
 
-            if (act.timer >= 0.85) {
+            // Wait until AI reply finishes speaking/showing (min 0.9s, max 5.6s safety cap) before executing verdict!
+            const readyToExecute =
+              (act.aiDone && act.timer >= 0.9) || act.timer >= 5.6;
+
+            if (readyToExecute) {
               if (act.decision === "rejected") {
-                // REJECTED -> Officer slams BIG RED BUTTON then leaps & kicks!
-                act.phase = "reject_button";
-                act.timer = 0;
+                runtime.acceptStreak = 0;
                 act.parts.setExpression("panic");
                 runtime.officerState = "slam_button";
                 runtime.officerTimer = 0;
                 runtime.redButtonPress = 1.0;
                 onRejectRef.current?.(act.event);
                 emitStageSnapshot(act.event, "rejected");
+
+                if (act.rejectionStyle === "cage") {
+                  act.phase = "reject_cage";
+                  act.timer = 0;
+                  act.cageSlammed = false;
+                  runtime.ironCage.visible = true;
+                  runtime.ironCage.position.set(STUDENT_DESK_POS.x, 9.2, STUDENT_DESK_POS.z);
+                } else if (act.rejectionStyle === "ufo") {
+                  act.phase = "reject_ufo";
+                  act.timer = 0;
+                  act.ufoBeamStarted = false;
+                  runtime.ufoRig.group.visible = true;
+                  runtime.ufoRig.group.position.set(STUDENT_DESK_POS.x - 5.5, 6.2, STUDENT_DESK_POS.z);
+                  runtime.ufoRig.beamMat.opacity = 0;
+                } else {
+                  // Default hilarious cartoon flying kick -> sky launch!
+                  act.phase = "reject_button";
+                  act.timer = 0;
+                }
               } else {
                 // ACCEPTED -> Instant Putih Abu-Abu Transform + Kartu Pelajar Pass!
+                runtime.acceptStreak += 1;
                 act.phase = "accepted_transform";
                 act.timer = 0;
-                runtime.officerState = "cheering";
+                runtime.officerState = act.event.type === "gift" ? "dancing" : "cheering";
                 runtime.officerTimer = 0;
-                spawnTransformPillar(STUDENT_DESK_POS.x, STUDENT_DESK_POS.z, false);
-                onStampRef.current?.(false);
+                spawnTransformPillar(STUDENT_DESK_POS.x, STUDENT_DESK_POS.z, act.isVip);
+                if (runtime.acceptStreak >= 3 && runtime.acceptStreak % 3 === 0) {
+                  spawnFireworkBurst();
+                }
+                onStampRef.current?.(act.isVip);
               }
             }
           } else if (act.phase === "accepted_transform") {
@@ -1526,6 +1725,106 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               });
 
               runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) {
+                emitStageSnapshot(null, "idle");
+              }
+            }
+          } else if (act.phase === "reject_cage") {
+            // === HILARIOUS IRON JAIL CAGE DROP SCENE! ===
+            if (act.timer < 0.28) {
+              // Heavy iron cage drops straight from sky!
+              const p = act.timer / 0.28;
+              runtime.ironCage.position.y = THREE.MathUtils.lerp(9.2, 0, p * p);
+              act.parts.leftArm.rotation.set(0, 0, 2.6);
+              act.parts.rightArm.rotation.set(0, 0, -2.6);
+            } else if (act.timer < 1.95) {
+              if (!act.cageSlammed) {
+                act.cageSlammed = true;
+                runtime.ironCage.position.y = 0;
+                runtime.cameraShake = 0.65;
+                runtime.officerState = "cheering";
+                runtime.officerTimer = 0;
+                onCageDropRef.current?.();
+                spawnSparkles(STUDENT_DESK_POS.x, 0.3, STUDENT_DESK_POS.z, false);
+              }
+              // Trapped student frantically shakes & rattles bars in panic O_O!
+              act.parts.root.rotation.y = Math.sin(act.timer * 14) * 0.45;
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 32) * 0.14;
+              act.parts.leftArm.rotation.set(-1.3, 0, 0.35);
+              act.parts.rightArm.rotation.set(-1.3, 0, -0.35);
+              runtime.ironCage.position.x =
+                STUDENT_DESK_POS.x + Math.sin(act.timer * 38) * 0.04;
+            } else if (act.timer < 2.45) {
+              // Trapdoor sinks cage & student cleanly down out of sight!
+              const sink = (act.timer - 1.95) / 0.5;
+              runtime.ironCage.position.y = -sink * 3.1;
+              act.parts.root.position.y = -sink * 3.1;
+            } else {
+              runtime.ironCage.visible = false;
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) {
+                emitStageSnapshot(null, "idle");
+              }
+            }
+          } else if (act.phase === "reject_ufo") {
+            // === HILARIOUS ALIEN UFO ABDUCTION SCENE! ===
+            const ufo = runtime.ufoRig;
+            ufo.lightsRing.rotation.y += dt * 7.5;
+
+            if (act.timer < 0.55) {
+              // Flying saucer swoops right above the panicked student!
+              const p = act.timer / 0.55;
+              ufo.group.position.x = THREE.MathUtils.lerp(
+                STUDENT_DESK_POS.x - 5.5,
+                STUDENT_DESK_POS.x,
+                1 - Math.pow(1 - p, 2)
+              );
+              ufo.group.position.y = THREE.MathUtils.lerp(6.4, 4.65, p);
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 34) * 0.14;
+              act.parts.leftArm.rotation.set(0, 0, 2.55);
+              act.parts.rightArm.rotation.set(0, 0, -2.55);
+            } else if (act.timer < 1.85) {
+              // Glowing green tractor beam switches ON and lifts student spinning up into UFO!
+              if (!act.ufoBeamStarted) {
+                act.ufoBeamStarted = true;
+                runtime.officerState = "idle";
+                runtime.officerTimer = 0;
+                onUfoAbductRef.current?.();
+              }
+              const p = (act.timer - 0.55) / 1.3;
+              ufo.beamMat.opacity = 0.42 + Math.sin(act.timer * 24) * 0.12;
+              ufo.group.position.y = 4.65 + Math.sin(act.timer * 6) * 0.12;
+              act.parts.root.position.y = p * 4.25;
+              act.parts.root.rotation.y += dt * 11;
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 18) * 0.25;
+              const shrink = p > 0.72 ? Math.max(0.05, 1 - (p - 0.72) / 0.28) : 1;
+              act.parts.root.scale.setScalar(shrink);
+            } else if (act.timer < 2.45) {
+              // Beam snaps OFF and UFO zips away at hyper-speed!
+              const p = (act.timer - 1.85) / 0.6;
+              ufo.beamMat.opacity = 0;
+              act.parts.root.visible = false;
+              ufo.group.position.x = STUDENT_DESK_POS.x + p * p * 12;
+              ufo.group.position.y = 4.65 + p * p * 8;
+              ufo.group.rotation.z = -0.35 * p;
+            } else {
+              ufo.group.visible = false;
+              ufo.group.rotation.z = 0;
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
               runtime.officerState = "idle";
               runtime.officerTimer = 0;
               if (runtime.pendingEvents.length === 0) {
@@ -1584,6 +1883,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               scene.remove(act.parts.root);
               disposeTextures(act.texturesToDispose);
               runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
               if (runtime.pendingEvents.length === 0) {
                 emitStageSnapshot(null, "idle");
               }

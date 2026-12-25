@@ -148,6 +148,60 @@ class IndonesianTtsEngine {
       .trim();
   }
 
+  /** Speaks an AI officer reply and resolves once finished (or after safe timeout / when TTS is off) */
+  public speakAiReplyAndWait(text: string): Promise<void> {
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (!clean) return Promise.resolve();
+
+    // If TTS is disabled or unavailable, wait a crisp 2.2s so viewers can read the AI speech bubble
+    if (!this.enabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      return new Promise((resolve) => setTimeout(resolve, 2100));
+    }
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+        this.speaking = false;
+        if (this.queue.length === 0) {
+          audioEngine.setBgmDucked(false);
+        }
+        resolve();
+      };
+
+      // Safety timeout so live flow can NEVER hang even if browser speechSynthesis stalls
+      const safetyTimer = setTimeout(finish, 5600);
+
+      this.queue = [];
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+
+      this.speaking = true;
+      audioEngine.setBgmDucked(true);
+
+      const utterance = new SpeechSynthesisUtterance(clean);
+      utterance.lang = "id-ID";
+      utterance.rate = this.rate;
+      utterance.pitch = 1.04;
+      const voice = this.pickVoice();
+      if (voice) utterance.voice = voice;
+
+      utterance.onend = finish;
+      utterance.onerror = finish;
+
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        finish();
+      }
+    });
+  }
+
   /** Called right when a 3D character actually steps onto the stage (synced 1:1 with visual!) */
   public speakApplicantIntro(event: SpmbEvent): void {
     if (!this.enabled) return;
@@ -198,8 +252,14 @@ class IndonesianTtsEngine {
     const officerClean = (event.officerName || "petugas")
       .replace(/[^\p{L}\p{N}\s]/gu, "")
       .trim();
+    const fate =
+      event.rejectionStyle === "cage"
+        ? "masuk penjara besi"
+        : event.rejectionStyle === "ufo"
+          ? "diculik UFO alien"
+          : "ditendang keluar";
     this.enqueueText(
-      `Waduh! Kak ${cleanName} ditolak ${officerClean} dan ditendang keluar!`,
+      `Waduh! Kak ${cleanName} ditolak ${officerClean} dan ${fate}!`,
       3,
       true
     );

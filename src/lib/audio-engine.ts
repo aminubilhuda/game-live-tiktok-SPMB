@@ -482,6 +482,63 @@ class SpmbAudioEngine {
     this.playTone(420, 0.14, 0.42, "sine", 0.2, 1950);
     this.playTone(1950, 0.54, 0.32, "sine", 0.11, 520);
   }
+
+  /** Heavy iron jail cage slamming down (CLANG! + metallic rattle) */
+  public playCageDrop(): void {
+    if (!this.enabled) return;
+    // Heavy steel impact clang (inharmonic metallic tones)
+    this.playTone(145, 0, 0.22, "sawtooth", 0.25, 62);
+    this.playTone(392, 0.01, 0.35, "square", 0.12, 340);
+    this.playTone(622, 0.01, 0.38, "triangle", 0.16, 580);
+    this.playTone(915, 0.02, 0.28, "sine", 0.12, 870);
+    // Secondary bar rattle
+    this.playTone(480, 0.16, 0.15, "triangle", 0.1, 440);
+    this.playTone(720, 0.22, 0.14, "sine", 0.09, 680);
+  }
+
+  /** Sci-fi oscillating UFO tractor beam sucking student up into space! */
+  public playUfoAbduct(): void {
+    if (!this.enabled) return;
+    const steps = [320, 440, 360, 520, 420, 640, 520, 820, 680, 1180];
+    steps.forEach((freq, i) => {
+      this.playTone(freq, i * 0.095, 0.13, "sine", 0.15, freq * 1.18);
+      this.playTone(freq * 1.5, i * 0.095, 0.1, "triangle", 0.06);
+    });
+    // Hyper-speed zip away whoosh
+    this.playTone(620, 1.05, 0.35, "sine", 0.16, 2200);
+  }
+
+  /** Celebratory firework whistle up + crackling burst POP! */
+  public playFireworkBurst(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    // Ascending whistle
+    this.playTone(580, 0, 0.24, "sine", 0.12, 1650);
+
+    // Burst crackle noise at t + 0.24s
+    const startAt = ctx.currentTime + 0.24;
+    const len = Math.floor(ctx.sampleRate * 0.26);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 1.8);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.24 * this.volume, startAt);
+    g.gain.exponentialRampToValueAtTime(0.001, startAt + 0.26);
+    src.connect(g);
+    g.connect(ctx.destination);
+    src.start(startAt);
+
+    // Sparkling high bells
+    this.playTone(1318.5, 0.25, 0.2, "sine", 0.1);
+    this.playTone(1760.0, 0.31, 0.22, "sine", 0.09);
+  }
 }
 
 export const audioEngine = new SpmbAudioEngine();
