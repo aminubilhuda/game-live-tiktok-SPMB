@@ -145,7 +145,7 @@ export function useSpmbStream(options?: UseSpmbStreamOptions) {
           es = null;
         }
         if (!disposed) {
-          retryTimer = setTimeout(connect, 2500);
+          retryTimer = setTimeout(connect, 1500);
         }
       };
     };

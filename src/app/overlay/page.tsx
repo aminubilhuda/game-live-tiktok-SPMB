@@ -119,8 +119,13 @@ export default function OverlayPage() {
     }
   }, []);
 
-  // Receive exact 1:1 dialogue, verdict & Admin Live Interrupt cues broadcast from Studio Control (`/`)!
+  // Receive exact 1:1 dialogue, verdict, Admin Live Interrupt & remote reload cues from Studio Control (`/`)!
   const handleStageSync = useCallback((sync: StageSyncPayload) => {
+    if (sync.phase === "reload_overlay") {
+      window.location.reload();
+      return;
+    }
+
     if (sync.phase === "admin_speak" && sync.message) {
       setAdminAnnouncement(sync.message);
       setAdminBannerVariant(sync.variant === "promo" ? "promo" : "admin");

@@ -116,7 +116,8 @@ export interface StageSyncPayload {
     | "ai_done"
     | "admin_speak"
     | "admin_done"
-    | "set_paused";
+    | "set_paused"
+    | "reload_overlay";
   eventId: string;
   reply?: string;
   source?: string;

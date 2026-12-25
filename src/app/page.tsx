@@ -13,6 +13,7 @@ import {
   Music,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Send,
   Settings2,
@@ -87,6 +88,7 @@ export default function StudioControlPage() {
   const [setupOpen, setSetupOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [audioOpen, setAudioOpen] = useState(false);
+  const [overlaySyncedFlash, setOverlaySyncedFlash] = useState(false);
   const [leftTab, setLeftTab] = useState<LeftControlTab>("tests");
   const [demoMode, setDemoMode] = useState<DemoMode>("off");
 
@@ -938,16 +940,40 @@ export default function StudioControlPage() {
             <span>Pengaturan</span>
           </button>
 
-          {/* Open Clean Overlay */}
-          <a
-            href={overlayUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-sky-300 transition hover:bg-sky-500/25"
-          >
-            <span>/overlay</span>
-            <ExternalLink className="h-3 w-3" />
-          </a>
+          {/* Open Clean Overlay + 1-Click Remote Reload Overlay */}
+          <div className="inline-flex items-center overflow-hidden rounded-xl border border-sky-500/40 bg-sky-500/15">
+            <a
+              href={overlayUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-sky-300 transition hover:bg-sky-500/25"
+            >
+              <span>/overlay</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                sendStageSync({
+                  phase: "reload_overlay",
+                  eventId: `reload_${Date.now()}`,
+                });
+                setOverlaySyncedFlash(true);
+                setTimeout(() => setOverlaySyncedFlash(false), 1800);
+              }}
+              title="Refresh halaman /overlay di OBS / TikTok LIVE Studio dari jarak jauh (skor tetap aman tersimpan!)"
+              className={`inline-flex items-center gap-1 border-l border-sky-500/35 px-2 py-1.5 text-[11px] font-extrabold transition ${
+                overlaySyncedFlash
+                  ? "bg-emerald-500/30 text-emerald-200"
+                  : "text-sky-200 hover:bg-sky-500/30"
+              }`}
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${overlaySyncedFlash ? "animate-spin" : ""}`}
+              />
+              <span>{overlaySyncedFlash ? "Synced!" : "Sync"}</span>
+            </button>
+          </div>
 
           {/* Setup Modal Button */}
           <button

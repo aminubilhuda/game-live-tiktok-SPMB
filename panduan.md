@@ -162,7 +162,15 @@ Di TikFinity (menu **Tindakan → Event**), klik tombol **`Simulasi follow`** (a
 
 ---
 
-## 8. Troubleshooting Singkat
+## 8. Update Kode Saat Sedang LIVE (Skor Aman Tanpa Reset!)
+
+- **Auto-Save Sesi Live (`data/spmb-session.json`):** Seluruh skor 5 jurusan, total masuk/tolak, likes, VIP, gift, spam diblokir, dan log aktivitas otomatis tersimpan ke file lokal. Jika server perlu di-restart di tengah Live, **semua skor langsung kembali utuh persis seperti sebelum restart** — skor hanya kembali ke `0` saat Anda mengklik tombol **`Reset`**.
+- **Update Tanpa Mematikan Server (`npm run dev`):** Buka terminal baru lalu jalankan `git pull origin master`. Next.js otomatis memuat perubahan (Hot Reload) tanpa memutus siaran.
+- **Tombol `🔄 Sync` di Header Studio:** Jika setelah update kode ingin menyegarkan tampilan `/overlay` di TikTok LIVE Studio / OBS tanpa membongkar pengaturan Browser Source, cukup klik **`🔄 Sync`** di sebelah tombol **`/overlay`** pada header Studio Control (`/`).
+
+---
+
+## 9. Troubleshooting Singkat
 
 | Masalah | Solusi |
 | :--- | :--- |

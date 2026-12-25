@@ -24,6 +24,7 @@ import type {
 
 const CONFIG_DIR = path.join(process.cwd(), "data");
 const CONFIG_FILE = path.join(CONFIG_DIR, "spmb-config.json");
+const SESSION_FILE = path.join(CONFIG_DIR, "spmb-session.json");
 const MAX_LOGS = 80;
 
 type Listener = (payload: SsePayload) => void;
@@ -252,18 +253,156 @@ function saveConfigToDisk(config: SchoolConfig): void {
   }
 }
 
+interface PersistedSession {
+  stats: Partial<SessionStats>;
+  acceptedUsers?: string[];
+  userLastMajor?: Array<[string, string]>;
+  eventSeq?: number;
+  savedAt?: number;
+}
+
+let sessionSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function writeSessionToDiskNow(store: StoreState): void {
+  try {
+    if (!fs.existsSync(CONFIG_DIR)) {
+      fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    }
+    const payload: PersistedSession = {
+      stats: {
+        ...store.stats,
+        majorCounts: { ...store.stats.majorCounts },
+        recentLogs: store.stats.recentLogs.slice(0, MAX_LOGS),
+      },
+      acceptedUsers: Array.from(store.acceptedUsers).slice(-500),
+      userLastMajor: Array.from(store.userLastMajor.entries()).slice(-500),
+      eventSeq: store.eventSeq,
+      savedAt: Date.now(),
+    };
+    const tmpFile = `${SESSION_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(payload), "utf8");
+    fs.renameSync(tmpFile, SESSION_FILE);
+  } catch (err) {
+    console.warn("[SPMB Store] Failed to save session to disk:", err);
+  }
+}
+
+function scheduleSaveSession(store: StoreState, immediate = false): void {
+  if (immediate) {
+    if (sessionSaveTimer) {
+      clearTimeout(sessionSaveTimer);
+      sessionSaveTimer = null;
+    }
+    writeSessionToDiskNow(store);
+    return;
+  }
+  if (sessionSaveTimer) return;
+  sessionSaveTimer = setTimeout(() => {
+    sessionSaveTimer = null;
+    writeSessionToDiskNow(store);
+  }, 250);
+}
+
+function loadSessionFromDisk(config: SchoolConfig): {
+  stats: SessionStats;
+  acceptedUsers: Set<string>;
+  userLastMajor: Map<string, string>;
+  eventSeq: number;
+} {
+  const baseStats = createInitialStats(config);
+  const acceptedUsers = new Set<string>();
+  const userLastMajor = new Map<string, string>();
+  let eventSeq = 1;
+
+  try {
+    if (!fs.existsSync(SESSION_FILE)) {
+      return { stats: baseStats, acceptedUsers, userLastMajor, eventSeq };
+    }
+    const text = fs.readFileSync(SESSION_FILE, "utf8");
+    const parsed = JSON.parse(text) as PersistedSession;
+    const rawStats = parsed?.stats;
+    if (rawStats && typeof rawStats === "object") {
+      const majorCounts: Record<string, number> = {};
+      for (const m of config.majors) {
+        const val = Number(rawStats.majorCounts?.[m.id]);
+        majorCounts[m.id] = Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+      }
+
+      const safeInt = (v: unknown, fallback = 0) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+      };
+
+      const officerMode: OfficerMode =
+        rawStats.officerMode === "galak" || rawStats.officerMode === "baik"
+          ? rawStats.officerMode
+          : "normal";
+
+      const stats: SessionStats = {
+        totalRegistered: safeInt(rawStats.totalRegistered),
+        totalRejected: safeInt(rawStats.totalRejected),
+        totalComments: safeInt(rawStats.totalComments),
+        totalLikes: safeInt(rawStats.totalLikes),
+        totalFollows: safeInt(rawStats.totalFollows),
+        totalGifts: safeInt(rawStats.totalGifts),
+        spiritMeter: Math.min(99, safeInt(rawStats.spiritMeter)),
+        spiritLevel: Math.max(1, safeInt(rawStats.spiritLevel, 1)),
+        officerMode,
+        majorCounts,
+        leaderMajorId: null,
+        blockedSpamCount: safeInt(rawStats.blockedSpamCount),
+        lastBlockedReason:
+          typeof rawStats.lastBlockedReason === "string"
+            ? rawStats.lastBlockedReason
+            : null,
+        recentLogs: Array.isArray(rawStats.recentLogs)
+          ? rawStats.recentLogs.slice(0, MAX_LOGS)
+          : [],
+      };
+      stats.leaderMajorId = recomputeLeader(stats, config.majors);
+
+      if (Array.isArray(parsed.acceptedUsers)) {
+        for (const u of parsed.acceptedUsers) {
+          if (typeof u === "string" && u) acceptedUsers.add(u);
+        }
+      }
+      if (Array.isArray(parsed.userLastMajor)) {
+        for (const entry of parsed.userLastMajor) {
+          if (
+            Array.isArray(entry) &&
+            typeof entry[0] === "string" &&
+            typeof entry[1] === "string"
+          ) {
+            userLastMajor.set(entry[0], entry[1]);
+          }
+        }
+      }
+      if (Number.isFinite(Number(parsed.eventSeq)) && Number(parsed.eventSeq) > 1) {
+        eventSeq = Math.floor(Number(parsed.eventSeq));
+      }
+
+      return { stats, acceptedUsers, userLastMajor, eventSeq };
+    }
+  } catch (err) {
+    console.warn("[SPMB Store] Failed to restore session from disk:", err);
+  }
+
+  return { stats: baseStats, acceptedUsers, userLastMajor, eventSeq };
+}
+
 function getStore(): StoreState {
   if (!globalThis.__spmbStoreState) {
     const config = loadConfigFromDisk();
+    const restored = loadSessionFromDisk(config);
     globalThis.__spmbStoreState = {
       config,
-      stats: createInitialStats(config),
-      userLastMajor: new Map(),
+      stats: restored.stats,
+      userLastMajor: restored.userLastMajor,
       userLastCommentAt: new Map(),
       userLastCommentText: new Map(),
-      acceptedUsers: new Set(),
+      acceptedUsers: restored.acceptedUsers,
       listeners: new Set(),
-      eventSeq: 1,
+      eventSeq: restored.eventSeq,
     };
   }
   // Ensure hot-reloaded dev instances always have spam tracking maps initialized
@@ -462,6 +601,7 @@ export function updateSchoolConfig(partial: Partial<SchoolConfig>): SchoolConfig
   }
   store.stats.majorCounts = nextCounts;
   store.stats.leaderMajorId = recomputeLeader(store.stats, nextConfig.majors);
+  scheduleSaveSession(store);
 
   const snapshot = getSnapshot();
   broadcast({
@@ -483,6 +623,7 @@ export function resetSessionStats(): SessionStats {
   store.userLastCommentAt.clear();
   store.userLastCommentText.clear();
   store.acceptedUsers.clear();
+  scheduleSaveSession(store, true);
   const snapshot = getSnapshot();
   broadcast({
     kind: "reset",
@@ -496,6 +637,7 @@ export function setOfficerMode(mode: OfficerMode): SessionStats {
   const validMode: OfficerMode =
     mode === "galak" || mode === "baik" ? mode : "normal";
   store.stats.officerMode = validMode;
+  scheduleSaveSession(store);
   const snapshot = getSnapshot();
   broadcast({
     kind: "config",
@@ -571,6 +713,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
   const blockSpam = (reason: string) => {
     stats.blockedSpamCount = (stats.blockedSpamCount ?? 0) + 1;
     stats.lastBlockedReason = reason;
+    scheduleSaveSession(store);
     const snapshotStats: SessionStats = {
       ...stats,
       majorCounts: { ...stats.majorCounts },
@@ -880,6 +1023,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
   };
 
   stats.recentLogs = [event, ...stats.recentLogs].slice(0, MAX_LOGS);
+  scheduleSaveSession(store);
 
   const snapshotStats: SessionStats = {
     ...stats,
