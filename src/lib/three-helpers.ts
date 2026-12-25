@@ -2610,3 +2610,520 @@ export function createRedCarpetParadeRig(
     dispose,
   };
 }
+
+// ============================================================================
+// 3 VIRAL INDONESIAN WOW EXIT RIGS: ABANG OJOL, AMBULANS, MERIAM RAKSASA!
+// ============================================================================
+
+export interface OjolRig {
+  group: THREE.Group;
+  wheeliePivot: THREE.Group;
+  frontWheel: THREE.Mesh;
+  rearWheel: THREE.Mesh;
+  passengerAnchor: THREE.Object3D;
+  dispose: () => void;
+}
+
+function createOjolSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d")!;
+
+  drawRoundedRect(ctx, 6, 6, 244, 84, 20);
+  ctx.fillStyle = "#16a34a";
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 38px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("GO-PULANG", 128, 50, 220);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Chunky 3D Toon Indonesian Abang Ojol riding a green-black scooter!
+ * Faces +X so it zooms in from left road, picks up student on rear pillion, pops a wheelie & zooms right!
+ */
+export function createOjolScooterMesh(toonMap: THREE.DataTexture): OjolRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  // Pivot around rear wheel axle so tilting wheeliePivot.rotation.z pops an instant cartoon wheelie!
+  const wheeliePivot = new THREE.Group();
+  wheeliePivot.position.set(-0.62, 0.3, 0);
+  group.add(wheeliePivot);
+
+  const scooter = new THREE.Group();
+  scooter.position.set(0.62, -0.3, 0);
+  wheeliePivot.add(scooter);
+
+  const ojolGreen = new THREE.MeshToonMaterial({
+    color: 0x16a34a,
+    emissive: 0x14532d,
+    emissiveIntensity: 0.15,
+    gradientMap: toonMap,
+  });
+  const brightGreen = new THREE.MeshToonMaterial({
+    color: 0x22c55e,
+    gradientMap: toonMap,
+  });
+  const blackMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: toonMap });
+  const tireMat = new THREE.MeshToonMaterial({ color: 0x0f172a, gradientMap: toonMap });
+  const rimMat = new THREE.MeshToonMaterial({ color: 0xcbd5e1, gradientMap: toonMap });
+  const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const skinMat = new THREE.MeshToonMaterial({ color: 0xf7cfa9, gradientMap: toonMap });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+  // Wheels (cylinder rotated on X so they spin around Z axis!)
+  const wheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.22, 16);
+  wheelGeo.rotateX(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.24, 10);
+  hubGeo.rotateX(Math.PI / 2);
+
+  const rearWheel = new THREE.Mesh(wheelGeo, tireMat);
+  rearWheel.position.set(-0.62, 0.3, 0);
+  rearWheel.castShadow = true;
+  rearWheel.add(new THREE.Mesh(hubGeo, rimMat));
+  scooter.add(rearWheel);
+
+  const frontWheel = new THREE.Mesh(wheelGeo, tireMat);
+  frontWheel.position.set(0.68, 0.3, 0);
+  frontWheel.castShadow = true;
+  frontWheel.add(new THREE.Mesh(hubGeo, rimMat));
+  scooter.add(frontWheel);
+
+  // Scooter body, floorboard, front shield & rear body
+  const floorboard = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.14, 0.52), blackMat);
+  floorboard.position.set(0.06, 0.32, 0);
+  scooter.add(floorboard);
+
+  const rearBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.44, 0.56), ojolGreen);
+  rearBody.position.set(-0.42, 0.58, 0);
+  rearBody.castShadow = true;
+  scooter.add(rearBody);
+
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.16, 0.46), blackMat);
+  seat.position.set(-0.32, 0.86, 0);
+  scooter.add(seat);
+
+  const frontShield = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.78, 0.54), ojolGreen);
+  frontShield.position.set(0.58, 0.72, 0);
+  frontShield.rotation.z = 0.18;
+  frontShield.castShadow = true;
+  scooter.add(frontShield);
+
+  const handlebarStem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.45, 8), blackMat);
+  handlebarStem.position.set(0.48, 1.05, 0);
+  handlebarStem.rotation.z = 0.2;
+  scooter.add(handlebarStem);
+
+  const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.74, 8), blackMat);
+  handlebar.rotation.x = Math.PI / 2;
+  handlebar.position.set(0.44, 1.24, 0);
+  scooter.add(handlebar);
+
+  // Glowing headlight + taillight + chrome exhaust
+  const headlight = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), headlightMat);
+  headlight.position.set(0.74, 0.94, 0);
+  const taillight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.28), tailMat);
+  taillight.position.set(-0.91, 0.68, 0);
+  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.55, 8), rimMat);
+  exhaust.rotation.z = Math.PI / 2 - 0.12;
+  exhaust.position.set(-0.62, 0.36, 0.34);
+  scooter.add(headlight, taillight, exhaust);
+
+  // Iconic "GO-PULANG" Sign Plate on Side of Scooter!
+  const signTex = createOjolSignTexture();
+  const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+  const sideSignR = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.28), signMat);
+  sideSignR.position.set(-0.42, 0.58, 0.295);
+  const sideSignL = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.28), signMat);
+  sideSignL.position.set(-0.42, 0.58, -0.295);
+  sideSignL.rotation.y = Math.PI;
+  scooter.add(sideSignR, sideSignL);
+
+  // === ABANG OJOL DRIVER (Bright Green Jacket + Green Helmet + Happy Smile!) ===
+  const driver = new THREE.Group();
+  driver.position.set(0.02, 0.88, 0);
+  scooter.add(driver);
+
+  const dTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.52, 10), brightGreen);
+  dTorso.position.y = 0.28;
+  dTorso.rotation.z = -0.18;
+  dTorso.castShadow = true;
+  driver.add(dTorso);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.48), blackMat);
+  stripe.position.set(0, 0.42, 0);
+  driver.add(stripe);
+
+  // Arms gripping handlebars
+  const dArmGeo = new THREE.CapsuleGeometry(0.065, 0.34, 4, 8);
+  const dArmL = new THREE.Mesh(dArmGeo, brightGreen);
+  dArmL.position.set(0.24, 0.38, -0.24);
+  dArmL.rotation.z = Math.PI / 2 - 0.15;
+  const dArmR = new THREE.Mesh(dArmGeo, brightGreen);
+  dArmR.position.set(0.24, 0.38, 0.24);
+  dArmR.rotation.z = Math.PI / 2 - 0.15;
+  driver.add(dArmL, dArmR);
+
+  // Driver Head + Signature Bright Green Ojol Helmet!
+  const dHead = new THREE.Group();
+  dHead.position.set(0.06, 0.78, 0);
+  driver.add(dHead);
+  dHead.add(new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), skinMat));
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.34, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    ojolGreen
+  );
+  helmet.position.set(-0.02, 0.05, 0);
+  helmet.rotation.z = 0.15;
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.44), blackMat);
+  visor.position.set(0.25, 0.06, 0);
+  const dEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), eyeMat);
+  dEyeL.position.set(0.26, -0.02, -0.1);
+  const dEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), eyeMat);
+  dEyeR.position.set(0.26, -0.02, 0.1);
+  dHead.add(helmet, visor, dEyeL, dEyeR);
+
+  // Rear passenger pillion anchor where the rejected student hops on!
+  const passengerAnchor = new THREE.Object3D();
+  passengerAnchor.position.set(-0.56, 0.72, 0);
+  scooter.add(passengerAnchor);
+
+  return {
+    group,
+    wheeliePivot,
+    frontWheel,
+    rearWheel,
+    passengerAnchor,
+    dispose: () => {
+      signTex.dispose();
+    },
+  };
+}
+
+export interface AmbulanceRig {
+  group: THREE.Group;
+  bodyGroup: THREE.Group;
+  wheels: THREE.Mesh[];
+  leftDoorPivot: THREE.Group;
+  rightDoorPivot: THREE.Group;
+  redBeaconMat: THREE.MeshBasicMaterial;
+  blueBeaconMat: THREE.MeshBasicMaterial;
+  redGlowMat: THREE.MeshBasicMaterial;
+  blueGlowMat: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
+function createAmbulanceDecalTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 384;
+  canvas.height = 192;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, 384, 192);
+  // Crimson racing stripe
+  ctx.fillStyle = "#dc2626";
+  ctx.fillRect(0, 126, 384, 34);
+
+  // Big crisp Red Cross emblem on left
+  ctx.fillStyle = "#dc2626";
+  ctx.fillRect(58, 28, 30, 82);
+  ctx.fillRect(32, 54, 82, 30);
+
+  // Bold AMBULANS text
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#dc2626";
+  ctx.font = `900 44px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("AMBULANS", 136, 70, 232);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 22px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("EVAKUASI SPMB • 119", 36, 144, 320);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Chunky 3D Toon Ambulance Van with flashing Red/Blue roof siren & swinging rear doors!
+ * Faces +X so it zooms in from left road, opens rear doors to scoop student, and speeds off!
+ */
+export function createAmbulanceMesh(toonMap: THREE.DataTexture): AmbulanceRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const bodyGroup = new THREE.Group();
+  group.add(bodyGroup);
+
+  const whiteMat = new THREE.MeshToonMaterial({ color: 0xf8fafc, gradientMap: toonMap });
+  const redMat = new THREE.MeshToonMaterial({ color: 0xdc2626, gradientMap: toonMap });
+  const glassMat = new THREE.MeshToonMaterial({ color: 0x38bdf8, gradientMap: toonMap });
+  const tireMat = new THREE.MeshToonMaterial({ color: 0x0f172a, gradientMap: toonMap });
+  const rimMat = new THREE.MeshToonMaterial({ color: 0xe2e8f0, gradientMap: toonMap });
+  const bumperMat = new THREE.MeshToonMaterial({ color: 0x334155, gradientMap: toonMap });
+
+  // Main rear box + sloped front cab
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.48, 1.42), whiteMat);
+  box.position.set(-0.36, 1.08, 0);
+  box.castShadow = true;
+  bodyGroup.add(box);
+
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.12, 1.38), whiteMat);
+  cab.position.set(1.06, 0.9, 0);
+  cab.castShadow = true;
+  bodyGroup.add(cab);
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 1.2), glassMat);
+  windshield.position.set(1.48, 1.12, 0);
+  windshield.rotation.z = 0.2;
+  bodyGroup.add(windshield);
+
+  const cabStripe = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.24, 1.42), redMat);
+  cabStripe.position.set(1.06, 0.62, 0);
+  bodyGroup.add(cabStripe);
+
+  const bumperF = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 1.48), bumperMat);
+  bumperF.position.set(1.56, 0.42, 0);
+  bodyGroup.add(bumperF);
+
+  const headL = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+  );
+  headL.position.set(1.54, 0.65, -0.45);
+  const headR = headL.clone();
+  headR.position.z = 0.45;
+  bodyGroup.add(headL, headR);
+
+  // Side AMBULANS decals
+  const decalTex = createAmbulanceDecalTexture();
+  const decalMat = new THREE.MeshBasicMaterial({ map: decalTex });
+  const sideR = new THREE.Mesh(new THREE.PlaneGeometry(2.04, 1.12), decalMat);
+  sideR.position.set(-0.36, 1.06, 0.725);
+  const sideL = new THREE.Mesh(new THREE.PlaneGeometry(2.04, 1.12), decalMat);
+  sideL.position.set(-0.36, 1.06, -0.725);
+  sideL.rotation.y = Math.PI;
+  bodyGroup.add(sideR, sideL);
+
+  // Hinged Swinging Rear Doors at x = -1.44!
+  const doorGeo = new THREE.BoxGeometry(0.08, 1.24, 0.64);
+  const leftDoorPivot = new THREE.Group();
+  leftDoorPivot.position.set(-1.44, 1.04, -0.66);
+  const leftDoor = new THREE.Mesh(doorGeo, whiteMat);
+  leftDoor.position.set(0, 0, 0.32);
+  const leftDoorWin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, 0.42), glassMat);
+  leftDoorWin.position.set(0, 0.22, 0.32);
+  leftDoorPivot.add(leftDoor, leftDoorWin);
+  bodyGroup.add(leftDoorPivot);
+
+  const rightDoorPivot = new THREE.Group();
+  rightDoorPivot.position.set(-1.44, 1.04, 0.66);
+  const rightDoor = new THREE.Mesh(doorGeo, whiteMat);
+  rightDoor.position.set(0, 0, -0.32);
+  const rightDoorWin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, 0.42), glassMat);
+  rightDoorWin.position.set(0, 0.22, -0.32);
+  rightDoorPivot.add(rightDoor, rightDoorWin);
+  bodyGroup.add(rightDoorPivot);
+
+  // Flashing Red & Blue Roof Emergency Siren Bar!
+  const sirenBase = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 1.02), bumperMat);
+  sirenBase.position.set(0.32, 1.86, 0);
+  bodyGroup.add(sirenBase);
+
+  const redBeaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const blueBeaconMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+  const redBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.42), redBeaconMat);
+  redBeacon.position.set(0.32, 2.0, -0.25);
+  const blueBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.42), blueBeaconMat);
+  blueBeacon.position.set(0.32, 2.0, 0.25);
+  bodyGroup.add(redBeacon, blueBeacon);
+
+  const redGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xff2244,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const blueGlowMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const redGlow = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 10), redGlowMat);
+  redGlow.position.set(0.32, 2.05, -0.28);
+  const blueGlow = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 10), blueGlowMat);
+  blueGlow.position.set(0.32, 2.05, 0.28);
+  bodyGroup.add(redGlow, blueGlow);
+
+  // 4 Spinning Wheels
+  const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14);
+  wheelGeo.rotateX(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.26, 10);
+  hubGeo.rotateX(Math.PI / 2);
+  const wheels: THREE.Mesh[] = [];
+  for (const [wx, wz] of [
+    [-0.82, -0.74],
+    [-0.82, 0.74],
+    [0.98, -0.74],
+    [0.98, 0.74],
+  ] as Array<[number, number]>) {
+    const w = new THREE.Mesh(wheelGeo, tireMat);
+    w.position.set(wx, 0.34, wz);
+    w.add(new THREE.Mesh(hubGeo, rimMat));
+    group.add(w);
+    wheels.push(w);
+  }
+
+  return {
+    group,
+    bodyGroup,
+    wheels,
+    leftDoorPivot,
+    rightDoorPivot,
+    redBeaconMat,
+    blueBeaconMat,
+    redGlowMat,
+    blueGlowMat,
+    dispose: () => {
+      decalTex.dispose();
+    },
+  };
+}
+
+export interface CannonRig {
+  group: THREE.Group;
+  barrelGroup: THREE.Group;
+  fuseSpark: THREE.Mesh;
+  fuseSparkMat: THREE.MeshBasicMaterial;
+  muzzlePoint: THREE.Object3D;
+}
+
+/**
+ * Giant Shiny Black-Iron & Gold-Banded Circus Cannon on wooden wheels with sparkling fuse!
+ * Aimed diagonally up (+X, +Y, -Z) so the human cannonball launches dramatically across the sky!
+ */
+export function createGiantCannonMesh(toonMap: THREE.DataTexture): CannonRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const ironMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: toonMap });
+  const goldMat = new THREE.MeshToonMaterial({
+    color: 0xfacc15,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.3,
+    gradientMap: toonMap,
+  });
+  const woodMat = new THREE.MeshToonMaterial({ color: 0x92400e, gradientMap: toonMap });
+  const redTrimMat = new THREE.MeshToonMaterial({ color: 0xdc2626, gradientMap: toonMap });
+
+  // Heavy Wooden Circus Carriage + 4 Wheels
+  const carriage = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.44, 0.92), woodMat);
+  carriage.position.set(0, 0.44, 0);
+  carriage.castShadow = true;
+  group.add(carriage);
+
+  const carriageTrim = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.12, 0.96), redTrimMat);
+  carriageTrim.position.set(0, 0.56, 0);
+  group.add(carriageTrim);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.14, 14);
+  wheelGeo.rotateX(Math.PI / 2);
+  for (const [wx, wz] of [
+    [-0.48, -0.52],
+    [-0.48, 0.52],
+    [0.48, -0.52],
+    [0.48, 0.52],
+  ] as Array<[number, number]>) {
+    const w = new THREE.Mesh(wheelGeo, woodMat);
+    w.position.set(wx, 0.36, wz);
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.12, 0.18, 10).rotateX(Math.PI / 2),
+      goldMat
+    );
+    w.add(hub);
+    group.add(w);
+  }
+
+  // Tilted Iron Barrel Group (aimed up +X at 40 degrees!)
+  const barrelGroup = new THREE.Group();
+  barrelGroup.position.set(0, 0.85, 0);
+  barrelGroup.rotation.z = 0.68; // Aimed ~39 degrees upward toward +X!
+  group.add(barrelGroup);
+
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.38, 0.52, 1.85, 16),
+    ironMat
+  );
+  barrel.rotation.z = -Math.PI / 2;
+  barrel.position.x = 0.25;
+  barrel.castShadow = true;
+  barrelGroup.add(barrel);
+
+  // Shiny Gold Muzzle Ring & Mid-Band & Breech Ball
+  const muzzleRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.4, 0.08, 10, 18),
+    goldMat
+  );
+  muzzleRing.rotation.y = Math.PI / 2;
+  muzzleRing.position.x = 1.16;
+  barrelGroup.add(muzzleRing);
+
+  const midBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.47, 0.49, 0.14, 16),
+    goldMat
+  );
+  midBand.rotation.z = -Math.PI / 2;
+  midBand.position.x = 0.15;
+  barrelGroup.add(midBand);
+
+  const breechBall = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 12), ironMat);
+  breechBall.position.x = -0.68;
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), goldMat);
+  knob.position.x = -1.04;
+  barrelGroup.add(breechBall, knob);
+
+  // Fuse & Glowing Fiery Spark at breech!
+  const fuse = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.03, 0.03, 0.42, 8),
+    new THREE.MeshToonMaterial({ color: 0xfef3c7, gradientMap: toonMap })
+  );
+  fuse.position.set(-0.76, 0.44, 0);
+  fuse.rotation.z = 0.45;
+  barrelGroup.add(fuse);
+
+  const fuseSparkMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+  const fuseSpark = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), fuseSparkMat);
+  fuseSpark.position.set(-0.86, 0.64, 0);
+  barrelGroup.add(fuseSpark);
+
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(1.22, 0, 0);
+  barrelGroup.add(muzzlePoint);
+
+  return {
+    group,
+    barrelGroup,
+    fuseSpark,
+    fuseSparkMat,
+    muzzlePoint,
+  };
+}

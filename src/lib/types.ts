@@ -32,7 +32,13 @@ export type OfficerMode = "normal" | "galak" | "baik";
 
 export type RegistrationDecision = "accepted" | "rejected" | null;
 
-export type RejectionStyle = "kick" | "cage" | "ufo";
+export type RejectionStyle =
+  | "kick"
+  | "cage"
+  | "ufo"
+  | "ojol"
+  | "ambulance"
+  | "cannon";
 
 export type OfficerGender = "female" | "male" | "neutral";
 

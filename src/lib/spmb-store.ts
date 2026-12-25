@@ -569,11 +569,17 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
       decision = "rejected";
       stats.totalRejected += 1;
       pointsAwarded = 0;
-      const styles: RejectionStyle[] = ["kick", "cage", "ufo"];
+      const styles: RejectionStyle[] = [
+        "kick",
+        "cage",
+        "ufo",
+        "ojol",
+        "ambulance",
+        "cannon",
+      ];
       if (
-        raw.forceRejectionStyle === "kick" ||
-        raw.forceRejectionStyle === "cage" ||
-        raw.forceRejectionStyle === "ufo"
+        raw.forceRejectionStyle &&
+        styles.includes(raw.forceRejectionStyle)
       ) {
         rejectionStyle = raw.forceRejectionStyle;
       } else {
@@ -617,14 +623,20 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
           quotaReachedMajorId = selectedMajor.id;
         }
       } else {
-        // Rejected! Pick hilarious rejection scene (kick / cage / ufo)
+        // Rejected! Pick hilarious rejection scene (kick / cage / ufo / ojol / ambulance / cannon)
         stats.totalRejected += 1;
         pointsAwarded = 0;
-        const styles: RejectionStyle[] = ["kick", "cage", "ufo"];
+        const styles: RejectionStyle[] = [
+          "kick",
+          "cage",
+          "ufo",
+          "ojol",
+          "ambulance",
+          "cannon",
+        ];
         if (
-          raw.forceRejectionStyle === "kick" ||
-          raw.forceRejectionStyle === "cage" ||
-          raw.forceRejectionStyle === "ufo"
+          raw.forceRejectionStyle &&
+          styles.includes(raw.forceRejectionStyle)
         ) {
           rejectionStyle = raw.forceRejectionStyle;
         } else {

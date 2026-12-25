@@ -12,7 +12,6 @@ import {
   Pause,
   QrCode,
   Sparkles,
-  Trophy,
 } from "lucide-react";
 import type { StageStatusSnapshot } from "@/components/SpmbScene3D";
 import { resolveAvatarSrc } from "@/lib/avatar";
@@ -122,9 +121,15 @@ export function OverlayHud({
       ? `⛓️ PENJARA • ${applicantLabel}`
       : applicant?.rejectionStyle === "ufo"
         ? `🛸 DIJEMPUT UFO • ${applicantLabel}`
-        : applicant?.majorCode
-          ? `🥾 DITENDANG • ${applicant.majorCode}`
-          : `🥾 DIANTAR KELUAR • TAMU`;
+        : applicant?.rejectionStyle === "ojol"
+          ? `🏍️ DIJEMPUT OJOL • ${applicantLabel}`
+          : applicant?.rejectionStyle === "ambulance"
+            ? `🚑 DIJEMPUT AMBULANS • ${applicantLabel}`
+            : applicant?.rejectionStyle === "cannon"
+              ? `💥 DITEMBAK MERIAM • ${applicantLabel}`
+              : applicant?.majorCode
+                ? `🥾 DITENDANG • ${applicant.majorCode}`
+                : `🥾 DIANTAR KELUAR • TAMU`;
 
   return (
     <div className={outerClass}>
@@ -193,7 +198,13 @@ export function OverlayHud({
               </p>
 
               <div className="mt-[6px] flex items-center gap-[12px]">
-                {stage.status === "accepted" ? (
+                {stage.redCarpetActive &&
+                stage.status === "approaching" &&
+                applicant?.type === "gift" ? (
+                  <span className="rounded-[10px] bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 px-[14px] py-[4px] text-[20px] font-black text-white shadow">
+                    👑 KARPET MERAH SULTAN VIP • PENONTON BERSORAK! 🎉
+                  </span>
+                ) : stage.status === "accepted" ? (
                   <span className="rounded-[10px] bg-emerald-600 px-[14px] py-[4px] text-[21px] font-black text-white">
                     ✅ DITERIMA • {applicant?.majorCode}
                   </span>
@@ -452,44 +463,19 @@ export function OverlayHud({
             </div>
           )}
 
-          {/* 4. GRAND RED CARPET GALA BANNER OR TRANSIENT VIP TOAST */}
-          {stage.redCarpetActive &&
-          stage.status === "approaching" &&
-          applicant?.type === "gift" ? (
-            <div className="animate-vip-banner mt-[8px] max-w-[610px] self-start rounded-[20px] border-[3px] border-amber-200 bg-gradient-to-r from-red-700 via-rose-600 to-amber-500 px-[18px] py-[9px] text-white shadow-[0_12px_36px_rgba(220,38,38,0.55)]">
-              <div className="flex items-center gap-[12px]">
-                <span className="flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full bg-amber-300 text-stone-950 shadow-md">
-                  <Crown className="h-[24px] w-[24px] fill-stone-950" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[14px] font-black uppercase tracking-[0.14em] text-amber-200">
-                    ✨ KARPET MERAH SULTAN VIP • PENONTON BERSORAK! ✨
-                  </p>
-                  <p className="truncate text-[21px] font-black leading-tight text-white drop-shadow">
-                    👑 {applicant.nickname} • {applicant.giftName || "Gift VIP"} (+2)
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            vipBannerEvent &&
+          {/* 4. TRANSIENT FOLLOW VIP TOAST (Red Carpet Gift badge now lives cleanly inside top card so ZERO card blocks the 3D scene!) */}
+          {vipBannerEvent &&
+            vipBannerEvent.type === "follow" &&
             !stage.redCarpetActive && (
               <div className="animate-vip-banner mt-[12px] self-start rounded-[22px] border-2 border-amber-200 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-[22px] py-[12px] text-stone-950 shadow-2xl">
                 <div className="flex items-center gap-[14px]">
-                  {vipBannerEvent.type === "gift" ? (
-                    <Trophy className="h-[34px] w-[34px] shrink-0" />
-                  ) : (
-                    <Sparkles className="h-[34px] w-[34px] shrink-0" />
-                  )}
+                  <Sparkles className="h-[34px] w-[34px] shrink-0" />
                   <p className="text-[22px] font-black leading-tight">
-                    {vipBannerEvent.type === "gift"
-                      ? `BEASISWA VIP 🏆 ${vipBannerEvent.nickname} (+2)`
-                      : `PRESTASI VIP ★ ${vipBannerEvent.nickname}`}
+                    PRESTASI VIP ★ {vipBannerEvent.nickname}
                   </p>
                 </div>
               </div>
-            )
-          )}
+            )}
 
           {/* Quota 100% Milestone Toast */}
           {quotaBannerMajorName && (

@@ -13,12 +13,15 @@ import {
   OFFICER_PROFILES,
 } from "@/lib/defaults";
 import {
+  createAmbulanceMesh,
   createChibiStudentMesh,
   createDeskFrontTexture,
+  createGiantCannonMesh,
   createHeartGeometry,
   createHeroOfficerMesh,
   createIronCageMesh,
   createNametagTexture,
+  createOjolScooterMesh,
   createPowBurstTexture,
   createRedCarpetParadeRig,
   createSchoolBoardTexture,
@@ -28,8 +31,11 @@ import {
   createToonTreeMesh,
   createTrophyMesh,
   createUfoMesh,
+  type AmbulanceRig,
+  type CannonRig,
   type ChibiStudentParts,
   type HeroOfficerParts,
+  type OjolRig,
   type RedCarpetParadeRig,
   type UfoRig,
 } from "@/lib/three-helpers";
@@ -81,6 +87,9 @@ interface SpmbScene3DProps {
   onKick?: () => void;
   onCageDrop?: () => void;
   onUfoAbduct?: () => void;
+  onOjolPickup?: () => void;
+  onAmbulancePickup?: () => void;
+  onCannonFire?: () => void;
   onFirework?: () => void;
   onRedCarpetStart?: (event: SpmbEvent) => void;
   onStageChange?: (snapshot: StageStatusSnapshot) => void;
@@ -133,7 +142,10 @@ interface ActiveApplicant {
     | "reject_button"
     | "kicked_sky"
     | "reject_cage"
-    | "reject_ufo";
+    | "reject_ufo"
+    | "reject_ojol"
+    | "reject_ambulance"
+    | "reject_cannon";
   timer: number;
   walkPhase: number;
   transformed: boolean;
@@ -141,6 +153,9 @@ interface ActiveApplicant {
   cageSlammed: boolean;
   ufoBeamStarted: boolean;
   paradeSparkled: boolean;
+  paradeEncoreFired: boolean;
+  sceneBurstFired: boolean;
+  smokeCooldown: number;
   kickVx: number;
   kickVy: number;
   kickVz: number;
@@ -230,6 +245,9 @@ interface SceneRuntime {
   paused: boolean;
   ironCage: THREE.Group;
   ufoRig: UfoRig;
+  ojolRig: OjolRig;
+  ambulanceRig: AmbulanceRig;
+  cannonRig: CannonRig;
   redCarpetRig: RedCarpetParadeRig;
   redCarpetActive: boolean;
   redCarpetProgress: number;
@@ -251,6 +269,8 @@ interface SceneRuntime {
   starGeo: THREE.ExtrudeGeometry;
   powTex: THREE.CanvasTexture;
   kickTex: THREE.CanvasTexture;
+  boomTex: THREE.CanvasTexture;
+  ojolTex: THREE.CanvasTexture;
   entitySeed: number;
   clearEntities: () => void;
   enqueueEvent: (event: SpmbEvent, cfg: SchoolConfig) => void;
@@ -280,6 +300,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onKick,
       onCageDrop,
       onUfoAbduct,
+      onOjolPickup,
+      onAmbulancePickup,
+      onCannonFire,
       onFirework,
       onRedCarpetStart,
       onStageChange,
@@ -299,6 +322,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     const onKickRef = useRef(onKick);
     const onCageDropRef = useRef(onCageDrop);
     const onUfoAbductRef = useRef(onUfoAbduct);
+    const onOjolPickupRef = useRef(onOjolPickup);
+    const onAmbulancePickupRef = useRef(onAmbulancePickup);
+    const onCannonFireRef = useRef(onCannonFire);
     const onFireworkRef = useRef(onFirework);
     const onRedCarpetStartRef = useRef(onRedCarpetStart);
     const onStageChangeRef = useRef(onStageChange);
@@ -320,6 +346,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onKickRef.current = onKick;
       onCageDropRef.current = onCageDrop;
       onUfoAbductRef.current = onUfoAbduct;
+      onOjolPickupRef.current = onOjolPickup;
+      onAmbulancePickupRef.current = onAmbulancePickup;
+      onCannonFireRef.current = onCannonFire;
       onFireworkRef.current = onFirework;
       onRedCarpetStartRef.current = onRedCarpetStart;
       onStageChangeRef.current = onStageChange;
@@ -332,6 +361,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onKick,
       onCageDrop,
       onUfoAbduct,
+      onOjolPickup,
+      onAmbulancePickup,
+      onCannonFire,
       onFirework,
       onRedCarpetStart,
       onStageChange,
@@ -710,11 +742,23 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       redCarpetRig.group.position.set(STUDENT_DESK_POS.x, 0, 0);
       scene.add(redCarpetRig.group);
 
+      // 3 Viral Indonesian Exit Props: Abang Ojol Scooter, Ambulans Van, Giant Circus Cannon!
+      const ojolRig = createOjolScooterMesh(toonMap);
+      scene.add(ojolRig.group);
+
+      const ambulanceRig = createAmbulanceMesh(toonMap);
+      scene.add(ambulanceRig.group);
+
+      const cannonRig = createGiantCannonMesh(toonMap);
+      scene.add(cannonRig.group);
+
       // Reusable Particle Geometries & Comic Bursts
       const heartGeo = createHeartGeometry();
       const starGeo = createStarGeometry(0.22, 0.1);
       const powTex = createPowBurstTexture("POW!");
       const kickTex = createPowBurstTexture("KICK!");
+      const boomTex = createPowBurstTexture("BOOM!");
+      const ojolTex = createPowBurstTexture("GO-PULANG!");
 
       const pendingEvents: SpmbEvent[] = [];
       const crowd: CrowdMember[] = [];
@@ -948,6 +992,61 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         }
       };
 
+      const spawnSmokePuff = (
+        x: number,
+        y: number,
+        z: number,
+        count = 4,
+        scale = 0.22,
+        tint = 0xf1f5f9
+      ) => {
+        for (let i = 0; i < count; i++) {
+          if (particles.length > 90) {
+            const old = particles.shift();
+            if (old) scene.remove(old.mesh);
+          }
+          const puff = new THREE.Mesh(
+            new THREE.SphereGeometry(scale * (0.75 + Math.random() * 0.5), 8, 8),
+            new THREE.MeshToonMaterial({ color: tint, gradientMap: toonMap })
+          );
+          puff.position.set(
+            x + (Math.random() - 0.5) * 0.35,
+            y + Math.random() * 0.25,
+            z + (Math.random() - 0.5) * 0.35
+          );
+          scene.add(puff);
+          particles.push({
+            mesh: puff,
+            vx: -0.6 + (Math.random() - 0.5) * 1.4,
+            vy: 0.9 + Math.random() * 1.3,
+            vz: (Math.random() - 0.5) * 0.9,
+            rotSpeed: (Math.random() - 0.5) * 4,
+            age: 0,
+            maxAge: 0.75 + Math.random() * 0.35,
+          });
+        }
+      };
+
+      const spawnComicWord = (
+        tex: THREE.CanvasTexture,
+        x: number,
+        y: number,
+        z: number
+      ) => {
+        const sprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: tex,
+            transparent: true,
+            depthTest: false,
+          })
+        );
+        sprite.position.set(x, y, z);
+        sprite.scale.set(0.4, 0.4, 1);
+        sprite.renderOrder = 14;
+        scene.add(sprite);
+        powEffects.push({ sprite, age: 0, maxAge: 1.05 });
+      };
+
       const spawnLikeBurst = (count: number) => {
         const spawnNum = Math.min(16, Math.max(5, Math.ceil(count * 1.1)));
         const colors = [0xf43f5e, 0xec4899, 0xfb7185, 0xfacc15, 0x38bdf8];
@@ -1136,6 +1235,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         rt.generalChatTimer = 0;
         rt.ironCage.visible = false;
         rt.ufoRig.group.visible = false;
+        rt.ojolRig.group.visible = false;
+        rt.ambulanceRig.group.visible = false;
+        rt.cannonRig.group.visible = false;
 
         rt.active = {
           id: event.id,
@@ -1158,6 +1260,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           cageSlammed: false,
           ufoBeamStarted: false,
           paradeSparkled: false,
+          paradeEncoreFired: false,
+          sceneBurstFired: false,
+          smokeCooldown: 0,
           kickVx: 0,
           kickVy: 0,
           kickVz: 0,
@@ -1273,6 +1378,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         paused: false,
         ironCage,
         ufoRig,
+        ojolRig,
+        ambulanceRig,
+        cannonRig,
         redCarpetRig,
         redCarpetActive: false,
         redCarpetProgress: 0,
@@ -1294,6 +1402,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         starGeo,
         powTex,
         kickTex,
+        boomTex,
+        ojolTex,
         entitySeed: 1,
         refreshDeskAndOfficer,
         triggerFireworks: () => {
@@ -1386,6 +1496,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
           runtime.ironCage.visible = false;
           runtime.ufoRig.group.visible = false;
+          runtime.ojolRig.group.visible = false;
+          runtime.ambulanceRig.group.visible = false;
+          runtime.cannonRig.group.visible = false;
           runtime.redCarpetActive = false;
           runtime.redCarpetProgress = 0;
           runtime.redCarpetFade = 0;
@@ -1535,26 +1648,26 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             desiredFov = 48;
             camSpeed = 5.5;
           } else if (act.phase === "red_carpet_parade") {
-            // === HOLLYWOOD RED CARPET RUNWAY CAMERA ===
-            // Phase A (0 - 2.95s): Clean symmetrical runway premiere shot looking straight down the Red Carpet
-            // at the Sultan VIP walking toward the camera with 10 cheering spectators lining BOTH sides!
+            // === EXTENDED HOLLYWOOD RED CARPET RUNWAY CAMERA (~6.6s SHOWTIME!) ===
+            // Phase A (0 - 5.75s): Symmetrical runway premiere shot looking straight down the Red Carpet
+            // at the Sultan VIP strutting, waving, spinning 360° & soaking in crowd cheers!
             const sp = act.parts.root.position;
-            if (act.timer < 2.95) {
-              const glide = Math.min(1, act.timer / 2.95);
+            if (act.timer < 5.75) {
+              const glide = Math.min(1, act.timer / 5.75);
               desiredCamPos.set(
                 STUDENT_DESK_POS.x + 0.1 * (1 - glide),
-                THREE.MathUtils.lerp(2.82, 2.55, glide),
-                THREE.MathUtils.lerp(-0.85, -0.35, glide)
+                THREE.MathUtils.lerp(2.82, 2.52, glide),
+                THREE.MathUtils.lerp(-0.85, -0.3, glide)
               );
               desiredLookAt.set(
                 STUDENT_DESK_POS.x,
-                1.78,
-                THREE.MathUtils.clamp(sp.z, 3.8, 6.8)
+                1.74,
+                THREE.MathUtils.clamp(sp.z, 3.6, 6.8)
               );
               desiredFov = 54;
-              camSpeed = act.timer < 0.35 ? 9.5 : 5.2;
+              camSpeed = act.timer < 0.35 ? 9.5 : 4.8;
             } else {
-              // Phase B (2.95 - 3.65s): Smooth cinematic swing to classic over-the-shoulder desk view!
+              // Phase B (5.75 - 6.6s): Smooth cinematic swing to classic over-the-shoulder desk view!
               desiredCamPos.set(-3.05, 2.58, 5.15);
               desiredLookAt.set(0.05, 1.32, 0.15);
               desiredFov = 48;
@@ -1596,6 +1709,53 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             desiredLookAt.set(-0.5, 2.65, 1.3);
             desiredFov = 50;
             camSpeed = 5.5;
+          } else if (act.phase === "reject_ojol") {
+            // Wide street tracking shot showing Abang Ojol skidding in, student hopping on & wheelie zoom-away!
+            const ox = runtime.ojolRig.group.position.x;
+            desiredCamPos.set(-3.25, 2.45, 6.35);
+            desiredLookAt.set(
+              THREE.MathUtils.clamp(ox * 0.48, -1.6, 2.6),
+              1.18,
+              1.85
+            );
+            desiredFov = 50;
+            camSpeed = 6.2;
+          } else if (act.phase === "reject_ambulance") {
+            // Wide emergency evacuation shot showing flashing Ambulans doors opening & scooping student!
+            const ax = runtime.ambulanceRig.group.position.x;
+            desiredCamPos.set(-3.35, 2.6, 6.75);
+            desiredLookAt.set(
+              THREE.MathUtils.clamp(ax * 0.42 - 0.25, -1.4, 2.6),
+              1.3,
+              2.0
+            );
+            desiredFov = 52;
+            camSpeed = 5.8;
+          } else if (act.phase === "reject_cannon") {
+            // Anticipation close-wide on sizzling Giant Cannon -> Dramatic Sky Tilt watching Human Cannonball!
+            if (act.timer < 1.15) {
+              desiredCamPos.set(-3.15, 2.25, 5.55);
+              desiredLookAt.set(-0.55, 1.35, 1.65);
+              desiredFov = 48;
+              camSpeed = 6.8;
+            } else if (act.timer < 1.45) {
+              simDt = rawDt * 0.32; // Juicy KABOOM impact slow-mo!
+              desiredCamPos.set(-3.25, 2.2, 5.75);
+              desiredLookAt.set(-0.2, 1.6, 1.5);
+              desiredFov = 46;
+              dutchRoll = 0.06;
+              camSpeed = 10;
+            } else {
+              const sp = act.parts.root.position;
+              desiredCamPos.set(-2.35, 2.15, 5.95);
+              desiredLookAt.set(
+                THREE.MathUtils.lerp(0.9, sp.x, 0.72),
+                THREE.MathUtils.clamp(sp.y * 0.85 + 1.2, 2.2, 16.5),
+                THREE.MathUtils.lerp(-1.2, sp.z, 0.55)
+              );
+              desiredFov = 48;
+              camSpeed = 7.2;
+            }
           } else if (act.phase === "kicked_sky") {
             // Shot 4: Unclipped Slow-Mo Kick Impact -> Wide Tilt Upward Past Tall Building into Blue Sky!
             if (act.timer < 0.34) {
@@ -1687,9 +1847,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           if (runtime.redCarpetActive) {
             runtime.redCarpetProgress = Math.min(
               1,
-              runtime.redCarpetProgress + dt / 0.85
+              runtime.redCarpetProgress + dt / 1.05
             );
-            runtime.redCarpetFade = Math.min(1, runtime.redCarpetFade + dt * 2.8);
+            runtime.redCarpetFade = Math.min(1, runtime.redCarpetFade + dt * 2.5);
           } else {
             runtime.redCarpetFade = Math.max(0, runtime.redCarpetFade - dt * 1.9);
             runtime.redCarpetProgress = Math.max(
@@ -1732,13 +1892,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           const showRunwayCrowd =
             runtime.redCarpetActive &&
             act?.phase === "red_carpet_parade" &&
-            act.timer < 2.92;
+            act.timer < 5.72;
           const rtNow = runtime.redCarpetTime;
           const superstarSurge =
             act?.phase === "red_carpet_parade" &&
-            act.timer >= 1.75 &&
-            act.timer <= 2.75
-              ? 1.45
+            act.timer >= 2.75 &&
+            act.timer <= 4.95
+              ? 1.5
               : 1.0;
 
           for (let si = 0; si < rig.spectators.length; si++) {
@@ -1831,9 +1991,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const oState = runtime.officerState;
 
         // Drive expressive Officer face + comic emotion bubble for every live situation!
-        if (act?.phase === "reject_ufo") {
+        if (act?.phase === "reject_ufo" || act?.phase === "reject_ambulance") {
           off.setExpression("shocked");
-        } else if (act?.phase === "reject_cage" && act.cageSlammed) {
+        } else if (
+          (act?.phase === "reject_cage" && act.cageSlammed) ||
+          act?.phase === "reject_ojol" ||
+          act?.phase === "reject_cannon"
+        ) {
           off.setExpression("smug");
         } else if (
           oState === "slam_button" ||
@@ -2003,60 +2167,77 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               onReviewStartRef.current?.(act.event);
             }
           } else if (act.phase === "red_carpet_parade") {
-            // === GRAND GIFT SULTAN RED CARPET WALK & SUPERSTAR POSE! ===
+            // === EXTENDED 6.6s GRAND GIFT SULTAN RED CARPET SHOWTIME! ===
             if (act.parts.auraRing) {
               act.parts.auraRing.rotation.z = elapsed * 4.2;
             }
 
-            if (act.timer < 0.78) {
-              // 0.0 - 0.78s: Stand proudly at entrance raising arms while Red Carpet unrolls!
+            if (act.timer < 1.05) {
+              // 0.0 - 1.05s: Stand proudly at entrance waving while Red Carpet unrolls & crowd pops up!
               act.parts.root.position.set(STUDENT_DESK_POS.x, 0, 7.75);
               act.parts.root.rotation.y = Math.PI;
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 8)) * 0.18;
-              act.parts.leftArm.rotation.set(0, 0, 2.35 + Math.sin(act.timer * 10) * 0.2);
-              act.parts.rightArm.rotation.set(0, 0, -2.35 - Math.sin(act.timer * 10) * 0.2);
-            } else if (act.timer < 1.8) {
-              // 0.78 - 1.8s: Regal confident strut down the Red Carpet (z = 7.75 -> 4.45)!
-              const walkP = (act.timer - 0.78) / 1.02;
-              act.parts.root.position.z = THREE.MathUtils.lerp(7.75, 4.45, walkP);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 8)) * 0.2;
+              act.parts.leftArm.rotation.set(0, 0, 2.35 + Math.sin(act.timer * 10) * 0.24);
+              act.parts.rightArm.rotation.set(0, 0, -2.35 - Math.sin(act.timer * 10) * 0.24);
+            } else if (act.timer < 2.85) {
+              // 1.05 - 2.85s: Regal confident runway walk down the Red Carpet (z = 7.75 -> 4.55)!
+              const walkP = (act.timer - 1.05) / 1.8;
+              act.parts.root.position.z = THREE.MathUtils.lerp(7.75, 4.55, walkP);
               act.parts.root.rotation.y = Math.PI;
-              act.walkPhase += dt * 11;
-              const swing = Math.sin(act.walkPhase) * 0.55;
+              act.walkPhase += dt * 10.2;
+              const swing = Math.sin(act.walkPhase) * 0.52;
               act.parts.leftLeg.rotation.x = swing;
               act.parts.rightLeg.rotation.x = -swing;
-              act.parts.leftArm.rotation.set(-swing * 0.6, 0, 0.35);
-              act.parts.rightArm.rotation.set(swing * 0.6, 0, -0.35);
+              act.parts.leftArm.rotation.set(-swing * 0.55, 0, 0.35);
+              act.parts.rightArm.rotation.set(swing * 0.55, 0, -0.35);
               act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.16;
-            } else if (act.timer < 2.65) {
-              // 1.8 - 2.65s: Mid-Runway Superstar 360° Twirl, Wave & Golden Sparkle Burst!
-              const poseP = (act.timer - 1.8) / 0.85;
+            } else if (act.timer < 3.85) {
+              // 2.85 - 3.85s: Superstar Mid-Runway Wave Left & Right + Encore Fireworks & Trophy Shower!
               if (!act.paradeSparkled) {
                 act.paradeSparkled = true;
                 spawnSparkles(
                   act.parts.root.position.x,
-                  1.15,
+                  1.2,
                   act.parts.root.position.z,
                   true
                 );
-                spawnGiftOrRoseRain(false, 16, 5.4, STUDENT_DESK_POS.x);
+                spawnGiftOrRoseRain(false, 22, 5.4, STUDENT_DESK_POS.x);
+                spawnFireworkBurst();
               }
+              const waveT = act.timer - 2.85;
               act.parts.leftLeg.rotation.x = 0;
               act.parts.rightLeg.rotation.x = 0;
+              act.parts.root.rotation.y = Math.PI + Math.sin(waveT * 5.2) * 0.55;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(waveT * 9)) * 0.28;
+              act.parts.leftArm.rotation.set(0, 0, 2.45 + Math.sin(waveT * 14) * 0.22);
+              act.parts.rightArm.rotation.set(0, 0, -2.45 - Math.cos(waveT * 14) * 0.22);
+            } else if (act.timer < 4.85) {
+              // 3.85 - 4.85s: Joyful 360° Superstar Jump Twirl + Encore Sparkle Burst!
+              const poseP = (act.timer - 3.85) / 1.0;
+              if (!act.paradeEncoreFired) {
+                act.paradeEncoreFired = true;
+                spawnSparkles(
+                  act.parts.root.position.x,
+                  1.3,
+                  act.parts.root.position.z,
+                  true
+                );
+              }
               act.parts.root.rotation.y = Math.PI + poseP * Math.PI * 2;
-              act.parts.bodyGroup.position.y = Math.sin(poseP * Math.PI) * 0.62;
-              act.parts.leftArm.rotation.set(0, 0, 2.45);
-              act.parts.rightArm.rotation.set(0, 0, -2.45);
-            } else if (act.timer < 3.65) {
-              // 2.65 - 3.65s: Final regal walk straight to Officer's desk (z = 4.45 -> 1.55)!
-              const finalP = (act.timer - 2.65) / 1.0;
+              act.parts.bodyGroup.position.y = Math.sin(poseP * Math.PI) * 0.72;
+              act.parts.leftArm.rotation.set(0, 0, 2.5);
+              act.parts.rightArm.rotation.set(0, 0, -2.5);
+            } else if (act.timer < 6.45) {
+              // 4.85 - 6.45s: Final regal walk straight to Officer's desk (z = 4.55 -> 1.55)!
+              const finalP = (act.timer - 4.85) / 1.6;
               act.parts.root.position.z = THREE.MathUtils.lerp(
-                4.45,
+                4.55,
                 STUDENT_DESK_POS.z,
                 finalP
               );
               act.parts.root.rotation.y = Math.PI;
-              act.walkPhase += dt * 11.5;
-              const swing = Math.sin(act.walkPhase) * 0.55;
+              act.walkPhase += dt * 10.5;
+              const swing = Math.sin(act.walkPhase) * 0.52;
               act.parts.leftLeg.rotation.x = swing;
               act.parts.rightLeg.rotation.x = -swing;
               act.parts.leftArm.rotation.set(-swing * 0.55, 0, 0.3);
@@ -2132,6 +2313,40 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                   runtime.ufoRig.group.visible = true;
                   runtime.ufoRig.group.position.set(STUDENT_DESK_POS.x - 5.5, 6.2, STUDENT_DESK_POS.z);
                   runtime.ufoRig.beamMat.opacity = 0;
+                } else if (act.rejectionStyle === "ojol") {
+                  act.phase = "reject_ojol";
+                  act.timer = 0;
+                  act.sceneBurstFired = false;
+                  act.smokeCooldown = 0;
+                  runtime.ojolRig.group.visible = true;
+                  runtime.ojolRig.group.position.set(-8.2, 0.05, 2.05);
+                  runtime.ojolRig.wheeliePivot.rotation.z = 0;
+                  onOjolPickupRef.current?.();
+                } else if (act.rejectionStyle === "ambulance") {
+                  act.phase = "reject_ambulance";
+                  act.timer = 0;
+                  act.sceneBurstFired = false;
+                  act.smokeCooldown = 0;
+                  runtime.ambulanceRig.group.visible = true;
+                  runtime.ambulanceRig.group.position.set(-9.2, 0.05, 2.15);
+                  runtime.ambulanceRig.leftDoorPivot.rotation.y = 0;
+                  runtime.ambulanceRig.rightDoorPivot.rotation.y = 0;
+                  onAmbulancePickupRef.current?.();
+                } else if (act.rejectionStyle === "cannon") {
+                  act.phase = "reject_cannon";
+                  act.timer = 0;
+                  act.sceneBurstFired = false;
+                  runtime.cannonRig.group.visible = true;
+                  runtime.cannonRig.group.position.set(
+                    STUDENT_DESK_POS.x - 0.08,
+                    0.05,
+                    STUDENT_DESK_POS.z + 0.22
+                  );
+                  runtime.cannonRig.group.rotation.y = 0.34;
+                  runtime.cannonRig.group.scale.setScalar(0.05);
+                  runtime.cannonRig.barrelGroup.scale.set(1, 1, 1);
+                  runtime.cannonRig.fuseSpark.visible = true;
+                  onCannonFireRef.current?.();
                 } else {
                   // Default hilarious cartoon flying kick -> sky launch!
                   act.phase = "reject_button";
@@ -2344,6 +2559,274 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 emitStageSnapshot(null, "idle");
               }
             }
+          } else if (act.phase === "reject_ojol") {
+            // === VIRAL INDONESIAN ABANG OJOL PICKUP SCENE ("GO-PULANG 🏍️")! ===
+            const ojol = runtime.ojolRig;
+            if (act.timer < 0.65) {
+              // 0.0 - 0.65s: Abang Ojol zooms in from left road and skids to a stop!
+              const p = act.timer / 0.65;
+              const eased = 1 - Math.pow(1 - p, 2.4);
+              ojol.group.position.x = THREE.MathUtils.lerp(-8.2, -0.42, eased);
+              ojol.frontWheel.rotation.z -= dt * 26 * (1 - p * 0.5);
+              ojol.rearWheel.rotation.z -= dt * 26 * (1 - p * 0.5);
+              ojol.wheeliePivot.rotation.z = p > 0.72 ? -0.09 * Math.sin(((p - 0.72) / 0.28) * Math.PI) : 0;
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 34) * 0.16;
+              act.parts.leftArm.rotation.set(0, 0, 2.55);
+              act.parts.rightArm.rotation.set(0, 0, -2.55);
+              if (p > 0.78 && !act.sceneBurstFired) {
+                act.sceneBurstFired = true;
+                spawnSmokePuff(-0.9, 0.2, 2.05, 5, 0.2);
+                runtime.officerState = "cheering";
+                runtime.officerTimer = 0;
+              }
+            } else if (act.timer < 1.22) {
+              // 0.65 - 1.22s: Panicked student leaps onto the back pillion seat (bonceng!)
+              const hopP = (act.timer - 0.65) / 0.57;
+              const anchorPos = new THREE.Vector3();
+              ojol.passengerAnchor.getWorldPosition(anchorPos);
+              act.parts.root.position.x = THREE.MathUtils.lerp(
+                STUDENT_DESK_POS.x,
+                anchorPos.x,
+                hopP
+              );
+              act.parts.root.position.z = THREE.MathUtils.lerp(
+                STUDENT_DESK_POS.z,
+                anchorPos.z,
+                hopP
+              );
+              act.parts.root.position.y =
+                THREE.MathUtils.lerp(0, anchorPos.y, hopP) +
+                Math.sin(hopP * Math.PI) * 1.1;
+              act.parts.root.rotation.y = THREE.MathUtils.lerp(
+                Math.PI - 0.38,
+                Math.PI / 2,
+                hopP
+              );
+              act.parts.folderMesh.visible = false;
+              act.parts.leftArm.rotation.set(0, 0, 2.5);
+              act.parts.rightArm.rotation.set(0, 0, -2.5);
+            } else if (act.timer < 2.8) {
+              // 1.22 - 2.8s: Comic "GO-PULANG!" burst + WHEELIE + Zoom off down the street!
+              const rideT = act.timer - 1.22;
+              if (act.smokeCooldown <= 0) {
+                if (rideT < 0.08) {
+                  spawnComicWord(runtime.ojolTex, -0.45, 2.25, 2.15);
+                  runtime.cameraShake = 0.25;
+                }
+                spawnSmokePuff(ojol.group.position.x - 0.95, 0.35, 2.05, 3, 0.19);
+                act.smokeCooldown = 0.11;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+              const speed = 3.2 + rideT * 9.5;
+              ojol.group.position.x += speed * dt;
+              ojol.frontWheel.rotation.z -= dt * 34;
+              ojol.rearWheel.rotation.z -= dt * 34;
+              // Epic cartoon wheelie peak during launch!
+              const wheelieTarget = rideT < 0.72 ? 0.38 : 0.14;
+              ojol.wheeliePivot.rotation.z = THREE.MathUtils.lerp(
+                ojol.wheeliePivot.rotation.z,
+                wheelieTarget,
+                Math.min(1, dt * 11)
+              );
+
+              // Keep panicked student riding right on the rear seat!
+              const anchorPos = new THREE.Vector3();
+              ojol.passengerAnchor.getWorldPosition(anchorPos);
+              act.parts.root.position.copy(anchorPos);
+              act.parts.root.rotation.y = Math.PI / 2;
+              act.parts.bodyGroup.rotation.z = -ojol.wheeliePivot.rotation.z * 0.7;
+              act.parts.leftArm.rotation.set(0, 0, 2.6 + Math.sin(act.timer * 24) * 0.22);
+              act.parts.rightArm.rotation.set(0, 0, -2.6 - Math.sin(act.timer * 24) * 0.22);
+            } else {
+              ojol.group.visible = false;
+              ojol.wheeliePivot.rotation.z = 0;
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) {
+                emitStageSnapshot(null, "idle");
+              }
+            }
+          } else if (act.phase === "reject_ambulance") {
+            // === HILARIOUS EMERGENCY AMBULANCE EVACUATION SCENE ("WEE-WOO! 🚑")! ===
+            const amb = runtime.ambulanceRig;
+            // Alternate flashing Red & Blue emergency roof siren beacons!
+            const sirenToggle = Math.floor(act.timer * 6.5) % 2 === 0;
+            amb.redBeaconMat.color.setHex(sirenToggle ? 0xff2244 : 0x7f1d1d);
+            amb.blueBeaconMat.color.setHex(sirenToggle ? 0x1e3a8a : 0x38bdf8);
+            amb.redGlowMat.opacity = sirenToggle ? 0.72 : 0.08;
+            amb.blueGlowMat.opacity = sirenToggle ? 0.08 : 0.72;
+
+            if (act.timer < 0.78) {
+              // 0.0 - 0.78s: Ambulance speeds in and brakes right beside the student!
+              const p = act.timer / 0.78;
+              const eased = 1 - Math.pow(1 - p, 2.3);
+              amb.group.position.x = THREE.MathUtils.lerp(-9.2, 0.65, eased);
+              for (const w of amb.wheels) w.rotation.z -= dt * 24 * (1 - p * 0.55);
+              amb.bodyGroup.rotation.z = p > 0.75 ? -0.05 * Math.sin(((p - 0.75) / 0.25) * Math.PI) : 0;
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 34) * 0.16;
+              act.parts.leftArm.rotation.set(0, 0, 2.6);
+              act.parts.rightArm.rotation.set(0, 0, -2.6);
+            } else if (act.timer < 1.56) {
+              // 0.78 - 1.56s: Rear doors swing wide open & scoop panicked student inside!
+              const p = (act.timer - 0.78) / 0.78;
+              const doorOpen = Math.min(1, p * 2.8);
+              amb.leftDoorPivot.rotation.y = -doorOpen * 2.05;
+              amb.rightDoorPivot.rotation.y = doorOpen * 2.05;
+
+              const pullP = Math.max(0, (p - 0.2) / 0.8);
+              act.parts.folderMesh.visible = false;
+              act.parts.root.position.x = THREE.MathUtils.lerp(
+                STUDENT_DESK_POS.x,
+                0.25,
+                pullP
+              );
+              act.parts.root.position.y = Math.sin(pullP * Math.PI) * 0.65 + pullP * 0.6;
+              act.parts.root.position.z = THREE.MathUtils.lerp(
+                STUDENT_DESK_POS.z,
+                2.15,
+                pullP
+              );
+              act.parts.root.rotation.y += dt * 9;
+              if (pullP > 0.62) {
+                const shrink = Math.max(0.05, 1 - (pullP - 0.62) / 0.38);
+                act.parts.root.scale.setScalar(shrink);
+              }
+              if (pullP >= 0.96) act.parts.root.visible = false;
+            } else if (act.timer < 1.85) {
+              // 1.56 - 1.85s: Doors slam shut with cartoon bounce!
+              const closeP = Math.min(1, (act.timer - 1.56) / 0.22);
+              amb.leftDoorPivot.rotation.y = -(1 - closeP) * 2.05;
+              amb.rightDoorPivot.rotation.y = (1 - closeP) * 2.05;
+              act.parts.root.visible = false;
+              if (closeP >= 0.9 && !act.sceneBurstFired) {
+                act.sceneBurstFired = true;
+                runtime.cameraShake = 0.32;
+                spawnSmokePuff(-0.9, 0.6, 2.15, 5, 0.24);
+                runtime.officerState = "idle";
+                runtime.officerTimer = 0;
+              }
+            } else if (act.timer < 3.05) {
+              // 1.85 - 3.05s: Ambulance speeds off toward +X with sirens flashing!
+              const driveT = act.timer - 1.85;
+              amb.group.position.x += (3.8 + driveT * 10.5) * dt;
+              for (const w of amb.wheels) w.rotation.z -= dt * 32;
+              amb.bodyGroup.position.y = Math.abs(Math.sin(driveT * 22)) * 0.05;
+              if (act.smokeCooldown <= 0) {
+                spawnSmokePuff(amb.group.position.x - 1.55, 0.3, 2.15, 3, 0.22);
+                act.smokeCooldown = 0.12;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+            } else {
+              amb.group.visible = false;
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) {
+                emitStageSnapshot(null, "idle");
+              }
+            }
+          } else if (act.phase === "reject_cannon") {
+            // === LOONEY TUNES GIANT CIRCUS CANNON LAUNCH ("BOOM!! 💥")! ===
+            const cannon = runtime.cannonRig;
+            const muzzlePos = new THREE.Vector3();
+            cannon.muzzlePoint.getWorldPosition(muzzlePos);
+
+            if (act.timer < 0.38) {
+              // 0.0 - 0.38s: Giant Cannon pops out of ground & student dives head-first into barrel!
+              const p = act.timer / 0.38;
+              const springSc = Math.min(1.06, p * 1.15);
+              cannon.group.scale.setScalar(p < 0.85 ? springSc : 1.0);
+              act.parts.folderMesh.visible = false;
+              act.parts.root.position.lerpVectors(STUDENT_DESK_POS, muzzlePos, p);
+              act.parts.root.position.y += Math.sin(p * Math.PI) * 0.8;
+              act.parts.bodyGroup.rotation.z = p * 2.2;
+              act.parts.leftLeg.rotation.x = Math.sin(act.timer * 36) * 0.7;
+              act.parts.rightLeg.rotation.x = -Math.sin(act.timer * 36) * 0.7;
+            } else if (act.timer < 1.15) {
+              // 0.38 - 1.15s: Legs flailing wildly out of muzzle while sizzling fuse burns down!
+              cannon.group.scale.setScalar(1.0);
+              const burnP = (act.timer - 0.38) / 0.77;
+              act.parts.root.position.set(
+                muzzlePos.x - 0.12 * burnP,
+                muzzlePos.y - 0.12 * burnP,
+                muzzlePos.z
+              );
+              act.parts.bodyGroup.rotation.z = 2.25;
+              act.parts.leftLeg.rotation.x = Math.sin(act.timer * 42) * 0.85;
+              act.parts.rightLeg.rotation.x = -Math.sin(act.timer * 42) * 0.85;
+              act.parts.root.scale.setScalar(Math.max(0.55, 1 - burnP * 0.35));
+
+              // Flickering fiery fuse spark + swelling cartoon barrel anticipation!
+              cannon.fuseSpark.visible = true;
+              cannon.fuseSpark.rotation.y += dt * 18;
+              const sparkPulse = 0.75 + Math.sin(act.timer * 45) * 0.38;
+              cannon.fuseSpark.scale.setScalar(sparkPulse);
+              cannon.fuseSparkMat.color.setHex(
+                Math.floor(act.timer * 24) % 2 === 0 ? 0xfacc15 : 0xf97316
+              );
+              const swell = burnP > 0.65 ? 1 + ((burnP - 0.65) / 0.35) * 0.22 : 1;
+              cannon.barrelGroup.scale.set(1, swell, swell);
+            } else if (act.timer < 3.05) {
+              // 1.15s: KABOOM!! Human cannonball blasts high into the blue sky!
+              if (!act.sceneBurstFired) {
+                act.sceneBurstFired = true;
+                cannon.fuseSpark.visible = false;
+                cannon.barrelGroup.scale.set(0.84, 1.15, 1.15);
+                act.parts.root.scale.setScalar(1.0);
+                act.parts.root.position.copy(muzzlePos);
+                act.kickVx = 4.6;
+                act.kickVy = 15.6;
+                act.kickVz = -3.4;
+
+                spawnComicWord(runtime.boomTex, muzzlePos.x + 0.15, muzzlePos.y + 0.35, muzzlePos.z + 0.2);
+                spawnSmokePuff(muzzlePos.x, muzzlePos.y, muzzlePos.z, 9, 0.34, 0xe2e8f0);
+                spawnSparkles(muzzlePos.x, muzzlePos.y, muzzlePos.z, true);
+                runtime.cameraShake = 0.78;
+                runtime.officerState = "cheering";
+                runtime.officerTimer = 0;
+              }
+              // Smoothly recover barrel recoil
+              cannon.barrelGroup.scale.lerp(new THREE.Vector3(1, 1, 1), Math.min(1, dt * 8));
+
+              act.kickVy -= 6.4 * dt;
+              act.parts.root.position.x += act.kickVx * dt;
+              act.parts.root.position.y += act.kickVy * dt;
+              act.parts.root.position.z += act.kickVz * dt;
+              act.parts.bodyGroup.rotation.x += 15 * dt;
+              act.parts.bodyGroup.rotation.y += 18 * dt;
+              act.parts.bodyGroup.rotation.z += 12 * dt;
+
+              const flightT = act.timer - 1.15;
+              if (flightT > 0.7) {
+                act.parts.root.scale.setScalar(Math.max(0.06, 1 - (flightT - 0.7) / 1.15));
+              }
+              if (flightT > 1.35) {
+                cannon.group.scale.setScalar(Math.max(0.01, 1 - (flightT - 1.35) / 0.55));
+              }
+            } else {
+              cannon.group.visible = false;
+              scene.remove(act.parts.root);
+              disposeTextures(act.texturesToDispose);
+              runtime.active = null;
+              runtime.aiReply = null;
+              runtime.aiReplySource = null;
+              runtime.officerState = "idle";
+              runtime.officerTimer = 0;
+              if (runtime.pendingEvents.length === 0) {
+                emitStageSnapshot(null, "idle");
+              }
+            }
           } else if (act.phase === "reject_button") {
             // Student panics (O_O) while Officer slams red button then leaps over desk!
             act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 38) * 0.18;
@@ -2511,6 +2994,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         resizeObserver.disconnect();
         runtime.clearEntities();
         runtime.redCarpetRig.dispose();
+        runtime.ojolRig.dispose();
+        runtime.ambulanceRig.dispose();
         runtimeRef.current = null;
         heartGeo.dispose();
         starGeo.dispose();
@@ -2518,6 +3003,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         flagTex.dispose();
         powTex.dispose();
         kickTex.dispose();
+        boomTex.dispose();
+        ojolTex.dispose();
         renderer.dispose();
       };
     }, []);

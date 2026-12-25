@@ -470,6 +470,24 @@ function buildFallbackReply(
         `Haha Kak ${name}, kamu terlalu kece sampai dijemput UFO nih! Komen lagi atau cek daftarnya di ${website} ya!`,
       ]);
     }
+    if (req.rejectionStyle === "ojol") {
+      return pick([
+        `Aduh maaf nih Kak ${name}, berkasmu belum lolos! Tuh Abang Ojol udah bunyiin klakson tin-tin siap bonceng kamu pulang, balik lagi sambil follow biar VIP ya!`,
+        `Waduh Kak ${name}, ${officer} udah pesenin Go-Pulang buat kamu tuh! Pegangan yang kenceng di belakang Abang Ojol ya, komen lagi nanti!`,
+      ]);
+    }
+    if (req.rejectionStyle === "ambulance") {
+      return pick([
+        `Waduh darurat banget Kak ${name}, ${officer} sampai panggilin ambulans wee-woo nih! Hati-hati di jalan, komen lagi atau follow biar langsung lolos VIP!`,
+        `Aduh Kak ${name}, jantung aman gak nih habis ditolak ${officer}? Tuh mobil ambulans udah nyala sirinenya siap jemput kamu!`,
+      ]);
+    }
+    if (req.rejectionStyle === "cannon") {
+      return pick([
+        `Waduh maaf Kak ${name}, berkas belum lengkap nih! Masuk meriam raksasa dulu ya, siap-siap meluncur ke awan! Balik lagi ketik jurusanmu!`,
+        `Haha siap-siap Kak ${name}, ${officer} udah nyiapin meriam sirkus nih! Nanti balik lagi atau follow biar anti meledak ya!`,
+      ]);
+    }
     return pick([
       `Waduh Kak ${name}, ${officer} lagi gak mood nih! Terbang dulu ya ke langit, komen lagi atau follow biar anti tendang!`,
       `Yah maaf banget Kak ${name}, berkasnya belum cocok sama ${officer} nih! Meluncur dulu ke angkasa ya!`,
@@ -580,7 +598,13 @@ export async function POST(request: Request) {
       ? "dikurung penjara besi"
       : body.rejectionStyle === "ufo"
         ? "dijemput piring terbang UFO"
-        : "ditendang terbang keluar";
+        : body.rejectionStyle === "ojol"
+          ? "dijemput Abang Ojol naik motor matic"
+          : body.rejectionStyle === "ambulance"
+            ? "dijemput mobil ambulans bersirine"
+            : body.rejectionStyle === "cannon"
+              ? "ditembak pakai meriam sirkus raksasa"
+              : "ditendang terbang keluar";
   const verdictDesc = body.testMode
     ? "Menjawab pertanyaan uji coba dari operator studio berdasarkan data resmi sekolah."
     : body.isVip
@@ -609,7 +633,7 @@ export async function POST(request: Request) {
     `- Jika penonton bercanda, menggoda petugas, mau gantiin petugas, tanya makanan/seblak, curhat, mabar, atau sebut cita-cita tanpa menyebut jurusan, tanggapi dulu dengan sangat lucu sesuai sifat ${officer}, lalu selipkan saran jurusan yang cocok di ${config.schoolName} (dokter/kesehatan -> FARMASI, gamer/coding -> RPL, pengusaha/konten -> BD, bank/duit -> AK, chef/jajanan/travel -> PH) dan ajak ketik kode jurusannya!`,
     `- Maksimal 1-2 kalimat pendek (maks 28 kata) biar enak, cair, dan gak kepanjangan pas dibacain suara TTS.`,
     `- Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
-    `- Jika ditolak, goda dengan alasan lucu singkat sesuai karakter ${officer} lalu sebutkan nasib kocaknya (ditendang / masuk kurungan / dijemput UFO).`,
+    `- Jika ditolak, goda dengan alasan lucu singkat sesuai karakter ${officer} lalu sebutkan nasib kocaknya (${exitMethod}).`,
   ]
     .filter(Boolean)
     .join("\n");

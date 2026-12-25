@@ -482,6 +482,21 @@ export default function StudioControlPage() {
     audioEngine.playUfoAbduct();
   }, []);
 
+  const handleOjolPickup = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playOjolHornAndRev();
+  }, []);
+
+  const handleAmbulancePickup = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playAmbulanceSiren();
+  }, []);
+
+  const handleCannonFire = useCallback(() => {
+    if (!sfxRef.current) return;
+    audioEngine.playCannonBlast();
+  }, []);
+
   const handleFirework = useCallback(() => {
     if (!sfxRef.current) return;
     audioEngine.playFireworkBurst();
@@ -1265,6 +1280,34 @@ export default function StudioControlPage() {
                   >
                     🛸 UFO
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "bd", "rejected", "ojol")
+                    }
+                    className="rounded-lg border border-green-500/50 bg-green-600/20 py-1.5 text-[10px] font-extrabold text-green-200 transition hover:bg-green-600/35"
+                  >
+                    🏍️ Ojol
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "ak", "rejected", "ambulance")
+                    }
+                    className="rounded-lg border border-red-400/50 bg-red-600/20 py-1.5 text-[10px] font-extrabold text-red-200 transition hover:bg-red-600/35"
+                  >
+                    🚑 Ambulans
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleQuickTest("comment", "rpl", "rejected", "cannon")
+                    }
+                    className="rounded-lg border border-amber-500/50 bg-amber-600/20 py-1.5 text-[10px] font-extrabold text-amber-200 transition hover:bg-amber-600/35"
+                  >
+                    💥 Meriam
+                  </button>
                 </div>
               </div>
             ) : (
@@ -1490,6 +1533,9 @@ export default function StudioControlPage() {
               onKick={handleKick}
               onCageDrop={handleCageDrop}
               onUfoAbduct={handleUfoAbduct}
+              onOjolPickup={handleOjolPickup}
+              onAmbulancePickup={handleAmbulancePickup}
+              onCannonFire={handleCannonFire}
               onFirework={handleFirework}
               onRedCarpetStart={handleRedCarpetStart}
               onStageChange={setStage}
@@ -1679,14 +1725,26 @@ export default function StudioControlPage() {
                                   ? `⛓️ PENJARA ${evt.majorCode}`
                                   : evt.rejectionStyle === "ufo"
                                     ? `🛸 UFO ${evt.majorCode}`
-                                    : `🥾 TENDANG ${evt.majorCode}`
+                                    : evt.rejectionStyle === "ojol"
+                                      ? `🏍️ OJOL ${evt.majorCode}`
+                                      : evt.rejectionStyle === "ambulance"
+                                        ? `🚑 AMBULANS ${evt.majorCode}`
+                                        : evt.rejectionStyle === "cannon"
+                                          ? `💥 MERIAM ${evt.majorCode}`
+                                          : `🥾 TENDANG ${evt.majorCode}`
                                 : evt.majorCode
                                   ? `✅ MASUK ${evt.majorCode}`
                                   : evt.rejectionStyle === "cage"
                                     ? "💬 TAMU • ⛓️ PENJARA"
                                     : evt.rejectionStyle === "ufo"
                                       ? "💬 TAMU • 🛸 UFO"
-                                      : "💬 TAMU • 🥾 KELUAR"}
+                                      : evt.rejectionStyle === "ojol"
+                                        ? "💬 TAMU • 🏍️ OJOL"
+                                        : evt.rejectionStyle === "ambulance"
+                                          ? "💬 TAMU • 🚑 AMBULANS"
+                                          : evt.rejectionStyle === "cannon"
+                                            ? "💬 TAMU • 💥 MERIAM"
+                                            : "💬 TAMU • 🥾 KELUAR"}
                       </span>
                     </div>
                     {evt.comment && (

@@ -1,6 +1,22 @@
 import { connection } from "next/server";
 import { ingestTikTokEvent } from "@/lib/spmb-store";
-import type { IncomingTikTokPayload } from "@/lib/types";
+import type { IncomingTikTokPayload, RejectionStyle } from "@/lib/types";
+
+const VALID_REJECTION_STYLES = new Set<RejectionStyle>([
+  "kick",
+  "cage",
+  "ufo",
+  "ojol",
+  "ambulance",
+  "cannon",
+]);
+
+function parseRejectionStyle(value: unknown): RejectionStyle | undefined {
+  if (typeof value !== "string") return undefined;
+  return VALID_REJECTION_STYLES.has(value as RejectionStyle)
+    ? (value as RejectionStyle)
+    : undefined;
+}
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -64,12 +80,7 @@ function normalizeEnvelope(raw: Record<string, unknown>): IncomingTikTokPayload 
       raw.forceDecision === "accepted" || raw.forceDecision === "rejected"
         ? raw.forceDecision
         : undefined,
-    forceRejectionStyle:
-      raw.forceRejectionStyle === "kick" ||
-      raw.forceRejectionStyle === "cage" ||
-      raw.forceRejectionStyle === "ufo"
-        ? raw.forceRejectionStyle
-        : undefined,
+    forceRejectionStyle: parseRejectionStyle(raw.forceRejectionStyle),
   };
 }
 
@@ -102,12 +113,7 @@ export async function GET(request: Request) {
       sp.get("forceDecision") === "rejected"
         ? (sp.get("forceDecision") as "accepted" | "rejected")
         : undefined,
-    forceRejectionStyle:
-      sp.get("forceRejectionStyle") === "kick" ||
-      sp.get("forceRejectionStyle") === "cage" ||
-      sp.get("forceRejectionStyle") === "ufo"
-        ? (sp.get("forceRejectionStyle") as "kick" | "cage" | "ufo")
-        : undefined,
+    forceRejectionStyle: parseRejectionStyle(sp.get("forceRejectionStyle")),
   };
 
   const result = ingestTikTokEvent(payload);

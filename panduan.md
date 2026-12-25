@@ -66,6 +66,9 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - `🥾 Tendang` — adegan petugas melompat menendang (`POW!`) dan siswa melesat ke langit.
   - `⛓️ Penjara` — adegan **Kerangkeng Penjara Besi** jatuh dari langit mengurung pendaftar lalu amblas ke lantai.
   - `🛸 UFO Alien` — adegan **Piring Terbang UFO** menyedot pendaftar dengan sinar traktor hijau lalu kabur ke angkasa.
+  - `🏍️ Ojol` — adegan **Abang Ojol (`GO-PULANG`)** datang ngebut pakai motor matic & helm hijau (klakson *tin-tin!*), pendaftar langsung dibonceng lalu kabur sambil *wheelie*!
+  - `🚑 Ambulans` — adegan **Mobil Ambulans 3D** dengan sirine merah-biru (*wee-woo!*) membuka pintu belakang, menarik pendaftar masuk, lalu tancap gas!
+  - `💥 Meriam` — adegan **Meriam Sirkus Raksasa** memasukkan pendaftar ke moncong sambil meronta, sumbu menyala, lalu **BOOM!** melesat ke langit!
   - `🎆 Nyalakan Kembang Api 3D!` — menembakkan kembang api warna-warni 3D ke langit (juga menyala otomatis saat **Gift VIP** atau **Streak Diterima ×3**!).
   - `Burst Like` — memunculkan partikel hati/bintang & menaikkan **Mood Petugas**.
   - `Follow VIP ★` & `Gift Karpet` — Follow memicu jalur VIP bertoga emas, sedangkan **Gift** membuka **Adegan Karpet Merah Sultan VIP** lengkap dengan karpet merah berlis emas yang terbentang otomatis, tiang tali beludru emas, lampu sorot, **10 avatar penonton bersorak-sorai** dengan lightstick & balon sorakan (`SULTAN!!`, `WOOHOO!!`), blitz kamera paparazzi, hujan piala/konfeti, kembang api 3D, dan efek suara sorak-sorai & tepuk tangan!

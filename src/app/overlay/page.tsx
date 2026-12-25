@@ -340,6 +340,21 @@ export default function OverlayPage() {
     audioEngine.playUfoAbduct();
   }, []);
 
+  const handleOjolPickup = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playOjolHornAndRev();
+  }, []);
+
+  const handleAmbulancePickup = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playAmbulanceSiren();
+  }, []);
+
+  const handleCannonFire = useCallback(() => {
+    if (!audioFlagsRef.current.sfx) return;
+    audioEngine.playCannonBlast();
+  }, []);
+
   const handleFirework = useCallback(() => {
     if (!audioFlagsRef.current.sfx) return;
     audioEngine.playFireworkBurst();
@@ -365,6 +380,9 @@ export default function OverlayPage() {
         onKick={handleKick}
         onCageDrop={handleCageDrop}
         onUfoAbduct={handleUfoAbduct}
+        onOjolPickup={handleOjolPickup}
+        onAmbulancePickup={handleAmbulancePickup}
+        onCannonFire={handleCannonFire}
         onFirework={handleFirework}
         onRedCarpetStart={handleRedCarpetStart}
         onStageChange={setStage}

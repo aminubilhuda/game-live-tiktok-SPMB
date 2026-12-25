@@ -548,9 +548,9 @@ class SpmbAudioEngine {
   }
 
   /**
-   * Grand Red Carpet Gala SFX for Gift Sultan:
+   * Grand Red Carpet Gala SFX for Gift Sultan (~6.0s extended showtime!):
    * Silky carpet unroll whoosh + golden chimes + lively stadium crowd cheering,
-   * rhythmic applause claps, celebratory cheer whoops & camera flash clicks!
+   * rhythmic applause claps, celebratory cheer whoops & encore surge!
    */
   public playRedCarpetCheer(): void {
     if (!this.enabled) return;
@@ -559,19 +559,18 @@ class SpmbAudioEngine {
 
     const now = ctx.currentTime;
 
-    // 1. Silky Golden Carpet Unroll Rising Arpeggio (0.0s - 0.55s)
+    // 1. Silky Golden Carpet Unroll Rising Arpeggio (0.0s - 0.65s)
     const unrollNotes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98];
     unrollNotes.forEach((freq, i) => {
-      this.playTone(freq, i * 0.055, 0.24, "sine", 0.13);
-      this.playTone(freq * 0.5, i * 0.055, 0.2, "triangle", 0.07);
+      this.playTone(freq, i * 0.06, 0.28, "sine", 0.13);
+      this.playTone(freq * 0.5, i * 0.06, 0.22, "triangle", 0.07);
     });
 
-    // 2. Warm Stadium Crowd Cheering Roar (dual vowel-formant filtered noise swell, 0.25s - 3.3s)
-    const cheerDur = 3.1;
+    // 2. Warm Extended Stadium Crowd Cheering Roar (0.25s - 5.8s with mid-carpet encore surge!)
+    const cheerDur = 5.6;
     const cheerLen = Math.floor(ctx.sampleRate * cheerDur);
     const cheerBuf = ctx.createBuffer(1, cheerLen, ctx.sampleRate);
     const cheerData = cheerBuf.getChannelData(0);
-    // Soft pink-ish filtered noise so crowd cheer sounds warm, never harsh!
     let b0 = 0;
     let b1 = 0;
     let b2 = 0;
@@ -592,33 +591,35 @@ class SpmbAudioEngine {
       const bp = ctx.createBiquadFilter();
       bp.type = "bandpass";
       bp.frequency.setValueAtTime(freq * 0.85, now + 0.22);
-      bp.frequency.linearRampToValueAtTime(freq * 1.15, now + 1.55);
-      bp.frequency.linearRampToValueAtTime(freq * 0.92, now + 3.25);
+      bp.frequency.linearRampToValueAtTime(freq * 1.12, now + 1.8);
+      bp.frequency.linearRampToValueAtTime(freq * 1.22, now + 3.4); // Mid-carpet Superstar Twirl surge!
+      bp.frequency.linearRampToValueAtTime(freq * 0.9, now + 5.75);
       bp.Q.setValueAtTime(q, now + 0.22);
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, now + 0.22);
-      g.gain.linearRampToValueAtTime(peak * this.volume, now + 0.72);
-      g.gain.setValueAtTime(peak * 0.92 * this.volume, now + 1.65);
-      g.gain.linearRampToValueAtTime(peak * 1.1 * this.volume, now + 2.05); // Superstar pose surge!
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 3.3);
+      g.gain.linearRampToValueAtTime(peak * this.volume, now + 0.8);
+      g.gain.setValueAtTime(peak * 0.9 * this.volume, now + 2.6);
+      g.gain.linearRampToValueAtTime(peak * 1.15 * this.volume, now + 3.25); // Encore surge!
+      g.gain.setValueAtTime(peak * 0.85 * this.volume, now + 4.7);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 5.8);
 
       src.connect(bp);
       bp.connect(g);
       g.connect(ctx.destination);
       src.start(now + 0.22);
-      src.stop(now + 3.32);
+      src.stop(now + 5.82);
     }
 
-    // 3. Rhythmic Energetic Crowd Hand-Clapping Bursts (24 staggered claps across 0.35s - 3.0s)
+    // 3. Rhythmic Energetic Crowd Hand-Clapping Bursts (44 staggered claps across 0.35s - 5.4s)
     const clapLen = Math.floor(ctx.sampleRate * 0.045);
     const clapBuf = ctx.createBuffer(1, clapLen, ctx.sampleRate);
     const clapData = clapBuf.getChannelData(0);
     for (let i = 0; i < clapLen; i++) {
       clapData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / clapLen, 2.8);
     }
-    for (let c = 0; c < 24; c++) {
-      const offset = 0.35 + c * 0.11 + (Math.random() * 0.045 - 0.02);
+    for (let c = 0; c < 44; c++) {
+      const offset = 0.35 + c * 0.115 + (Math.random() * 0.045 - 0.02);
       const src = ctx.createBufferSource();
       src.buffer = clapBuf;
       const bp = ctx.createBiquadFilter();
@@ -626,9 +627,9 @@ class SpmbAudioEngine {
       bp.frequency.setValueAtTime(1050 + Math.random() * 750, now + offset);
       bp.Q.setValueAtTime(1.6, now + offset);
       const g = ctx.createGain();
-      const env = c > 18 ? (24 - c) / 6 : 1;
+      const env = c > 36 ? (44 - c) / 8 : 1;
       g.gain.setValueAtTime(
-        Math.max(0.0001, (0.11 + Math.random() * 0.07) * env * this.volume),
+        Math.max(0.0001, (0.1 + Math.random() * 0.07) * env * this.volume),
         now + offset
       );
       src.connect(bp);
@@ -637,9 +638,104 @@ class SpmbAudioEngine {
       src.start(now + offset);
     }
 
-    // 4. Two Cheerful Crowd "WOOHOO!" Whistle Glides
-    this.playTone(680, 0.58, 0.24, "sine", 0.1, 1340);
-    this.playTone(820, 1.72, 0.26, "sine", 0.11, 1580);
+    // 4. Three Cheerful Crowd "WOOHOO!" Whistle Glides + Encore Fanfare Chime
+    this.playTone(680, 0.65, 0.24, "sine", 0.1, 1340);
+    this.playTone(820, 2.95, 0.26, "sine", 0.11, 1620);
+    this.playTone(760, 4.35, 0.22, "sine", 0.09, 1480);
+  }
+
+  /** Indonesian Abang Ojol scooter pickup: iconic "TIN-TIN!" dual horn + revving matic engine zoom! */
+  public playOjolHornAndRev(): void {
+    if (!this.enabled) return;
+    // 1. Iconic Indonesian scooter horn "TIN-TIN!" (high nasal dual-beep!)
+    this.playTone(540, 0.05, 0.13, "sawtooth", 0.14);
+    this.playTone(675, 0.05, 0.13, "square", 0.09);
+    this.playTone(540, 0.24, 0.17, "sawtooth", 0.15);
+    this.playTone(675, 0.24, 0.17, "square", 0.1);
+
+    // 2. Arrival engine idle rumble + tire brake squeak
+    this.playTone(130, 0.0, 0.55, "sawtooth", 0.12, 82);
+    this.playTone(980, 0.42, 0.12, "sine", 0.08, 620);
+
+    // 3. Departure "BRRRMMM!" scooter gas revving & Doppler zoom away!
+    this.playTone(95, 1.18, 0.35, "sawtooth", 0.15, 220);
+    this.playTone(220, 1.52, 0.68, "sawtooth", 0.16, 460);
+    this.playTone(110, 1.52, 0.68, "triangle", 0.14, 230);
+    // Final cheerful farewell "TIN!"
+    this.playTone(580, 1.65, 0.12, "sawtooth", 0.11);
+  }
+
+  /** Emergency Ambulance pickup: iconic two-tone "WEE-WOO! WEE-WOO!" siren + door slam! */
+  public playAmbulanceSiren(): void {
+    if (!this.enabled) return;
+    // 3 full cycles of crisp "WEE-WOO!" emergency ambulance siren
+    const cycles = [0.0, 0.68, 1.36, 2.04];
+    cycles.forEach((t) => {
+      this.playTone(660, t, 0.34, "triangle", 0.18, 880);
+      this.playTone(880, t + 0.34, 0.34, "triangle", 0.16, 620);
+    });
+    // Back door slam thud when student gets scooped inside
+    this.playTone(145, 1.58, 0.12, "triangle", 0.3, 48);
+  }
+
+  /** Giant Circus Cannon: sparkling fuse sizzle ("ssss...") -> HUGE KABOOM! + flying whistle! */
+  public playCannonBlast(): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Sparkling fuse hiss (0.15s -> 1.15s)
+    const hissLen = Math.floor(ctx.sampleRate * 0.95);
+    const hissBuf = ctx.createBuffer(1, hissLen, ctx.sampleRate);
+    const hissData = hissBuf.getChannelData(0);
+    for (let i = 0; i < hissLen; i++) {
+      const sparkle = Math.random() < 0.08 ? 1.8 : 0.7;
+      hissData[i] = (Math.random() * 2 - 1) * sparkle;
+    }
+    const hissSrc = ctx.createBufferSource();
+    hissSrc.buffer = hissBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(3400, now + 0.15);
+    const hissGain = ctx.createGain();
+    hissGain.gain.setValueAtTime(0.0001, now + 0.15);
+    hissGain.gain.linearRampToValueAtTime(0.11 * this.volume, now + 0.3);
+    hissGain.gain.linearRampToValueAtTime(0.15 * this.volume, now + 1.05);
+    hissGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.14);
+    hissSrc.connect(hp);
+    hp.connect(hissGain);
+    hissGain.connect(ctx.destination);
+    hissSrc.start(now + 0.15);
+    hissSrc.stop(now + 1.15);
+
+    // 2. MASSIVE KABOOM! at t + 1.15s (deep sub punch + broadband cannon blast!)
+    this.playTone(150, 1.15, 0.38, "sine", 0.42, 32);
+    this.playTone(110, 1.15, 0.32, "sawtooth", 0.24, 36);
+
+    const boomLen = Math.floor(ctx.sampleRate * 0.45);
+    const boomBuf = ctx.createBuffer(1, boomLen, ctx.sampleRate);
+    const boomData = boomBuf.getChannelData(0);
+    for (let i = 0; i < boomLen; i++) {
+      boomData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / boomLen, 1.5);
+    }
+    const boomSrc = ctx.createBufferSource();
+    boomSrc.buffer = boomBuf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(950, now + 1.15);
+    lp.frequency.exponentialRampToValueAtTime(140, now + 1.6);
+    const boomGain = ctx.createGain();
+    boomGain.gain.setValueAtTime(0.36 * this.volume, now + 1.15);
+    boomGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.6);
+    boomSrc.connect(lp);
+    lp.connect(boomGain);
+    boomGain.connect(ctx.destination);
+    boomSrc.start(now + 1.15);
+
+    // 3. Flying human cannonball whistle soaring into orbit!
+    this.playTone(460, 1.25, 0.65, "sine", 0.2, 2150);
+    this.playTone(2150, 1.88, 0.45, "sine", 0.1, 680);
   }
 }
 
