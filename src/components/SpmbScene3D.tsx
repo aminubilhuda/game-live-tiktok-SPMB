@@ -1019,25 +1019,33 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         }
       };
 
+      const GUEST_OUTFIT_COLORS = ["#0ea5e9", "#6366f1", "#ec4899", "#14b8a6", "#f97316"];
+
       const startNextApplicant = (event: SpmbEvent, cfg: SchoolConfig) => {
         const rt = runtimeRef.current;
-        if (!rt || !event.majorId) return;
+        if (!rt) return;
 
-        const majorIndex = cfg.majors.findIndex((m) => m.id === event.majorId);
-        if (majorIndex < 0) return;
-        const major = cfg.majors[majorIndex];
+        const majorIndex = event.majorId
+          ? cfg.majors.findIndex((m) => m.id === event.majorId)
+          : -1;
+        const matchedMajor = majorIndex >= 0 ? cfg.majors[majorIndex] : null;
         const isVip = event.isVip;
 
         const seed = rt.entitySeed++;
-        const parts = createChibiStudentMesh(major.color, isVip, toonMap, seed);
+        const outfitColor =
+          matchedMajor?.color ??
+          GUEST_OUTFIT_COLORS[seed % GUEST_OUTFIT_COLORS.length];
+        const badgeCode = matchedMajor?.code ?? "TAMU";
+
+        const parts = createChibiStudentMesh(outfitColor, isVip, toonMap, seed);
         parts.root.position.set(STUDENT_DESK_POS.x, 0, isVip ? 5.2 : STUDENT_SPAWN_Z);
         parts.root.rotation.y = Math.PI; // Walking toward desk (-Z)
 
         const texturesToDispose: THREE.Texture[] = [];
         const nameTex = createNametagTexture(
           event.nickname || event.uniqueId,
-          major.code,
-          major.color,
+          badgeCode,
+          outfitColor,
           isVip,
           event.avatarUrl
         );
@@ -1058,12 +1066,16 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
         const resolvedDecision: RegistrationDecision = isVip
           ? "accepted"
-          : event.decision ?? "accepted";
+          : !matchedMajor
+            ? "rejected"
+            : event.decision ?? "accepted";
         const resolvedStyle: RejectionStyle = event.rejectionStyle ?? "kick";
         const assignedOfficerIdx =
           typeof event.officerIndex === "number"
             ? event.officerIndex
-            : getOfficerForLane(majorIndex).index;
+            : majorIndex >= 0
+              ? getOfficerForLane(majorIndex).index
+              : seed % 3;
 
         refreshDeskAndOfficer(assignedOfficerIdx, cfg);
 
@@ -1263,7 +1275,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             spawnLikeBurst(event.likeCount ?? 5);
             return;
           }
-          if (!event.majorId) return;
+          // Every comment (matched major OR general banter/question!) spawns a 3D character!
+          if (!event.majorId && !event.comment) return;
 
           if (event.isVip) {
             // VIP jumps right to the front of pending queue!
@@ -1520,21 +1533,23 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         } else if (oState === "cheering" || oState === "dancing") {
           off.setExpression("excited");
         } else if (oState === "inspecting") {
+          const activeComment =
+            act?.event.comment || runtime.generalChatEvent?.comment || "";
+          const cheeky =
+            /(ganti|pecat|rebut|galak|galah|pinjem|pinjam|utang|jodoh|serem|sombong|geser|kursi|jabatan)/i.test(
+              activeComment
+            );
           if (runtime.activeOfficerIdx === 2) {
-            // Pak Galak looks hilariously indignant (💢) when protesting general banter or rejecting!
-            if (runtime.generalChatEvent) {
-              const cheeky =
-                /(ganti|pecat|rebut|galak|galah|pinjem|pinjam|utang|jodoh|serem|sombong|geser|kursi|jabatan)/i.test(
-                  runtime.generalChatEvent.comment || ""
-                );
-              off.setExpression(cheeky ? "angry" : "smug");
-            } else if (act?.decision === "rejected") {
+            // Pak Galak looks hilariously indignant (💢) when protesting cheeky banter or rejecting!
+            if (!act?.event.majorId && !cheeky && activeComment) {
+              off.setExpression("smug");
+            } else if (cheeky || act?.decision === "rejected") {
               off.setExpression("angry");
             } else {
               off.setExpression("thinking");
             }
-          } else if (runtime.activeOfficerIdx === 0 && act?.decision === "accepted") {
-            off.setExpression("happy");
+          } else if (runtime.activeOfficerIdx === 0) {
+            off.setExpression(act?.decision === "accepted" || !act?.event.majorId ? "happy" : "thinking");
           } else {
             off.setExpression("thinking");
           }
@@ -1701,9 +1716,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
             act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
 
-            // Wait until 2-step conversation (comment + AI reply) finishes (min 0.9s, max 8.8s safety cap)
+            // Wait until 2-step Neural TTS conversation (comment + AI reply) finishes (min 0.9s, max 13s safety cap)
             const readyToExecute =
-              (act.aiDone && act.timer >= 0.9) || act.timer >= 8.8;
+              (act.aiDone && act.timer >= 0.9) || act.timer >= 13.0;
 
             if (readyToExecute) {
               if (act.decision === "rejected") {

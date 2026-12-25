@@ -379,6 +379,67 @@ function buildFallbackReply(
     ]);
   }
 
+  // Non-major / general banter / cita-cita comments -> ALWAYS answer hilariously/wisely in-character BEFORE escorting them out!
+  const isGeneralGuest = !req.majorCode && !req.majorName && !req.isVip;
+  if (isGeneralGuest) {
+    if (req.comment) {
+      const careerJoke = buildFunnyCareerSuggestion(
+        req.comment,
+        name,
+        officer,
+        role,
+        schoolName
+      );
+      if (careerJoke) {
+        return careerJoke;
+      }
+    }
+
+    const matchedFact = req.comment
+      ? findMatchingKnowledgeFact(req.comment, systemPrompt, schoolName)
+      : null;
+    if (matchedFact) {
+      return `Siap Kak ${name}, ${officer} bantu spill ya! ${matchedFact}. Cek lengkapnya di ${website}, sekarang diantar keluar dulu ya!`;
+    }
+
+    const text = (req.comment || "").toLowerCase();
+    if (
+      text.includes("daftar") ||
+      text.includes("biaya") ||
+      text.includes("web") ||
+      text.includes("link") ||
+      text.includes("info") ||
+      text.includes("kapan") ||
+      text.includes("alamat") ||
+      text.includes("syarat")
+    ) {
+      return `Gas Kak ${name}! Info lengkap pendaftaran ${schoolName} ada di ${website}. Balik lagi sambil ketik kode jurusanmu ya, sekarang ${officer} antar keluar dulu!`;
+    }
+
+    const shortComment = (req.comment || "").trim().slice(0, 38);
+    if (role === "galak") {
+      return pick([
+        shortComment
+          ? `Lah datang ke meja Pak Galak cuma bilang ${shortComment} nih Kak ${name}! Keluar dulu sana, balik lagi kalau udah ketik BD, AK, PH, RPL, atau FARMASI!`
+          : `Heh Kak ${name}! Jangan cuma mampir doang, keluar dulu sana lalu balik ketik kode jurusanmu!`,
+        `Waduh ada-ada aja nih Kak ${name}! Pak Galak antar keluar dulu ya, nanti balik lagi ketik BD, AK, PH, RPL, atau FARMASI!`,
+      ]);
+    }
+    if (role === "teliti") {
+      return pick([
+        shortComment
+          ? `Hmm Kak Teliti catat komen ${shortComment} dari Kak ${name}, tapi kode jurusannya belum ada nih! Diantar keluar dulu ya, balik lagi ketik BD, AK, PH, RPL, atau FARMASI!`
+          : `Halo Kak ${name}, kode jurusanmu belum tertulis di berkas nih! Kak Teliti antar keluar dulu, balik lagi ketik jurusannya ya!`,
+      ]);
+    }
+    return pick([
+      shortComment
+        ? `Haha asyik banget nih Kak ${name} bilang ${shortComment}! Sambil mikirin jurusan, Bu Ramah antar keluar dulu ya, balik lagi ketik BD, AK, PH, RPL, atau FARMASI!`
+        : `Halo Kak ${name}! Makasih udah mampir ngobrol bareng Bu Ramah, balik lagi sambil ketik jurusan favoritmu ya!`,
+      `Aduh seru banget sih Kak ${name}! Biar bisa resmi masuk, nanti balik lagi ketik BD, AK, PH, RPL, atau FARMASI ya, sekarang diantar keluar dulu!`,
+    ]);
+  }
+
   if (req.decision === "rejected") {
     if (req.rejectionStyle === "cage") {
       return pick([
@@ -406,63 +467,7 @@ function buildFallbackReply(
     ]);
   }
 
-  // Unmatched general chat / Q&A -> 1) character-faithful funny banter, 2) custom school knowledge fact!
-  if (req.comment) {
-    const careerJoke = buildFunnyCareerSuggestion(
-      req.comment,
-      name,
-      officer,
-      role,
-      schoolName
-    );
-    if (careerJoke) {
-      return careerJoke;
-    }
-  }
-
-  const matchedFact = req.comment
-    ? findMatchingKnowledgeFact(req.comment, systemPrompt, schoolName)
-    : null;
-  if (matchedFact) {
-    return `Siap Kak ${name}, ${officer} bantu spill ya! ${matchedFact}. Cek lengkapnya di ${website}!`;
-  }
-
-  const text = (req.comment || "").toLowerCase();
-  if (
-    text.includes("daftar") ||
-    text.includes("biaya") ||
-    text.includes("web") ||
-    text.includes("link") ||
-    text.includes("info") ||
-    text.includes("kapan") ||
-    text.includes("alamat") ||
-    text.includes("syarat")
-  ) {
-    return `Gas Kak ${name}! Info lengkap pendaftaran ${schoolName} ada di ${website}. Sambil kepo, yuk tes hoki ketik kode jurusanmu di komentar!`;
-  }
-
-  const shortComment = (req.comment || "").trim().slice(0, 38);
-  if (role === "galak") {
-    return pick([
-      shortComment
-        ? `Lah bilang ${shortComment} ke Pak Galak nih Kak ${name}! Santai dulu bos, kalau berani coba ketik BD, AK, PH, RPL, atau FARMASI di komentar!`
-        : `Heh Kak ${name}! Jangan cuma nonton doang, tes nyali di meja Pak Galak yuk, ketik kode jurusanmu sekarang!`,
-      `Waduh ada-ada aja nih Kak ${name}! Pak Galak masih mantau lho, coba ketik BD, AK, PH, RPL, atau FARMASI kalau berani!`,
-    ]);
-  }
-  if (role === "teliti") {
-    return pick([
-      shortComment
-        ? `Hmm Kak Teliti catat komen ${shortComment} dari Kak ${name} ya! Biar resmi masuk data, ketik BD, AK, PH, RPL, atau FARMASI yuk!`
-        : `Halo Kak ${name}, Kak Teliti siap cek berkasmu nih! Ketik kode jurusan pilihanmu di komentar ya!`,
-    ]);
-  }
-  return pick([
-    shortComment
-      ? `Haha asyik banget nih Kak ${name} bilang ${shortComment}! Sini ngobrol bareng Bu Ramah, sekalian ketik BD, AK, PH, RPL, atau FARMASI yuk!`
-      : `Halo Kak ${name}! Santai dulu di live bareng Bu Ramah, yuk ketik jurusan favoritmu di komentar biar karaktermu maju!`,
-    `Aduh seru banget sih Kak ${name}, Bu Ramah sampai senyum-senyum bacanya! Yuk coba ketik BD, AK, PH, RPL, atau FARMASI di komentar!`,
-  ]);
+  return `Halo Kak ${name}! Yuk pilih jurusan favoritmu di ${schoolName}, ketik BD, AK, PH, RPL, atau FARMASI di komentar!`;
 }
 
 export async function OPTIONS() {
@@ -531,21 +536,22 @@ export async function POST(request: Request) {
   const officer = (body.officerName || "Petugas SPMB").trim();
   const officerRole = detectOfficerRole(officer);
   const personaGuide = getOfficerPersonaPrompt(officerRole, officer);
+  const isGeneralGuestEvent = !body.majorCode && !body.majorName && !body.isVip;
+  const exitMethod =
+    body.rejectionStyle === "cage"
+      ? "dikurung penjara besi"
+      : body.rejectionStyle === "ufo"
+        ? "dijemput piring terbang UFO"
+        : "ditendang terbang keluar";
   const verdictDesc = body.testMode
     ? "Menjawab pertanyaan uji coba dari operator studio berdasarkan data resmi sekolah."
     : body.isVip
       ? `DITERIMA VIP (${body.eventType === "gift" ? `mengirim gift ${body.giftName || "hadiah"}` : "baru follow"}) untuk jurusan ${body.majorName || body.majorCode}.`
-      : body.decision === "accepted"
-        ? `DITERIMA masuk jurusan ${body.majorName || body.majorCode} dan seragamnya akan berubah jadi Putih Abu-Abu.`
-        : body.decision === "rejected"
-          ? `DITOLAK oleh ${officer} dan akan kena adegan kocak: ${
-              body.rejectionStyle === "cage"
-                ? "dikurung penjara besi"
-                : body.rejectionStyle === "ufo"
-                  ? "diculik piring terbang UFO"
-                  : "ditendang terbang ke langit"
-            }.`
-          : "Komentar umum / pertanyaan penonton (belum menyebut jurusan).";
+      : isGeneralGuestEvent
+        ? `Penonton datang langsung ke meja loket dengan komentar bebas (belum memilih jurusan). Tanggapi dulu komentarnya dengan lucu/bijak/galak sesuai karakter ${officer} + beri saran jurusan yang cocok, lalu di akhir kalimat beri kode santai bahwa dia akan diantar keluar (${exitMethod}) supaya balik lagi sambil ketik kode jurusan!`
+        : body.decision === "accepted"
+          ? `DITERIMA masuk jurusan ${body.majorName || body.majorCode} dan seragamnya akan berubah jadi Putih Abu-Abu.`
+          : `DITOLAK oleh ${officer} dan akan kena adegan kocak: ${exitMethod}.`;
 
   const prompt = [
     `Kamu adalah "${officer}", petugas panitia SPMB 3D di TikTok Live milik ${config.schoolName}.`,

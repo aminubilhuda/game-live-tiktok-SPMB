@@ -84,29 +84,10 @@ export default function OverlayPage() {
     }
 
     if (audioFlagsRef.current.sfx) {
-      if (event.type === "comment" && event.majorId) audioEngine.playCommentPop();
+      if (event.type === "comment") audioEngine.playCommentPop();
       else if (event.type === "like") audioEngine.playLikeSparkle();
       else if (event.type === "follow") audioEngine.playFollowArpeggio();
       else if (event.type === "gift") audioEngine.playGiftFanfare();
-    }
-
-    if (!event.majorId && event.type === "comment" && event.comment) {
-      const cleanName = (event.nickname || event.uniqueId)
-        .replace(/[@_]+/g, " ")
-        .slice(0, 24)
-        .trim();
-      const viewerLine = `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`;
-      const gender = resolveOfficerGender(event.officerName, event.officerIndex);
-      void fetchAiOfficerReply(event).then((res) => {
-        if (res.reply) {
-          sceneRef.current?.showGeneralChatReply(event, res.reply, res.source);
-          if (audioFlagsRef.current.tts) {
-            ttsEngine.enqueueConversation(viewerLine, res.reply, gender);
-          }
-        } else if (audioFlagsRef.current.tts) {
-          ttsEngine.speakUnmatchedComment(event);
-        }
-      });
     }
   }, []);
 

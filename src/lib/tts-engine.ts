@@ -4,11 +4,13 @@ import { audioEngine } from "./audio-engine";
 import type { SpmbEvent } from "./types";
 
 export type TtsGender = "female" | "male" | "neutral";
+export type TtsEngineMode = "neural" | "browser";
 
 interface TtsItem {
   text: string;
   priority: number; // higher = more important (gift: 3, follow: 2, quota: 2, comment: 1)
   gender: TtsGender;
+  neuralVoiceHint?: string;
 }
 
 export interface TtsVoiceInfo {
@@ -51,17 +53,25 @@ class IndonesianTtsEngine {
   private queue: TtsItem[] = [];
   private speaking = false;
   private enabled = true;
+  private engineMode: TtsEngineMode = "neural";
   private rate = 1.05;
   private autoGender = true;
   private femaleVoiceURI = "";
   private maleVoiceURI = "";
   private readUnmatchedComments = true;
+  private currentAudio: HTMLAudioElement | null = null;
+  private currentAudioUrl: string | null = null;
+  private playSeq = 0;
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
       this.clear();
     }
+  }
+
+  public setEngineMode(mode: TtsEngineMode): void {
+    this.engineMode = mode;
   }
 
   public setRate(rate: number): void {
@@ -72,7 +82,6 @@ class IndonesianTtsEngine {
     this.autoGender = value;
   }
 
-  /** Backward-compatible setter maps to default female/primary voice */
   public setVoiceURI(uri: string): void {
     this.femaleVoiceURI = uri;
   }
@@ -89,9 +98,31 @@ class IndonesianTtsEngine {
     this.readUnmatchedComments = value;
   }
 
+  private stopCurrentAudio(): void {
+    if (this.currentAudio) {
+      try {
+        this.currentAudio.pause();
+        this.currentAudio.src = "";
+      } catch {
+        // Ignore
+      }
+      this.currentAudio = null;
+    }
+    if (this.currentAudioUrl) {
+      try {
+        URL.revokeObjectURL(this.currentAudioUrl);
+      } catch {
+        // Ignore
+      }
+      this.currentAudioUrl = null;
+    }
+  }
+
   public clear(): void {
+    this.playSeq += 1;
     this.queue = [];
     this.speaking = false;
+    this.stopCurrentAudio();
     audioEngine.setBgmDucked(false);
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
@@ -114,13 +145,19 @@ class IndonesianTtsEngine {
       genderHint: detectVoiceGenderHint(v.name),
     }));
 
-    // Put Indonesian voices first, then Malay, then everything else
     mapped.sort((a, b) => {
       const score = (lang: string, name: string) => {
         const l = lang.toLowerCase();
         const n = name.toLowerCase();
         if (l.startsWith("id")) return 0;
-        if (n.includes("indonesia") || n.includes("damayanti") || n.includes("gadis") || n.includes("ardi")) return 1;
+        if (
+          n.includes("indonesia") ||
+          n.includes("damayanti") ||
+          n.includes("gadis") ||
+          n.includes("ardi")
+        ) {
+          return 1;
+        }
         if (l.startsWith("ms")) return 2;
         return 3;
       };
@@ -130,7 +167,7 @@ class IndonesianTtsEngine {
     return mapped;
   }
 
-  private pickVoiceAndTuning(gender: TtsGender): {
+  private pickBrowserVoiceAndTuning(gender: TtsGender): {
     voice: SpeechSynthesisVoice | null;
     pitch: number;
     rate: number;
@@ -165,12 +202,9 @@ class IndonesianTtsEngine {
           idVoices.find((v) => detectVoiceGenderHint(v.name) === "male") ?? null;
       }
       if (!chosen && this.femaleVoiceURI) {
-        // Fallback to primary Indonesian voice with deeper pitch shaping so Indonesian stays clear!
         chosen = voices.find((v) => v.voiceURI === this.femaleVoiceURI) ?? null;
       }
-      if (!chosen) {
-        chosen = idVoices[0] ?? null;
-      }
+      if (!chosen) chosen = idVoices[0] ?? null;
     } else {
       if (this.femaleVoiceURI) {
         chosen = voices.find((v) => v.voiceURI === this.femaleVoiceURI) ?? null;
@@ -184,9 +218,6 @@ class IndonesianTtsEngine {
     }
 
     const chosenHint = chosen ? detectVoiceGenderHint(chosen.name) : "neutral";
-
-    // Shape pitch & rate so Bu Ramah clearly sounds female and Pak Galak clearly sounds male,
-    // even on devices that only have a single Indonesian voice installed (e.g. Damayanti/Google ID)!
     let pitch = 1.04;
     let rate = this.rate;
 
@@ -196,71 +227,99 @@ class IndonesianTtsEngine {
     } else if (effectiveGender === "male") {
       pitch = chosenHint === "male" ? 0.92 : 0.68;
       rate = Math.max(0.68, this.rate * 0.95);
-    } else {
-      pitch = 1.04;
-      rate = this.rate;
     }
 
     return { voice: chosen, pitch, rate };
   }
 
-  public enqueueText(
+  /** Fetches ultra-fluent Indonesian Neural MP3 (GadisNeural / ArdiNeural) from /api/tts */
+  private async fetchNeuralAudioBlob(
     text: string,
-    priority = 1,
-    interrupt = false,
-    gender: TtsGender = "neutral"
-  ): void {
-    if (!this.enabled) return;
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    neuralGender: string
+  ): Promise<Blob | null> {
+    if (this.engineMode !== "neural" || typeof window === "undefined") {
+      return null;
+    }
     const clean = text.replace(/\s+/g, " ").trim();
-    if (!clean) return;
+    if (!clean) return null;
 
-    if (interrupt) {
-      this.queue = [{ text: clean, priority, gender }];
-      this.speaking = false;
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5200);
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          text: clean,
+          gender: this.autoGender ? neuralGender : "female",
+          rate: this.rate,
+        }),
+      });
+      clearTimeout(timeout);
+
+      if (!res.ok) return null;
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("audio")) return null;
+      const blob = await res.blob();
+      return blob.size > 0 ? blob : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Plays a fetched Neural MP3 blob cleanly and resolves when finished (or aborted). */
+  private playAudioBlob(
+    blob: Blob,
+    seqToken: number,
+    maxMs: number
+  ): Promise<boolean> {
+    if (typeof window === "undefined" || seqToken !== this.playSeq) {
+      return Promise.resolve(false);
+    }
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+        this.stopCurrentAudio();
+        resolve(ok);
+      };
+
+      const safetyTimer = setTimeout(() => done(true), maxMs);
+      this.stopCurrentAudio();
+
       try {
-        window.speechSynthesis.cancel();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.volume = 1.0;
+        this.currentAudio = audio;
+        this.currentAudioUrl = url;
+
+        audio.onended = () => done(true);
+        audio.onerror = () => done(false);
+
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(() => done(false));
+        }
       } catch {
-        // Ignore
+        done(false);
       }
-      setTimeout(() => this.pump(), 40);
-      return;
-    }
-
-    // Smart queue management:
-    if (priority >= 2) {
-      const highOnly = this.queue.filter((item) => item.priority >= 2).slice(-2);
-      this.queue = [...highOnly, { text: clean, priority, gender }];
-      this.queue.sort((a, b) => b.priority - a.priority);
-    } else {
-      if (this.queue.length >= 4) {
-        this.queue = this.queue.filter((item) => item.priority >= 2);
-      }
-      this.queue.push({ text: clean, priority, gender });
-    }
-
-    if (!this.speaking) {
-      this.pump();
-    }
+    });
   }
 
-  private cleanDisplayName(event: SpmbEvent): string {
-    return (event.nickname || event.uniqueId)
-      .replace(/[@_]+/g, " ")
-      .slice(0, 26)
-      .trim();
-  }
-
-  /**
-   * Speaks a single utterance and resolves when finished (or after maxMs safety timeout).
-   */
-  private speakSingleAndWait(
+  /** Offline Web Speech API fallback */
+  private speakBrowserAndWait(
     text: string,
     gender: TtsGender,
+    seqToken: number,
     maxMs: number
   ): Promise<void> {
     const clean = text.replace(/\s+/g, " ").trim();
-    if (!clean) return Promise.resolve();
+    if (!clean || seqToken !== this.playSeq) return Promise.resolve();
     if (!this.enabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
       return Promise.resolve();
     }
@@ -275,7 +334,7 @@ class IndonesianTtsEngine {
       };
 
       const safetyTimer = setTimeout(finish, maxMs);
-      const { voice, pitch, rate } = this.pickVoiceAndTuning(gender);
+      const { voice, pitch, rate } = this.pickBrowserVoiceAndTuning(gender);
       const utterance = new SpeechSynthesisUtterance(clean);
       utterance.lang = "id-ID";
       utterance.rate = rate;
@@ -294,8 +353,9 @@ class IndonesianTtsEngine {
   }
 
   /**
-   * Speaks the viewer's comment FIRST (neutral viewer voice), then the Officer's AI reply
-   * in the Officer's gender voice (Bu=Cewek, Pak=Cowok!), resolving once both finish.
+   * Speaks viewer comment FIRST (contrasting neural voice) + Officer's AI reply SECOND
+   * (GadisNeural for Bu Ramah / Kak Teliti, ArdiNeural for Pak Galak!).
+   * Pre-fetches BOTH MP3 streams in parallel for zero awkward pause between voices!
    */
   public async speakConversationAndWait(
     viewerLine: string | null,
@@ -306,73 +366,154 @@ class IndonesianTtsEngine {
     const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
     if (!cleanReply && !cleanViewer) return;
 
-    // If TTS is disabled or unavailable, wait ~2.2s so viewers can read the AI bubble
-    if (!this.enabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
+    if (!this.enabled || typeof window === "undefined") {
       await new Promise((resolve) => setTimeout(resolve, 2200));
       return;
     }
 
+    this.playSeq += 1;
+    const mySeq = this.playSeq;
     this.queue = [];
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // Ignore
+    this.stopCurrentAudio();
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
     }
 
     this.speaking = true;
     audioEngine.setBgmDucked(true);
 
+    // Choose contrasting viewer voice so the dialogue sounds like 2 real humans talking!
+    const viewerNeuralGender =
+      officerGender === "male" ? "viewer-female" : "viewer-male";
+
+    // Pre-fetch BOTH neural MP3s in parallel!
+    const [viewerBlob, replyBlob] = await Promise.all([
+      cleanViewer
+        ? this.fetchNeuralAudioBlob(cleanViewer, viewerNeuralGender)
+        : Promise.resolve(null),
+      cleanReply
+        ? this.fetchNeuralAudioBlob(cleanReply, officerGender)
+        : Promise.resolve(null),
+    ]);
+
+    if (mySeq !== this.playSeq) return;
+
     if (cleanViewer) {
-      await this.speakSingleAndWait(cleanViewer, "neutral", 3400);
+      let played = false;
+      if (viewerBlob) {
+        played = await this.playAudioBlob(viewerBlob, mySeq, 5000);
+      }
+      if (!played && mySeq === this.playSeq) {
+        await this.speakBrowserAndWait(cleanViewer, "neutral", mySeq, 4200);
+      }
+      if (mySeq !== this.playSeq) return;
       await new Promise((resolve) => setTimeout(resolve, 140));
     }
 
-    if (cleanReply) {
-      await this.speakSingleAndWait(cleanReply, officerGender, 6000);
+    if (cleanReply && mySeq === this.playSeq) {
+      let played = false;
+      if (replyBlob) {
+        played = await this.playAudioBlob(replyBlob, mySeq, 8500);
+      }
+      if (!played && mySeq === this.playSeq) {
+        await this.speakBrowserAndWait(cleanReply, officerGender, mySeq, 7500);
+      }
     }
 
-    this.speaking = false;
-    if (this.queue.length === 0) {
-      audioEngine.setBgmDucked(false);
-    } else {
-      setTimeout(() => this.pump(), 120);
+    if (mySeq === this.playSeq) {
+      this.speaking = false;
+      if (this.queue.length === 0) {
+        audioEngine.setBgmDucked(false);
+      } else {
+        setTimeout(() => void this.pump(), 120);
+      }
     }
   }
 
-  /**
-   * Queues a 2-step conversation (viewer comment first, then Officer AI reply)
-   * for unmatched/general live chat comments without cutting off active 3D scenes.
-   */
+  public enqueueText(
+    text: string,
+    priority = 1,
+    interrupt = false,
+    gender: TtsGender = "neutral"
+  ): void {
+    if (!this.enabled || typeof window === "undefined") return;
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (!clean) return;
+
+    if (interrupt) {
+      this.playSeq += 1;
+      this.queue = [{ text: clean, priority, gender }];
+      this.speaking = false;
+      this.stopCurrentAudio();
+      if ("speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore
+        }
+      }
+      setTimeout(() => void this.pump(), 40);
+      return;
+    }
+
+    if (priority >= 2) {
+      const highOnly = this.queue.filter((item) => item.priority >= 2).slice(-2);
+      this.queue = [...highOnly, { text: clean, priority, gender }];
+      this.queue.sort((a, b) => b.priority - a.priority);
+    } else {
+      if (this.queue.length >= 4) {
+        this.queue = this.queue.filter((item) => item.priority >= 2);
+      }
+      this.queue.push({ text: clean, priority, gender });
+    }
+
+    if (!this.speaking) {
+      void this.pump();
+    }
+  }
+
   public enqueueConversation(
     viewerLine: string | null,
     officerReply: string,
     officerGender: TtsGender = "female"
   ): void {
     if (!this.enabled || !this.readUnmatchedComments) return;
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-
     const cleanViewer = (viewerLine || "").replace(/\s+/g, " ").trim();
     const cleanReply = officerReply.replace(/\s+/g, " ").trim();
     if (!cleanViewer && !cleanReply) return;
 
-    // Keep backlog compact so general Q&A stays fresh
     if (this.queue.length >= 4) {
       this.queue = this.queue.filter((item) => item.priority >= 2);
     }
 
+    const viewerNeural =
+      officerGender === "male" ? "viewer-female" : "viewer-male";
     if (cleanViewer) {
-      this.queue.push({ text: cleanViewer, priority: 1, gender: "neutral" });
+      this.queue.push({
+        text: cleanViewer,
+        priority: 1,
+        gender: "neutral",
+        neuralVoiceHint: viewerNeural,
+      });
     }
     if (cleanReply) {
-      this.queue.push({ text: cleanReply, priority: 1, gender: officerGender });
+      this.queue.push({
+        text: cleanReply,
+        priority: 1,
+        gender: officerGender,
+        neuralVoiceHint: officerGender,
+      });
     }
 
     if (!this.speaking) {
-      this.pump();
+      void this.pump();
     }
   }
 
-  /** Speaks an AI officer reply using the Officer's gender voice (Bu=Cewek, Pak=Cowok!) */
   public speakAiReplyAndWait(
     text: string,
     gender: TtsGender = "neutral"
@@ -380,7 +521,13 @@ class IndonesianTtsEngine {
     return this.speakConversationAndWait(null, text, gender);
   }
 
-  /** Called right when a 3D character actually steps onto the stage (synced 1:1 with visual!) */
+  private cleanDisplayName(event: SpmbEvent): string {
+    return (event.nickname || event.uniqueId)
+      .replace(/[@_]+/g, " ")
+      .slice(0, 26)
+      .trim();
+  }
+
   public speakApplicantIntro(event: SpmbEvent): void {
     if (!this.enabled) return;
     const cleanName = this.cleanDisplayName(event);
@@ -419,7 +566,6 @@ class IndonesianTtsEngine {
     }
   }
 
-  /** Called right when the active 3D character transforms into Putih Abu-Abu! */
   public speakApplicantAccepted(event: SpmbEvent): void {
     if (!this.enabled || event.isVip) return;
     const cleanName = this.cleanDisplayName(event);
@@ -432,7 +578,6 @@ class IndonesianTtsEngine {
     );
   }
 
-  /** Called right when the Officer rejects the active 3D character! */
   public speakApplicantRejected(event: SpmbEvent): void {
     if (!this.enabled) return;
     const cleanName = this.cleanDisplayName(event);
@@ -454,7 +599,6 @@ class IndonesianTtsEngine {
     );
   }
 
-  /** For general chat comments that do not match any major (no 3D character spawned) */
   public speakUnmatchedComment(event: SpmbEvent): void {
     if (!this.enabled || !this.readUnmatchedComments) return;
     if (event.type !== "comment" || event.majorId || !event.comment) return;
@@ -476,12 +620,13 @@ class IndonesianTtsEngine {
     }
   }
 
-  private pump(): void {
-    if (!this.enabled) {
+  private async pump(): Promise<void> {
+    if (!this.enabled || typeof window === "undefined") {
       this.speaking = false;
       audioEngine.setBgmDucked(false);
       return;
     }
+
     const next = this.queue.shift();
     if (!next) {
       this.speaking = false;
@@ -489,39 +634,31 @@ class IndonesianTtsEngine {
       return;
     }
 
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      this.speaking = false;
-      audioEngine.setBgmDucked(false);
-      return;
-    }
-
+    const mySeq = this.playSeq;
     this.speaking = true;
     audioEngine.setBgmDucked(true);
-    const { voice, pitch, rate } = this.pickVoiceAndTuning(next.gender);
-    const utterance = new SpeechSynthesisUtterance(next.text);
-    utterance.lang = "id-ID";
-    utterance.rate = rate;
-    utterance.pitch = pitch;
-    if (voice) {
-      utterance.voice = voice;
+
+    const blob = await this.fetchNeuralAudioBlob(
+      next.text,
+      next.neuralVoiceHint ?? next.gender
+    );
+    if (mySeq !== this.playSeq) return;
+
+    let played = false;
+    if (blob) {
+      played = await this.playAudioBlob(blob, mySeq, 8500);
+    }
+    if (!played && mySeq === this.playSeq) {
+      await this.speakBrowserAndWait(next.text, next.gender, mySeq, 7500);
     }
 
-    const done = () => {
+    if (mySeq === this.playSeq) {
       this.speaking = false;
       if (this.queue.length === 0) {
         audioEngine.setBgmDucked(false);
+      } else {
+        setTimeout(() => void this.pump(), 120);
       }
-      setTimeout(() => this.pump(), 120);
-    };
-
-    utterance.onend = done;
-    utterance.onerror = done;
-
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      this.speaking = false;
-      audioEngine.setBgmDucked(false);
     }
   }
 }

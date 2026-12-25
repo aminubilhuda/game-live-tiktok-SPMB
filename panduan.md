@@ -72,9 +72,10 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - **Normal ⚖️:** Mengikuti kepribadian asli 3 petugas (**Bu Ramah 😊** 80%, **Kak Teliti 🧐** 65%, **Pak Galak 😡** 45%) ditambah bonus dari **Mood Like** (hingga +18%).
   - **Galak 😡:** Peluang ditolak lebih tinggi (seru untuk memancing tawa & komentar ulang penonton).
   - **Baik 😊:** 100% semua pendaftar diterima.
-- **Audio BGM Santai, SFX & TTS Bahasa Indonesia Cewek/Cowok (`id-ID`):**
+- **Audio BGM Santai, SFX & TTS Neural HD Indonesia (`GadisNeural` & `ArdiNeural`):**
   - Dilengkapi **Musik Latar Santai (Lo-Fi Chill 88 BPM)** 100% lokal (bebas hak cipta TikTok Live!) dengan **Auto-Ducking** yang otomatis meredup halus saat TTS sedang berbicara.
-  - **Suara Otomatis Cewek/Cowok (Bu / Pak):** **Bu Ramah 😊** otomatis bersuara perempuan (pitch cerah) sedangkan **Pak Galak 😡** otomatis bersuara laki-laki (pitch berat/suara pria jika tersedia di perangkat). Bisa dipilih manual di dropdown **👩 Suara Cewek** & **👨 Suara Cowok**, lalu dites dengan tombol **`👩 Tes Bu Ramah`** dan **`👨 Tes Pak Galak`**.
+  - **🎙️ Suara Neural HD Indonesia (Fasih & Natural — Gratis tanpa API Key!):** Secara default memakai **`id-ID-GadisNeural`** (Cewek super fasih untuk **Bu Ramah** & **Kak Teliti**) dan **`id-ID-ArdiNeural`** (Cowok lantang & tegas untuk **Pak Galak**), lengkap dengan percakapan 2 suara (komentar penonton dibacakan dulu, baru dibalas petugas!) dan fallback otomatis ke Browser Offline jika sedang tanpa internet. Tes langsung lewat tombol **`👩 Tes Bu Ramah`** dan **`👨 Tes Pak Galak`**.
+  - **Semua Komentar Memunculkan Karakter 3D:** Komentar yang menyebut 5 jurusan dinilai Terima/Tolak oleh petugas, sedangkan komentar bebas/lucu (misal *seblak*, *dokter*, *gantiin Pak Galak*) tetap memunculkan karakter `TAMU` maju ke loket, dibalas kocak/bijak sesuai karakter petugas, lalu **diantar keluar** lewat tendangan / penjara besi / UFO!
   - Default **ON** di halaman `/` (Studio Control) dan **OFF** di `/overlay` agar suara tidak menggema/dobel di satu komputer (bisa diaktifkan di `/overlay` via `?audio=1` atau `?bgm=1`).
 
 ### Panel Kanan (Statistik & Kustomisasi)

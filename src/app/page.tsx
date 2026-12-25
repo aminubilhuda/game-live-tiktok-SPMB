@@ -49,6 +49,7 @@ import { useTikFinityWebSocket } from "@/lib/tikfinity-ws";
 import {
   resolveOfficerGender,
   ttsEngine,
+  type TtsEngineMode,
   type TtsVoiceInfo,
 } from "@/lib/tts-engine";
 import type {
@@ -93,6 +94,7 @@ export default function StudioControlPage() {
   const [bgmVolume, setBgmVolume] = useState(0.42);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
+  const [ttsEngineMode, setTtsEngineMode] = useState<TtsEngineMode>("neural");
   const [ttsRate, setTtsRate] = useState(1.05);
   const [ttsAutoGender, setTtsAutoGender] = useState(true);
   const [ttsFemaleVoiceURI, setTtsFemaleVoiceURI] = useState("");
@@ -129,6 +131,7 @@ export default function StudioControlPage() {
 
   const sfxRef = useRef(sfxEnabled);
   const ttsRef = useRef(ttsEnabled);
+  const readUnmatchedRef = useRef(readUnmatched);
 
   useEffect(() => {
     sfxRef.current = sfxEnabled;
@@ -152,6 +155,10 @@ export default function StudioControlPage() {
   }, [ttsEnabled]);
 
   useEffect(() => {
+    ttsEngine.setEngineMode(ttsEngineMode);
+  }, [ttsEngineMode]);
+
+  useEffect(() => {
     ttsEngine.setRate(ttsRate);
   }, [ttsRate]);
 
@@ -168,6 +175,7 @@ export default function StudioControlPage() {
   }, [ttsMaleVoiceURI]);
 
   useEffect(() => {
+    readUnmatchedRef.current = readUnmatched;
     ttsEngine.setReadUnmatchedComments(readUnmatched);
   }, [readUnmatched]);
 
@@ -233,30 +241,10 @@ export default function StudioControlPage() {
     }
 
     if (sfxRef.current) {
-      if (event.type === "comment" && event.majorId) audioEngine.playCommentPop();
+      if (event.type === "comment") audioEngine.playCommentPop();
       else if (event.type === "like") audioEngine.playLikeSparkle();
       else if (event.type === "follow") audioEngine.playFollowArpeggio();
       else if (event.type === "gift") audioEngine.playGiftFanfare();
-    }
-
-    if (!event.majorId && event.type === "comment" && event.comment) {
-      // Unmatched general comment / cita-cita / Q&A -> show funny AI reply bubble & read viewer comment FIRST, then AI reply!
-      const cleanName = (event.nickname || event.uniqueId)
-        .replace(/[@_]+/g, " ")
-        .slice(0, 24)
-        .trim();
-      const viewerLine = `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`;
-      const gender = resolveOfficerGender(event.officerName, event.officerIndex);
-      void fetchAiOfficerReply(event).then((res) => {
-        if (res.reply) {
-          sceneRef.current?.showGeneralChatReply(event, res.reply, res.source);
-          if (ttsRef.current) {
-            ttsEngine.enqueueConversation(viewerLine, res.reply, gender);
-          }
-        } else if (ttsRef.current) {
-          ttsEngine.speakUnmatchedComment(event);
-        }
-      });
     }
   }, []);
 
@@ -327,7 +315,7 @@ export default function StudioControlPage() {
     aiPromisesRef.current.set(event.id, promise);
   }, []);
 
-  // Right when student arrives at desk: read viewer comment FIRST, then speak AI Officer reply in gender-matched voice!
+  // Right when ANY 3D character arrives at desk (major OR general comment): read comment FIRST, then speak AI reply!
   const handleReviewStart = useCallback(async (event: SpmbEvent) => {
     const pending = aiPromisesRef.current.get(event.id) ?? fetchAiOfficerReply(event);
     aiPromisesRef.current.delete(event.id);
@@ -341,10 +329,16 @@ export default function StudioControlPage() {
       event.type === "comment" && event.comment
         ? `Kak ${cleanName} komen: ${event.comment.slice(0, 90)}`
         : null;
+    const shouldSpeak =
+      ttsRef.current && (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
     if (result.reply) {
       sceneRef.current?.setActiveAiReply(event.id, result.reply, result.source);
-      await ttsEngine.speakConversationAndWait(viewerLine, result.reply, gender);
-    } else if (ttsRef.current) {
+      if (shouldSpeak) {
+        await ttsEngine.speakConversationAndWait(viewerLine, result.reply, gender);
+      } else {
+        await new Promise((r) => setTimeout(r, 2100));
+      }
+    } else if (shouldSpeak) {
       ttsEngine.speakApplicantIntro(event);
     }
     sceneRef.current?.completeActiveAiReply(event.id);
@@ -892,8 +886,8 @@ export default function StudioControlPage() {
                 </button>
               </div>
               <p className="text-[11px] leading-snug text-slate-400">
-                Komentar tanpa kata kunci jurusan tetap dicatat di log &amp; dibaca TTS
-                tanpa masuk antrean 3D.
+                Semua komentar memunculkan karakter 3D! Komen bebas (seblak, dokter,
+                gantiin Pak Galak, dll.) dijawab kocak lalu diantar keluar!
               </p>
             </form>
           </section>
@@ -1009,6 +1003,46 @@ export default function StudioControlPage() {
                   className="w-full accent-amber-400"
                 />
               </div>
+              {/* Neural HD Indonesian TTS Engine Selector */}
+              <div className="space-y-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold text-emerald-300">
+                    ✨ Mesin Suara Bahasa Indonesia
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTtsEngineMode("neural")}
+                    className={`rounded-lg border px-2 py-1.5 text-[11px] font-extrabold transition ${
+                      ttsEngineMode === "neural"
+                        ? "border-emerald-400 bg-emerald-500/25 text-white"
+                        : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    🎙️ Neural HD (Fasih!)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTtsEngineMode("browser")}
+                    className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                      ttsEngineMode === "browser"
+                        ? "border-sky-400 bg-sky-500/25 text-white"
+                        : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    Browser Offline
+                  </button>
+                </div>
+                {ttsEngineMode === "neural" && (
+                  <p className="text-[10px] leading-snug text-emerald-200/90">
+                    👩 Bu Ramah &amp; Kak: <strong>GadisNeural</strong> • 👨 Pak Galak:{" "}
+                    <strong>ArdiNeural</strong> (suara asli super fasih, otomatis fallback
+                    jika offline).
+                  </p>
+                )}
+              </div>
+
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[11px]">
                 <span className="font-bold text-amber-200">
                   Suara Otomatis Cewek/Cowok (Bu / Pak)
@@ -1021,45 +1055,49 @@ export default function StudioControlPage() {
                 />
               </label>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-pink-300">
-                  👩 Suara Cewek (Bu Ramah &amp; Kak Teliti)
-                </label>
-                <select
-                  value={ttsFemaleVoiceURI}
-                  onChange={(e) => setTtsFemaleVoiceURI(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
-                >
-                  {voices.length === 0 && (
-                    <option value="">Default Browser (id-ID Cewek)</option>
-                  )}
-                  {voices.map((v) => (
-                    <option key={`f-${v.voiceURI}`} value={v.voiceURI}>
-                      {v.name} ({v.lang})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {ttsEngineMode === "browser" && (
+                <>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-pink-300">
+                      👩 Suara Cewek (Browser Offline)
+                    </label>
+                    <select
+                      value={ttsFemaleVoiceURI}
+                      onChange={(e) => setTtsFemaleVoiceURI(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
+                    >
+                      {voices.length === 0 && (
+                        <option value="">Default Browser (id-ID Cewek)</option>
+                      )}
+                      {voices.map((v) => (
+                        <option key={`f-${v.voiceURI}`} value={v.voiceURI}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-sky-300">
-                  👨 Suara Cowok (Pak Galak — Pitch Berat Otomatis)
-                </label>
-                <select
-                  value={ttsMaleVoiceURI}
-                  onChange={(e) => setTtsMaleVoiceURI(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
-                >
-                  {voices.length === 0 && (
-                    <option value="">Default Browser (id-ID Cowok)</option>
-                  )}
-                  {voices.map((v) => (
-                    <option key={`m-${v.voiceURI}`} value={v.voiceURI}>
-                      {v.name} ({v.lang})
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-sky-300">
+                      👨 Suara Cowok (Browser Offline)
+                    </label>
+                    <select
+                      value={ttsMaleVoiceURI}
+                      onChange={(e) => setTtsMaleVoiceURI(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
+                    >
+                      {voices.length === 0 && (
+                        <option value="">Default Browser (id-ID Cowok)</option>
+                      )}
+                      {voices.map((v) => (
+                        <option key={`m-${v.voiceURI}`} value={v.voiceURI}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
 
               <div>
                 <div className="mb-1 flex items-center justify-between text-[11px]">
@@ -1367,7 +1405,11 @@ export default function StudioControlPage() {
                                         : `🥾 TENDANG ${evt.majorCode}`
                                     : evt.majorCode
                                       ? `✅ MASUK ${evt.majorCode}`
-                                      : "KOMEN UMUM"}
+                                      : evt.rejectionStyle === "cage"
+                                        ? "💬 TAMU • ⛓️ PENJARA"
+                                        : evt.rejectionStyle === "ufo"
+                                          ? "💬 TAMU • 🛸 UFO"
+                                          : "💬 TAMU • 🥾 KELUAR"}
                           </span>
                         </div>
                         {evt.comment && (

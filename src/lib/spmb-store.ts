@@ -460,7 +460,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     }
 
     if (!selectedMajor && commentText) {
-      // Pick which officer responds to general/funny chat based on who the viewer addressed ("pak"/"bu"/"kak")!
+      // Every commenter STILL spawns a 3D character! Officer answers hilariously/wisely then escorts them out (kick/cage/ufo)!
       const low = commentText.toLowerCase();
       if (/\b(pak|bapak|galak|galah|om|mas|bang|kumis)\b/i.test(low)) {
         officerIndex = 2;
@@ -482,6 +482,20 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
               : { index: 2, label: "Pak Galak 😡" };
         officerIndex = off.index;
         officerName = off.label;
+      }
+
+      decision = "rejected";
+      stats.totalRejected += 1;
+      pointsAwarded = 0;
+      const styles: RejectionStyle[] = ["kick", "cage", "ufo"];
+      if (
+        raw.forceRejectionStyle === "kick" ||
+        raw.forceRejectionStyle === "cage" ||
+        raw.forceRejectionStyle === "ufo"
+      ) {
+        rejectionStyle = raw.forceRejectionStyle;
+      } else {
+        rejectionStyle = styles[Math.floor(Math.random() * styles.length)];
       }
     }
 

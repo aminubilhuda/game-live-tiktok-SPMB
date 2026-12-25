@@ -75,12 +75,15 @@ export function OverlayHud({
     : "S";
   const passNumFormatted = `#${String(stage.acceptedPassNumber).padStart(6, "0")}`;
 
+  const applicantLabel = applicant?.majorCode || "TAMU";
   const rejectionBadgeText =
     applicant?.rejectionStyle === "cage"
-      ? `⛓️ PENJARA • ${applicant.majorCode}`
+      ? `⛓️ PENJARA • ${applicantLabel}`
       : applicant?.rejectionStyle === "ufo"
-        ? `🛸 DICULIK UFO • ${applicant.majorCode}`
-        : `🥾 DITENDANG • ${applicant?.majorCode}`;
+        ? `🛸 DIJEMPUT UFO • ${applicantLabel}`
+        : applicant?.majorCode
+          ? `🥾 DITENDANG • ${applicant.majorCode}`
+          : `🥾 DIANTAR KELUAR • TAMU`;
 
   return (
     <div className={outerClass}>
@@ -165,7 +168,7 @@ export function OverlayHud({
                     </span>
                   ) : (
                     <span className="rounded-[10px] bg-sky-600 px-[14px] py-[4px] text-[20px] font-black text-white">
-                      💬 TANYA JAWAB &amp; SARAN JURUSAN
+                      💬 TAMU • Dijawab {applicant.officerName || "Petugas"}
                     </span>
                   )
                 ) : (
