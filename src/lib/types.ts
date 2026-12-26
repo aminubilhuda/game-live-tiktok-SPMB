@@ -20,6 +20,7 @@ export interface SchoolConfig {
   boardTitle: string;
   tiktokHandle: string;
   schoolWebsite: string;
+  tiktokSafeMode?: boolean;
   showQrCode: boolean;
   sceneTheme: SceneTheme;
   autoPromoEnabled: boolean;

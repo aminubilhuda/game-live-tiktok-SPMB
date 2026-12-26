@@ -82,7 +82,7 @@ export const BUILTIN_SUBSTRING_PROFANITY: string[] = [
   "monyet",
   "mampus",
   "bunuhdiri",
-  // Gambling / spam / phishing links
+  // Gambling / spam / off-platform phishing links (protects TikTok LIVE from traffic-redirect flags)
   "judol",
   "judi",
   "togel",
@@ -95,8 +95,16 @@ export const BUILTIN_SUBSTRING_PROFANITY: string[] = [
   "zeus88",
   "http://",
   "https://",
+  "www.",
   "wa.me",
+  "t.me/",
   "bit.ly",
+  "tinyurl",
+  "shopee.co",
+  "tokopedia.com",
+  "chatwa",
+  "nowa",
+  "tfdana",
 ];
 
 /** Short toxic slang / abbreviations matched ONLY as whole tokens (zero false positives on "santai", "masuk", "cocok", "cukup"). */

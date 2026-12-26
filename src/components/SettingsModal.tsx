@@ -215,13 +215,44 @@ export function SettingsModal({
 
               <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-                  QR Code &amp; Auto-Promo Daftar Asli
+                  Mode Aman TikTok, QR &amp; Auto-Promo
                 </h3>
-                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-emerald-500/30 bg-slate-900/70 px-3 py-2.5 text-xs font-bold text-emerald-200">
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 border-emerald-400/50 bg-emerald-500/15 px-3 py-2.5">
+                  <div>
+                    <p className="text-xs font-black text-emerald-200">
+                      🛡️ Mode Aman TikTok (Anti Pembatasan LIVE)
+                    </p>
+                    <p className="text-[10px] leading-snug text-slate-200">
+                      Menyembunyikan QR Code, link website luar, teks ajakan
+                      Follow/Gift/Tap Layar di overlay, serta menyaring URL luar dari
+                      jawaban AI &amp; kartu pelajar.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draftConfig.tiktokSafeMode ?? true}
+                    onChange={(e) =>
+                      setDraftConfig({
+                        ...draftConfig,
+                        tiktokSafeMode: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 shrink-0 accent-emerald-400"
+                  />
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-center justify-between rounded-lg border border-emerald-500/30 bg-slate-900/70 px-3 py-2 text-xs font-bold ${
+                    draftConfig.tiktokSafeMode !== false
+                      ? "text-slate-400 opacity-60"
+                      : "text-emerald-200"
+                  }`}
+                >
                   <span>📱 Tampilkan QR Code Daftar Asli di Overlay</span>
                   <input
                     type="checkbox"
-                    checked={draftConfig.showQrCode ?? true}
+                    checked={draftConfig.showQrCode ?? false}
                     onChange={(e) =>
                       setDraftConfig({ ...draftConfig, showQrCode: e.target.checked })
                     }

@@ -113,10 +113,13 @@ export function OverlayHud({
     : "S";
   const passNumFormatted = `#${String(stage.acceptedPassNumber).padStart(6, "0")}`;
 
+  const safeMode = config.tiktokSafeMode !== false;
   const applicantLabel = applicant?.majorCode || "TAMU";
   const rejectionBadgeText =
     applicant?.rejectionStyle === "cage"
-      ? `⛓️ PENJARA • ${applicantLabel}`
+      ? safeMode
+        ? `📦 KURUNGAN • ${applicantLabel}`
+        : `⛓️ PENJARA • ${applicantLabel}`
       : applicant?.rejectionStyle === "ufo"
         ? `🛸 DIJEMPUT UFO • ${applicantLabel}`
         : applicant?.rejectionStyle === "ojol"
@@ -124,16 +127,22 @@ export function OverlayHud({
           : applicant?.rejectionStyle === "ambulance"
             ? `🚑 DIJEMPUT AMBULANS • ${applicantLabel}`
             : applicant?.rejectionStyle === "cannon"
-              ? `💥 DITEMBAK MERIAM • ${applicantLabel}`
+              ? safeMode
+                ? `💥 MERIAM • ${applicantLabel}`
+                : `💥 DITEMBAK MERIAM • ${applicantLabel}`
               : applicant?.rejectionStyle === "gurubk"
-                ? `🧹 DIKEJAR GURU BK • ${applicantLabel}`
+                ? `🧹 GURU BK • ${applicantLabel}`
                 : applicant?.rejectionStyle === "lightning"
-                  ? `⚡ KESAMBER PETIR • ${applicantLabel}`
+                  ? safeMode
+                    ? `⚡ AWAN PETIR • ${applicantLabel}`
+                    : `⚡ KESAMBER PETIR • ${applicantLabel}`
                   : applicant?.rejectionStyle === "kinton"
-                    ? `☁️ DIJEMPUT KINTON • ${applicantLabel}`
+                    ? `☁️ AWAN KINTON • ${applicantLabel}`
                     : applicant?.majorCode
-                      ? `🥾 DITENDANG • ${applicant.majorCode}`
-                      : `🥾 DIANTAR KELUAR • TAMU`;
+                      ? safeMode
+                        ? `🚀 MELUNCUR • ${applicant.majorCode}`
+                        : `🥾 DITENDANG • ${applicant.majorCode}`
+                      : `🚀 DIANTAR KELUAR • TAMU`;
 
   return (
     <div className={outerClass}>
@@ -196,8 +205,12 @@ export function OverlayHud({
                   ? applicant.comment
                     ? `“${applicant.comment}”`
                     : applicant.type === "gift"
-                      ? `Gift ${applicant.giftName || "VIP"} (+${applicant.pointsAwarded || 2} Poin)`
-                      : "Follow Jalur VIP ★"
+                      ? safeMode
+                        ? `Apresiasi Penonton ★ (${applicant.majorCode || "VIP"})`
+                        : `Gift ${applicant.giftName || "VIP"} (+${applicant.pointsAwarded || 2} Poin)`
+                      : safeMode
+                        ? "Jalur VIP ★"
+                        : "Follow Jalur VIP ★"
                   : `Ketik jurusan: ${majorCodesShort}`}
               </p>
 
@@ -206,25 +219,33 @@ export function OverlayHud({
                 stage.status === "approaching" &&
                 applicant?.type === "gift" ? (
                   <span className="rounded-[10px] bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-500 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
-                    🚁 HELIKOPTER SULTAN VIP ★ • +{applicant.pointsAwarded || 5} POIN!
+                    {safeMode
+                      ? "🚁 HELIKOPTER VIP ★"
+                      : `🚁 HELIKOPTER SULTAN VIP ★ • +${applicant.pointsAwarded || 5} POIN!`}
                   </span>
                 ) : stage.redCarpetActive &&
                   stage.status === "approaching" &&
                   applicant?.type === "gift" ? (
                   <span className="rounded-[10px] bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 px-[14px] py-[4px] text-[20px] font-black text-white shadow">
-                    👑 KARPET MERAH SULTAN VIP • PENONTON BERSORAK! 🎉
+                    {safeMode
+                      ? "👑 KARPET MERAH VIP ★"
+                      : "👑 KARPET MERAH SULTAN VIP • PENONTON BERSORAK! 🎉"}
                   </span>
                 ) : stage.smallGiftActive &&
                   stage.status === "approaching" &&
                   applicant?.type === "gift" ? (
                   <span className="rounded-[10px] bg-gradient-to-r from-pink-500 to-amber-400 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
-                    🌹 GIFT VIP (+1 POIN) • TERIMA KASIH!
+                    {safeMode
+                      ? "🌹 APRESIASI VIP • TERIMA KASIH!"
+                      : "🌹 GIFT VIP (+1 POIN) • TERIMA KASIH!"}
                   </span>
                 ) : stage.followVipActive &&
                   stage.status === "approaching" &&
                   applicant?.type === "follow" ? (
                   <span className="rounded-[10px] bg-amber-400 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
-                    ⭐ JALUR VIP • Terima kasih sudah follow!
+                    {safeMode
+                      ? "⭐ JALUR VIP • Terima kasih!"
+                      : "⭐ JALUR VIP • Terima kasih sudah follow!"}
                   </span>
                 ) : stage.status === "accepted" ? (
                   <span className="rounded-[10px] bg-emerald-600 px-[14px] py-[4px] text-[21px] font-black text-white">
@@ -287,8 +308,8 @@ export function OverlayHud({
                 </div>
               </div>
 
-              {/* Custom Official Registration Website Badge (Clear "DAFTAR ASLI" callout!) */}
-              {config.schoolWebsite && (
+              {/* Custom Official Registration Website Badge (Hidden automatically in TikTok Safe Mode!) */}
+              {!safeMode && config.schoolWebsite && (
                 <div className="inline-flex self-start items-center gap-[10px] rounded-[16px] border-2 border-amber-300/75 bg-sky-950/90 px-[14px] py-[8px] backdrop-blur-md shadow-xl">
                   <span className="inline-flex shrink-0 items-center gap-[5px] rounded-[9px] bg-amber-400 px-[10px] py-[3px] text-[15px] font-black uppercase tracking-wide text-stone-950">
                     <GraduationCap className="h-[18px] w-[18px]" />
@@ -351,18 +372,32 @@ export function OverlayHud({
             {/* Right Slim Info, Top Jurusan & Optional Scannable QR Card */}
             <div className="flex w-[335px] shrink-0 flex-col gap-[10px]">
               <div className="rounded-[22px] border border-white/20 bg-slate-950/78 px-[18px] py-[14px] backdrop-blur-md shadow-xl">
-                <p className="text-[17px] font-black uppercase tracking-wider text-amber-400">
-                  ⚡ CARA IKUT &amp; VIP
-                </p>
-                <div className="mt-[6px] space-y-[5px] text-[17px] font-bold leading-snug text-slate-100">
-                  <p>
-                    💬 Komen:{" "}
-                    <span className="text-amber-300">{majorCodesShort}</span>
-                  </p>
-                  <p>❤️ Tap Like: Naikkan Mood</p>
-                  <p>⭐ Follow: Jalur VIP ★</p>
-                  <p>👑 Gift: Karpet / Helikopter (+5)</p>
-                </div>
+                {safeMode ? (
+                  <>
+                    <p className="text-[17px] font-black uppercase tracking-wider text-amber-400">
+                      🎓 PILIH JURUSAN
+                    </p>
+                    <p className="mt-[6px] text-[17px] font-bold leading-snug text-slate-100">
+                      💬 Ketik:{" "}
+                      <span className="text-amber-300">{majorCodesShort}</span>
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[17px] font-black uppercase tracking-wider text-amber-400">
+                      ⚡ CARA IKUT &amp; VIP
+                    </p>
+                    <div className="mt-[6px] space-y-[5px] text-[17px] font-bold leading-snug text-slate-100">
+                      <p>
+                        💬 Komen:{" "}
+                        <span className="text-amber-300">{majorCodesShort}</span>
+                      </p>
+                      <p>❤️ Tap Like: Naikkan Mood</p>
+                      <p>⭐ Follow: Jalur VIP ★</p>
+                      <p>👑 Gift: Karpet / Helikopter (+5)</p>
+                    </div>
+                  </>
+                )}
 
                 <div className="my-[10px] h-[1px] bg-white/15" />
 
@@ -406,8 +441,8 @@ export function OverlayHud({
                 </div>
               </div>
 
-              {/* Compact Scannable QR Code Card for Real SPMB Registration */}
-              {config.showQrCode !== false && config.schoolWebsite && qrDataUrl && (
+              {/* Compact Scannable QR Code Card (Hidden automatically in TikTok Safe Mode!) */}
+              {!safeMode && config.showQrCode !== false && config.schoolWebsite && qrDataUrl && (
                 <div className="flex items-center gap-[12px] rounded-[20px] border-2 border-emerald-400/60 bg-slate-950/88 p-[11px] backdrop-blur-md shadow-xl">
                   <div className="h-[104px] w-[104px] shrink-0 overflow-hidden rounded-[12px] bg-white p-[4px] shadow">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -438,7 +473,7 @@ export function OverlayHud({
           {adminAnnouncement &&
             (adminBannerVariant === "promo" ? (
               <div className="animate-vip-banner mt-[14px] flex items-center gap-[22px] rounded-[28px] border-4 border-amber-300 bg-gradient-to-r from-emerald-700 via-teal-700 to-sky-800 px-[24px] py-[18px] text-white shadow-[0_18px_55px_rgba(5,150,105,0.55)]">
-                {qrDataUrl && (
+                {!safeMode && qrDataUrl && (
                   <div className="h-[152px] w-[152px] shrink-0 overflow-hidden rounded-[18px] bg-white p-[6px] shadow-lg">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -452,13 +487,13 @@ export function OverlayHud({
                   <div className="mb-[6px] flex items-center gap-[10px]">
                     <span className="inline-flex items-center gap-[6px] rounded-full bg-amber-400 px-[14px] py-[4px] text-[18px] font-black uppercase tracking-wider text-stone-950">
                       <GraduationCap className="h-[22px] w-[22px]" />
-                      <span>DAFTAR ASLI SPMB 2026</span>
+                      <span>{safeMode ? "INFO SPMB 2026" : "DAFTAR ASLI SPMB 2026"}</span>
                     </span>
                   </div>
                   <p className="break-words text-[23px] font-black leading-snug text-white drop-shadow">
                     “{adminAnnouncement}”
                   </p>
-                  {config.schoolWebsite && (
+                  {!safeMode && config.schoolWebsite && (
                     <div className="mt-[10px] inline-flex items-center gap-[8px] rounded-[12px] bg-slate-950/65 px-[14px] py-[6px] text-[20px] font-black text-amber-300">
                       <Globe className="h-[20px] w-[20px] text-sky-300" />
                       <span>https://{config.schoolWebsite}</span>
@@ -561,10 +596,12 @@ export function OverlayHud({
                     </div>
                     <div>
                       <p className="text-[14px] font-bold uppercase tracking-wider text-slate-400">
-                        WEBSITE RESMI
+                        {safeMode ? "STATUS" : "WEBSITE RESMI"}
                       </p>
                       <p className="truncate text-[19px] font-extrabold text-sky-700">
-                        {config.schoolWebsite || config.tiktokHandle}
+                        {safeMode
+                          ? "RESMI LOLOS 2026"
+                          : config.schoolWebsite || config.tiktokHandle}
                       </p>
                     </div>
                   </div>
@@ -582,16 +619,27 @@ export function OverlayHud({
                 </div>
               </div>
 
-              {/* Official Real-Registration Reminder Footer Strip */}
-              {config.schoolWebsite && (
+              {/* Footer Strip (Safe simulation footer in TikTok Safe Mode, official URL when OFF) */}
+              {safeMode ? (
                 <div className="flex items-center justify-between bg-emerald-700 px-[28px] py-[10px] text-white">
                   <span className="text-[17px] font-extrabold text-emerald-100">
-                    🎮 Simulasi Live • Mau daftar beneran?
+                    🎮 Simulasi Interaktif SPMB 2026
                   </span>
                   <span className="text-[18px] font-black text-amber-300">
-                    🌐 {config.schoolWebsite} (atau klik Link di Bio!)
+                    🎓 {config.schoolName}
                   </span>
                 </div>
+              ) : (
+                config.schoolWebsite && (
+                  <div className="flex items-center justify-between bg-emerald-700 px-[28px] py-[10px] text-white">
+                    <span className="text-[17px] font-extrabold text-emerald-100">
+                      🎮 Simulasi Live • Mau daftar beneran?
+                    </span>
+                    <span className="text-[18px] font-black text-amber-300">
+                      🌐 {config.schoolWebsite} (atau klik Link di Bio!)
+                    </span>
+                  </div>
+                )
               )}
             </div>
           )}

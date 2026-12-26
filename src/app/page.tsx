@@ -756,6 +756,9 @@ export default function StudioControlPage() {
   );
 
   const buildResolvedPromoText = useCallback((cfg: SchoolConfig) => {
+    if (cfg.tiktokSafeMode !== false) {
+      return `Halo teman-teman! Game ini simulasi seru-seruan SPMB 2026 ${cfg.schoolName || "sekolah kami"}. Yuk langsung ketik jurusan favoritmu di kolom komentar!`;
+    }
     const raw =
       cfg.autoPromoText ||
       "Eh gaes, yang di game ini simulasi seru-seruan ya! Buat daftar asli ke {schoolName}, langsung scan QR di layar, buka {website}, atau klik link di bio!";
@@ -1031,6 +1034,27 @@ export default function StudioControlPage() {
             </span>
           </button>
 
+          {/* 1-Click TikTok Safe Mode Toggle (Hides QR, URL & Engagement Bait on /overlay!) */}
+          <button
+            type="button"
+            onClick={() =>
+              void handleQuickPatchConfig({
+                tiktokSafeMode: !(config.tiktokSafeMode !== false),
+              })
+            }
+            title="Mode Aman TikTok: otomatis menyembunyikan QR Code, link website luar, dan teks ajakan Follow/Gift/Tap Layar di overlay agar bebas pembatasan LIVE"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
+              config.tiktokSafeMode !== false
+                ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow hover:bg-emerald-500/30"
+                : "border-rose-500/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>
+              Mode Aman: {config.tiktokSafeMode !== false ? "ON" : "OFF"}
+            </span>
+          </button>
+
           {/* Audio & TTS Modal Button */}
           <button
             type="button"
@@ -1206,55 +1230,68 @@ export default function StudioControlPage() {
                   }
                   className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-1 text-[10px] font-extrabold text-emerald-200 transition hover:bg-emerald-500/35 disabled:opacity-50"
                 >
-                  🎓 Promo Web
+                  {config.tiktokSafeMode !== false ? "🎓 Info Live" : "🎓 Promo Web"}
                 </button>
                 <button
                   type="button"
                   disabled={adminSpeaking}
                   onClick={() =>
                     void handleAdminSpeak(
-                      "Ayo gaes bantu tap-tap layarnya biar mood petugas makin bagus dan cepet diterima!",
+                      config.tiktokSafeMode !== false
+                        ? "Halo teman-teman yang baru gabung! Yuk langsung ketik jurusan favoritmu di kolom komentar buat nyobain antrean!"
+                        : "Ayo gaes bantu tap-tap layarnya biar mood petugas makin bagus dan cepet diterima!",
                       "admin"
                     )
                   }
                   className="rounded-lg border border-slate-700/80 bg-slate-950/70 px-1.5 py-1 text-[10px] font-bold text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50"
                 >
-                  ❤️ Tap Layar
+                  {config.tiktokSafeMode !== false ? "👋 Sapa Live" : "❤️ Tap Layar"}
                 </button>
               </div>
 
-              {/* QR & Auto-Promo Quick Toggles */}
+              {/* TikTok Safe Mode / QR & Auto-Promo Quick Toggles */}
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={() =>
-                    void handleQuickPatchConfig({
-                      showQrCode: !(config.showQrCode ?? true),
-                    })
+                    void handleQuickPatchConfig(
+                      config.tiktokSafeMode !== false
+                        ? { tiktokSafeMode: false, showQrCode: true }
+                        : { showQrCode: !(config.showQrCode ?? false) }
+                    )
                   }
                   className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold transition ${
-                    config.showQrCode !== false
-                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-                      : "border-slate-700 bg-slate-950 text-slate-400"
+                    config.tiktokSafeMode !== false
+                      ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
+                      : config.showQrCode !== false
+                        ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                        : "border-slate-700 bg-slate-950 text-slate-400"
                   }`}
+                  title={
+                    config.tiktokSafeMode !== false
+                      ? "QR & URL disembunyikan otomatis karena Mode Aman TikTok aktif (klik untuk matikan Mode Aman & tampilkan QR)"
+                      : "Tampilkan/sembunyikan QR Code di overlay"
+                  }
                 >
-                  📱 QR Layar: {config.showQrCode !== false ? "ON" : "OFF"}
+                  {config.tiktokSafeMode !== false
+                    ? "🛡️ QR/URL: Disembunyikan"
+                    : `📱 QR Layar: ${config.showQrCode !== false ? "ON" : "OFF"}`}
                 </button>
                 <button
                   type="button"
                   onClick={() =>
                     void handleQuickPatchConfig({
-                      autoPromoEnabled: !(config.autoPromoEnabled ?? true),
+                      autoPromoEnabled: !(config.autoPromoEnabled ?? false),
                     })
                   }
                   className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold transition ${
-                    config.autoPromoEnabled !== false
+                    config.autoPromoEnabled
                       ? "border-amber-400/50 bg-amber-400/15 text-amber-200"
                       : "border-slate-700 bg-slate-950 text-slate-400"
                   }`}
                 >
                   ⏱️ Auto-Promo ({config.autoPromoIntervalMinutes || 4}m):{" "}
-                  {config.autoPromoEnabled !== false ? "ON" : "OFF"}
+                  {config.autoPromoEnabled ? "ON" : "OFF"}
                 </button>
               </div>
 

@@ -171,6 +171,10 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
         .trim()
         .replace(/^https?:\/\//i, "")
         .slice(0, 90) || fallback.schoolWebsite,
+    tiktokSafeMode:
+      typeof raw.tiktokSafeMode === "boolean"
+        ? raw.tiktokSafeMode
+        : (fallback.tiktokSafeMode ?? true),
     showQrCode:
       typeof raw.showQrCode === "boolean" ? raw.showQrCode : fallback.showQrCode,
     sceneTheme: (

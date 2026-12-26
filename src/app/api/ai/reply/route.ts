@@ -431,21 +431,25 @@ function buildFallbackReply(
   req: AiReplyRequest,
   schoolName: string,
   website: string,
-  systemPrompt: string
+  systemPrompt: string,
+  safeMode = true
 ): string {
   const name = (req.nickname || "Sobat").replace(/[@_]+/g, " ").trim().slice(0, 18);
   const major = req.majorCode || req.majorName || "jurusanmu";
   const officer = (req.officerName || "Petugas").replace(/[^\p{L}\p{N}\s]/gu, "").trim();
   const role = detectOfficerRole(req.officerIndex, req.officerName);
+  const infoPointer = safeMode
+    ? `cek profil resmi ${schoolName}`
+    : `cek ${website}`;
 
   if (req.testMode) {
     const fact = req.comment
       ? findMatchingKnowledgeFact(req.comment, systemPrompt, schoolName)
       : null;
     if (fact) {
-      return `${fact}. Info lengkap cek ${website} ya!`;
+      return `${fact}. Info lengkap ${infoPointer} ya!`;
     }
-    return `Siap dari ${officer} ${schoolName}! Cek info daftar di ${website} ya.`;
+    return `Siap dari ${officer} ${schoolName}! Info daftar lengkap ${infoPointer} ya.`;
   }
 
   if (req.isVip && req.eventType === "gift") {
@@ -491,7 +495,7 @@ function buildFallbackReply(
       ? findMatchingKnowledgeFact(req.comment, systemPrompt, schoolName)
       : null;
     if (matchedFact) {
-      return `Siap Kak ${name}, ${officer} bantu jawab ya! ${matchedFact}. Info lengkapnya bisa cek di ${website} atau langsung ketik jurusan favoritmu di komen!`;
+      return `Siap Kak ${name}, ${officer} bantu jawab ya! ${matchedFact}. Info lengkapnya ${infoPointer} atau langsung ketik jurusan favoritmu di komen!`;
     }
 
     const text = (req.comment || "").toLowerCase();
@@ -507,7 +511,9 @@ function buildFallbackReply(
       text.includes("alamat") ||
       text.includes("syarat")
     ) {
-      return `Siap Kak ${name}, buat pendaftaran asli ke ${schoolName} gampang banget — tinggal scan QR di layar atau buka ${website} ya! Sambil main, ketik jurusan favoritmu di komen!`;
+      return safeMode
+        ? `Siap Kak ${name}, buat pendaftaran resmi ke ${schoolName} bisa langsung datang ke sekretariat sekolah atau cek profil resmi kami ya! Sambil seru-seruan, ketik jurusan favoritmu di komen!`
+        : `Siap Kak ${name}, buat pendaftaran asli ke ${schoolName} gampang banget — tinggal scan QR di layar atau buka ${website} ya! Sambil main, ketik jurusan favoritmu di komen!`;
     }
 
     const shortEcho = (req.comment || "").trim().slice(0, 42);
@@ -693,7 +699,7 @@ function buildFallbackReply(
     return pickFresh("acc", [
       `Beres Kak ${name}, berkas ${major} mantap banget! Langsung ACC dan ganti seragam Putih Abu-Abu!`,
       `Siap Kak ${name}, ${officer} cocok banget sama semangatmu di ${major}! Lanjut ganti Putih Abu-Abu ya.`,
-      `Cakep Kak ${name}, lolos mulus di ${major} tanpa drama! Buat daftar aslinya jangan lupa cek ${website} ya.`,
+      `Cakep Kak ${name}, lolos mulus di ${major} tanpa drama! Info lengkapnya ${infoPointer} ya.`,
       `Mantap Kak ${name}, resmi diterima jadi anak ${major}! Langsung ganti seragam SMK sekarang.`,
       `Oke sip Kak ${name}, wajahnya udah cocok banget jadi anak ${major}! Langsung ACC, ganti Putih Abu-Abu!`,
       `Gokil sih aura Kak ${name}, baru duduk depan loket aja udah kelihatan bakal jadi bintang di ${major}! Langsung lolos!`,
@@ -728,11 +734,14 @@ export async function POST(request: Request) {
       : config.aiSystemPrompt) || ""
   ).trim();
 
+  const safeMode = config.tiktokSafeMode !== false;
+
   const fallbackText = buildFallbackReply(
     body,
     config.schoolName,
     config.schoolWebsite,
-    activeSystemPrompt
+    activeSystemPrompt,
+    safeMode
   );
 
   if (!config.aiEnabled && !body.testMode) {
@@ -896,7 +905,7 @@ export async function POST(request: Request) {
       : "";
 
   const prompt = [
-    `Kamu "${officer}", petugas SPMB 3D TikTok Live ${config.schoolName} (web: ${config.schoolWebsite}).`,
+    `Kamu "${officer}", petugas SPMB 3D TikTok Live ${config.schoolName}${safeMode ? "" : ` (web: ${config.schoolWebsite})`}.`,
     personaGuide,
     activeSystemPrompt
       ? `\nDATA SEKOLAH:\n${activeSystemPrompt}\n`
@@ -908,9 +917,11 @@ export async function POST(request: Request) {
     `1. WAJIB TANGGAPI DULU ISI/MAKSUD KOMENTAR PENONTON secara natural, hidup, dan gak kaku! DILARANG KERAS menjawab kaku seperti robot atau cuma menyebut daftar kode jurusan (contoh SALAH: "AK, BD, PH, RPL, FARMASI").`,
     `2. JAWABAN HARUS BERAGAM & EKSPRESIF (1–2 kalimat lepas, sekitar 14–32 kata) — ikuti MOOD kali ini (bisa melucu, bisa marah kocak, bisa santai akrab, bisa nyindir halus), biar setiap penonton dapat reaksi yang beda dan seru!`,
     `3. DILARANG memulai kalimat dengan kata klise: "Wah", "Waduh", "Wih", "Aduh", "Halo", "Hai", "Asik". ${avoidOpeningsNote}`,
-    `4. Wajib bahasa ngobrol sehari-hari (gak, udah, bener, nih, lah, deh, yuk, gas, kok, sih) — bukan bahasa baku/formal. DILARANG keras menyebut kata ajakan spam seperti "follow biar VIP" atau "gift biar lolos".`,
+    `4. Wajib bahasa ngobrol sehari-hari (gak, udah, bener, nih, lah, deh, yuk, gas, kok, sih) — bukan bahasa baku/formal. DILARANG keras mengajak penonton follow, gift, tap layar, atau menyebut kata "follow biar VIP" / "gift biar lolos".`,
     `5. Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
-    `6. Jika penonton tanya info sekolah / cara daftar beneran, jawab ramah & akurat sesuai DATA SEKOLAH + sebut ${config.schoolWebsite}.`,
+    safeMode
+      ? `6. MODE AMAN TIKTOK AKTIF: DILARANG KERAS menyebut alamat website/URL (.id/.com/http), QR code, "link di bio", WhatsApp/WA, Instagram/IG, atau platform luar! Jika penonton tanya cara daftar resmi, cukup jawab ramah agar datang ke sekretariat sekolah atau lihat info di profil resmi sekolah.`
+      : `6. Jika penonton tanya info sekolah / cara daftar beneran, jawab ramah & akurat sesuai DATA SEKOLAH + sebut ${config.schoolWebsite}.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -920,6 +931,19 @@ export async function POST(request: Request) {
       .replace(/[*_`"#]/g, "")
       .replace(/\s+/g, " ")
       .trim();
+    if (safeMode) {
+      // Never leak external URLs, QR instructions, or off-platform mentions while TikTok Safe Mode is ON!
+      cleaned = cleaned
+        .replace(/https?:\/\/\S+/gi, "profil resmi sekolah")
+        .replace(
+          /\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\.(?:sch\.id|ac\.id|co\.id|id|com|net|org)\b/gi,
+          "profil resmi sekolah"
+        )
+        .replace(/\bscan\s+qr\b/gi, "cek profil resmi")
+        .replace(/\blink\s+di\s+bio\b/gi, "profil resmi sekolah")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
     cleaned = cleaned.replace(/^(wah+|waduh+|wih+|aduh+)[,!.\s]+/i, "").trim();
     if (cleaned) {
       cleaned = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
