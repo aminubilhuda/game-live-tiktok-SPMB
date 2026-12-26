@@ -637,7 +637,7 @@ function buildFallbackReply(
     }
     if (req.rejectionStyle === "kinton") {
       return pickFresh("rej_kinton", [
-        `Belum cocok kali ini Kak ${name}, tapi tenang gak ${officer} tendang kok! Tuh Awan Kinton emas udah datang jemput kamu terbang pulang santai!`,
+        `Belum cocok kali ini Kak ${name}, tapi tenang ${officer} kasih jemputan spesial nih! Tuh Awan Kinton emas udah datang jemput kamu terbang pulang santai!`,
         `Berkasmu kurang dikit lagi nih Kak ${name}! Naik Awan Kinton dulu ya muter-muter di atas awan biar hoki, habis itu balik lagi!`,
         `Santai aja Kak ${name}, biar pulangnya estetik ${officer} panggilin Awan Kinton emas nih! Pegangan erat, siap terbang ke langit!`,
       ]);

@@ -823,7 +823,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         [-4.2, -2.5, 1.15],
         [4.2, 2.8, 1.1],
         [4.0, -6.8, 1.25],
-        [-3.4, 6.8, 1.05],
+        [-4.6, 7.8, 1.05],
       ] as Array<[number, number, number]>) {
         const tree = createToonTreeMesh(toonMap, ts);
         tree.position.set(tx, 0, tz);
@@ -2687,7 +2687,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               camSpeed = 7.2;
             }
           } else if (act.phase === "reject_gurubk") {
-            // Crisp medium-wide angle framing Guru BK's furious front-facing glasses + broom confrontation -> smooth chase track!
+            // Crisp medium-wide angle framing Guru BK's furious front-facing glasses + broom confrontation -> unobstructed chase track!
             const sx = act.parts.root.position.x;
             const bx = runtime.guruBkRig.group.position.x;
             if (act.timer < 1.35) {
@@ -2696,10 +2696,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               desiredFov = 54;
               camSpeed = 6.5;
             } else {
-              desiredCamPos.set(-2.95, 2.65, 7.35);
-              desiredLookAt.set(THREE.MathUtils.clamp((sx + bx) * 0.45, -3.8, 1.2), 1.82, 1.95);
-              desiredFov = 56;
-              camSpeed = 6.2;
+              desiredCamPos.set(-2.25, 2.85, 5.75);
+              desiredLookAt.set(THREE.MathUtils.clamp((sx + bx) * 0.45, -4.4, 0.8), 1.62, 2.05);
+              desiredFov = 58;
+              camSpeed = 6.4;
             }
           } else if (act.phase === "reject_lightning") {
             // Dramatic push-in during X-Ray Skeleton electrocution so Skull, Ribcage & Bolt are crystal-clear!
@@ -2732,13 +2732,14 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               desiredFov = 54;
               camSpeed = 6.0;
             } else {
-              desiredCamPos.set(-2.9, 2.3, 6.4);
+              // Keep ascending Kinton squarely centered in the open left-center sky (clear of both left edge and right HUD!)
+              desiredCamPos.set(-2.75, 2.35, 6.55);
               desiredLookAt.set(
-                THREE.MathUtils.lerp(-0.2, sp.x, 0.62),
-                THREE.MathUtils.clamp(sp.y * 0.78 + 1.35, 1.6, 12.5),
+                THREE.MathUtils.lerp(-0.25, sp.x + 0.22, 0.72),
+                THREE.MathUtils.clamp(sp.y * 0.82 + 1.4, 1.75, 13.0),
                 THREE.MathUtils.lerp(1.6, sp.z, 0.45)
               );
-              desiredFov = 52;
+              desiredFov = 53;
               camSpeed = 6.2;
             }
           } else if (act.phase === "kicked_sky") {
@@ -4816,7 +4817,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
               if (!act.sceneBurstFired) {
                 act.sceneBurstFired = true;
-                spawnComicWord(runtime.flyTex, STUDENT_DESK_POS.x - 1.25, 1.95, 2.25);
+                spawnComicWord(runtime.flyTex, STUDENT_DESK_POS.x - 0.55, 2.65, 2.25);
                 spawnSparkles(STUDENT_DESK_POS.x, 1.05, 2.25, true);
               }
               act.parts.folderMesh.visible = false;
@@ -4839,18 +4840,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               act.parts.rightArm.rotation.set(0, 0, -2.45 - Math.cos(act.timer * 14) * 0.22);
               act.parts.setExpression("happy");
             } else if (act.timer < 3.65) {
-              // Stage 3 (1.55 - 3.65s): Slight anticipation dip -> majestic golden spiral climb high into the clouds!
+              // Stage 3 (1.55 - 3.65s): Slight anticipation dip -> majestic golden spiral climb up the open left-center sky!
               const ft = act.timer - 1.55;
               const dip = ft < 0.16 ? -Math.sin((ft / 0.16) * Math.PI) * 0.25 : 0;
               const climb = Math.max(0, ft - 0.12);
-              const swirlX = Math.sin(climb * 4.2) * 1.05;
+              const swirlX = Math.sin(climb * 4.0) * 0.45;
               kt.group.position.set(
-                STUDENT_DESK_POS.x + climb * 3.4 + swirlX,
+                STUDENT_DESK_POS.x - climb * 0.25 + swirlX,
                 0.42 + dip + climb * climb * 3.1,
-                2.25 - climb * 1.5
+                2.25 - climb * 1.65
               );
-              kt.group.rotation.y = 0.22 + climb * 0.55;
-              kt.group.rotation.z = 0.22;
+              kt.group.rotation.y = 0.22 - climb * 0.5;
+              kt.group.rotation.z = -0.18;
 
               const ap = new THREE.Vector3();
               kt.passengerAnchor.getWorldPosition(ap);
