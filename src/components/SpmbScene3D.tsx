@@ -1047,7 +1047,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const fwFlashTex = createFireworkFlashTexture();
       const fwSparkTex = createFireworkSparkTexture();
       const powTex = createPowBurstTexture("POW!");
-      const kickTex = createPowBurstTexture("KICK!");
+      const kickTex = createPowBurstTexture("TERBANG!");
       const boomTex = createPowBurstTexture("BOOM!");
       const ojolTex = createPowBurstTexture("GO-PULANG!");
       const zzztTex = createPowBurstTexture("ZZZT!");
@@ -2432,6 +2432,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       let animId = 0;
       let prevTime = performance.now();
       let elapsed = 0;
+      let idleDuration = 0;
 
       const animate = (now: number) => {
         animId = requestAnimationFrame(animate);
@@ -2471,17 +2472,33 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
         const act = runtime.active;
         let simDt = rawDt;
+        idleDuration = act ? 0 : idleDuration + rawDt;
 
-        // === DYNAMIC CINEMATIC CAMERA TARGETS (MATCHING VIDEO REFERENCE!) ===
+        // === DYNAMIC CINEMATIC CAMERA TARGETS (ANTI-STATIC LIVE PATROL WHEN IDLE!) ===
+        // After 5s of quiet chat, smoothly orbit/glide across the sunny plaza, flag & officer desk
+        // so TikTok LIVE never flags the stream as a static/frozen frame!
+        const patrolBlend =
+          !act && runtime.cameraPreset === "auto" && runtime.fireworkCameraTimer <= 0
+            ? Math.min(1, Math.max(0, (idleDuration - 5.0) / 3.5))
+            : 0;
+        const patrolPhase = elapsed * 0.28;
         const desiredCamPos = new THREE.Vector3(
-          idleCamPos.x + Math.sin(elapsed * 0.5) * 0.1,
-          idleCamPos.y + Math.sin(elapsed * 0.8) * 0.05,
-          idleCamPos.z
+          idleCamPos.x +
+            Math.sin(elapsed * 0.5) * 0.12 +
+            (0.95 + Math.sin(patrolPhase) * 0.95) * patrolBlend,
+          idleCamPos.y +
+            Math.sin(elapsed * 0.8) * 0.06 +
+            (0.32 + Math.cos(patrolPhase * 0.7) * 0.28) * patrolBlend,
+          idleCamPos.z + (0.45 + Math.cos(patrolPhase) * 0.55) * patrolBlend
         );
-        const desiredLookAt = idleLookAt.clone();
-        let desiredFov = IDLE_FOV;
+        const desiredLookAt = new THREE.Vector3(
+          idleLookAt.x + Math.sin(patrolPhase * 0.85) * 0.55 * patrolBlend,
+          idleLookAt.y + (0.28 + Math.sin(patrolPhase * 0.6) * 0.22) * patrolBlend,
+          idleLookAt.z - Math.abs(Math.sin(patrolPhase * 0.5)) * 1.35 * patrolBlend
+        );
+        let desiredFov = IDLE_FOV + patrolBlend * 4;
         let dutchRoll = 0;
-        let camSpeed = 4.8;
+        let camSpeed = patrolBlend > 0.05 ? 2.4 : 4.8;
 
         // When manual `🎆 Api 3D` Fireworks Show plays while idle, tilt up into the pure midnight sky above the school!
         if (!act && runtime.fireworkCameraTimer > 0 && runtime.cameraPreset === "auto") {
@@ -3368,15 +3385,39 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         }
 
         if (oState === "idle") {
+          // Expressive anti-static idle life: periodic friendly wave at viewers & laptop check!
+          const idleCycle = elapsed % 9.0;
+          const isWavingHello = !act && idleCycle >= 2.2 && idleCycle <= 4.3;
+          const isCheckingLaptop = !act && idleCycle >= 5.6 && idleCycle <= 7.8;
+
           off.root.position.lerp(OFFICER_HOME, Math.min(1, dt * 9));
           off.root.position.y = swapY;
-          off.root.rotation.set(0, 0, 0);
-          off.bodyGroup.rotation.set(0, 0, 0);
-          off.bodyGroup.position.y = Math.abs(Math.sin(elapsed * 2.5)) * 0.04;
-          off.head.rotation.y = Math.sin(elapsed * 1.2) * 0.18;
-          off.head.rotation.x = Math.sin(elapsed * 1.8) * 0.05;
-          off.leftArm.rotation.set(-0.45 + Math.sin(elapsed * 3.2) * 0.1, 0, 0.15);
-          off.rightArm.rotation.set(-0.45 + Math.cos(elapsed * 3.2) * 0.1, 0, -0.15);
+          off.root.rotation.set(0, isCheckingLaptop ? -0.22 : 0, 0);
+          off.bodyGroup.rotation.set(isCheckingLaptop ? 0.1 : 0, 0, 0);
+          off.bodyGroup.position.y =
+            Math.abs(Math.sin(elapsed * (isWavingHello ? 6.5 : 2.6))) *
+            (isWavingHello ? 0.1 : 0.045);
+          off.head.rotation.y = isCheckingLaptop
+            ? -0.28 + Math.sin(elapsed * 3.5) * 0.08
+            : Math.sin(elapsed * 1.35) * 0.22;
+          off.head.rotation.x = isCheckingLaptop
+            ? 0.14
+            : Math.sin(elapsed * 1.8) * 0.06;
+
+          if (isWavingHello) {
+            off.leftArm.rotation.set(-0.4, 0, 0.18);
+            off.rightArm.rotation.set(
+              -0.25,
+              0,
+              -2.35 - Math.sin(elapsed * 12.0) * 0.34
+            );
+          } else if (isCheckingLaptop) {
+            off.leftArm.rotation.set(-0.75 + Math.sin(elapsed * 11) * 0.12, 0, 0.12);
+            off.rightArm.rotation.set(-0.78 + Math.cos(elapsed * 11) * 0.12, 0, -0.12);
+          } else {
+            off.leftArm.rotation.set(-0.45 + Math.sin(elapsed * 3.2) * 0.1, 0, 0.15);
+            off.rightArm.rotation.set(-0.45 + Math.cos(elapsed * 3.2) * 0.1, 0, -0.15);
+          }
           off.leftLeg.rotation.set(0, 0, 0);
           off.rightLeg.rotation.set(0, 0, 0);
         } else if (oState === "inspecting") {

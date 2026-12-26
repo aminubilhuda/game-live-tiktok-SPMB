@@ -782,29 +782,23 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     };
   };
 
-  // === SERVER-SIDE ANTI-SPAM & SMART PROFANITY FILTER ===
-  // 1. Always sanitize dirty troll nicknames on Follow / Gift so TTS & 3D nametags stay clean!
-  const safeNickname =
-    type === "follow" || type === "gift"
-      ? sanitizeLiveNickname(nicknameRaw, config.blockedWords)
-      : nicknameRaw;
+  // === SERVER-SIDE ANTI-SPAM, PII & SMART PROFANITY FILTER ===
+  // 1. Always sanitize dirty/PII troll nicknames across ALL event types so TTS, logs & 3D nametags stay 100% clean!
+  const safeNickname = sanitizeLiveNickname(nicknameRaw, config.blockedWords);
 
-  // 2. For comments: ALWAYS block dirty/vulgar words in EITHER comment OR username/nickname
-  // (catches "apantat", "p4nt4t", "p.a.n.t.a.t", "k0nt0l", "ajg", "bgst", etc.)
+  // 2. For comments: ALWAYS block dirty/vulgar/judol/PII/youth-unsafe words whenever Anti-Spam OR TikTok Safe Mode is active!
   // Note: explicit studio force-test buttons bypass cooldown so operator tests always work.
   const isForcedStudioTest = Boolean(raw.forceDecision || raw.forceRejectionStyle);
-  if (type === "comment" && !isForcedStudioTest) {
-    // Profanity filter runs ALWAYS (even if cooldown is 0) whenever spam protection is enabled,
-    // and checks comment + nickname + uniqueId so dirty words NEVER show in 3D or get read by TTS!
-    if (config.spamProtectionEnabled) {
-      const commentCheck = checkProfanity(commentText, config.blockedWords);
-      if (commentCheck.flagged) {
-        return blockSpam(`Kata kotor/diblokir (@${nicknameRaw})`);
-      }
-      const nameCheck = checkProfanity(`${nicknameRaw} ${uniqueIdRaw}`, config.blockedWords);
-      if (nameCheck.flagged) {
-        return blockSpam(`Nama akun tidak pantas`);
-      }
+  const enforceSafetyFilter =
+    config.spamProtectionEnabled || config.tiktokSafeMode !== false;
+  if (type === "comment" && !isForcedStudioTest && enforceSafetyFilter) {
+    const commentCheck = checkProfanity(commentText, config.blockedWords);
+    if (commentCheck.flagged) {
+      return blockSpam(`Konten sensitif/diblokir (@${safeNickname})`);
+    }
+    const nameCheck = checkProfanity(`${nicknameRaw} ${uniqueIdRaw}`, config.blockedWords);
+    if (nameCheck.flagged) {
+      return blockSpam(`Nama akun tidak pantas`);
     }
   }
 

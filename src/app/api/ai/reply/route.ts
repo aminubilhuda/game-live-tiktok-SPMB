@@ -56,6 +56,24 @@ function parseApiKeys(raw?: string, envFallback?: string): string[] {
   );
 }
 
+function scrubSafeModeText(input: string): string {
+  return input
+    .replace(/https?:\/\/\S+/gi, "profil resmi sekolah")
+    .replace(
+      /\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\.(?:sch\.id|ac\.id|co\.id|or\.id|go\.id|id|com|net|org)\b/gi,
+      "profil resmi sekolah"
+    )
+    .replace(/\b(?:\+?62|0)\d[\d\s.-]{6,}\d\b/g, "kontak resmi sekolah")
+    .replace(/\bscan\s+qr(?:\s+di\s+layar)?\b/gi, "cek profil resmi")
+    .replace(/\b(?:klik\s+)?link\s+di\s+bio\b/gi, "profil resmi sekolah")
+    .replace(/\bpenjara\b/gi, "kurungan")
+    .replace(/\bditembak\b/gi, "diluncurkan")
+    .replace(/\bgacor\b/gi, "keren")
+    .replace(/\bcuan\b/gi, "keuangan")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function recordAiOpening(reply: string): void {
   const words = reply
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
@@ -241,9 +259,13 @@ function buildFunnyCareerSuggestion(
   officer: string,
   role: OfficerRoleKey,
   schoolName: string,
-  website: string
+  website: string,
+  safeMode = true
 ): string | null {
   const c = comment.toLowerCase();
+  const regPointer = safeMode
+    ? `cek profil resmi ${schoolName}`
+    : `cek ${website}`;
 
   // 0a. Mau bersekolah / mau daftar / mau masuk sini! (e.g. "bu saya mau bersekolah di sini")
   if (
@@ -265,7 +287,7 @@ function buildFunnyCareerSuggestion(
     }
     return pickFresh("want_school_ramah", [
       `Boleh banget dong Kak ${name}, ${officer} seneng banget dengernya! Tinggal pilih jurusan impianmu aja nih, ketik BD, AK, PH, RPL, atau FARMASI di komen ya!`,
-      `Yuk sini sekolah bareng ${officer} di ${schoolName} Kak ${name}! Kamu paling tertarik jurusan apa nih? Ketik kodenya di komen, buat daftar aslinya juga bisa cek ${website}!`,
+      `Yuk sini sekolah bareng ${officer} di ${schoolName} Kak ${name}! Kamu paling tertarik jurusan apa nih? Ketik kodenya di komen, buat info pendaftaran resmi juga bisa ${regPointer}!`,
     ]);
   }
 
@@ -353,8 +375,8 @@ function buildFunnyCareerSuggestion(
   // 2. Pinjem duit / Utang
   if (/\b(pinjem|pinjam|seratus|utang|hutang|bokek|tanggal tua|miskin|duitnya)\b/i.test(c)) {
     return role === "galak"
-      ? `Dompet ${officer} cuma isi struk parkir ${name}! Masuk AK Akuntansi aja biar jago ngatur cuan.`
-      : `Biar anti bokek mending masuk AK Akuntansi aja ${name}, ketik AK yuk!`;
+      ? `Dompet ${officer} cuma isi struk parkir ${name}! Masuk AK Akuntansi aja biar jago ngatur keuangan.`
+      : `Biar jago ngatur tabungan mending masuk AK Akuntansi aja ${name}, ketik AK yuk!`;
   }
 
   // 3. Jodoh / Pacar / Jomblo
@@ -403,7 +425,7 @@ function buildFunnyCareerSuggestion(
       c
     )
   ) {
-    return `Jago hitung cuan cocoknya ke AK Akuntansi ${name}, langsung ketik AK ya!`;
+    return `Jago hitung keuangan cocoknya ke AK Akuntansi ${name}, langsung ketik AK ya!`;
   }
 
   // 8. Perhotelan / Chef / Travel -> PH
@@ -486,9 +508,10 @@ function buildFallbackReply(
         officer,
         role,
         schoolName,
-        website
+        website,
+        safeMode
       );
-      if (careerJoke) return careerJoke;
+      if (careerJoke) return safeMode ? scrubSafeModeText(careerJoke) : careerJoke;
     }
 
     const matchedFact = req.comment
@@ -735,14 +758,20 @@ export async function POST(request: Request) {
   ).trim();
 
   const safeMode = config.tiktokSafeMode !== false;
+  const effectiveSystemPrompt = safeMode
+    ? scrubSafeModeText(activeSystemPrompt)
+    : activeSystemPrompt;
 
-  const fallbackText = buildFallbackReply(
+  const rawFallbackText = buildFallbackReply(
     body,
     config.schoolName,
     config.schoolWebsite,
-    activeSystemPrompt,
+    effectiveSystemPrompt,
     safeMode
   );
+  const fallbackText = safeMode
+    ? scrubSafeModeText(rawFallbackText)
+    : rawFallbackText;
 
   if (!config.aiEnabled && !body.testMode) {
     return Response.json(
@@ -907,8 +936,8 @@ export async function POST(request: Request) {
   const prompt = [
     `Kamu "${officer}", petugas SPMB 3D TikTok Live ${config.schoolName}${safeMode ? "" : ` (web: ${config.schoolWebsite})`}.`,
     personaGuide,
-    activeSystemPrompt
-      ? `\nDATA SEKOLAH:\n${activeSystemPrompt}\n`
+    effectiveSystemPrompt
+      ? `\nDATA SEKOLAH:\n${effectiveSystemPrompt}\n`
       : "",
     `Nama penonton: Kak ${body.nickname || "Sobat"} | Komentar: "${body.comment || "-"}"`,
     `Situasi: ${verdictDesc}`,
@@ -932,17 +961,7 @@ export async function POST(request: Request) {
       .replace(/\s+/g, " ")
       .trim();
     if (safeMode) {
-      // Never leak external URLs, QR instructions, or off-platform mentions while TikTok Safe Mode is ON!
-      cleaned = cleaned
-        .replace(/https?:\/\/\S+/gi, "profil resmi sekolah")
-        .replace(
-          /\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\.(?:sch\.id|ac\.id|co\.id|id|com|net|org)\b/gi,
-          "profil resmi sekolah"
-        )
-        .replace(/\bscan\s+qr\b/gi, "cek profil resmi")
-        .replace(/\blink\s+di\s+bio\b/gi, "profil resmi sekolah")
-        .replace(/\s+/g, " ")
-        .trim();
+      cleaned = scrubSafeModeText(cleaned);
     }
     cleaned = cleaned.replace(/^(wah+|waduh+|wih+|aduh+)[,!.\s]+/i, "").trim();
     if (cleaned) {

@@ -1,4 +1,5 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
+import { checkProfanity } from "@/lib/profanity-filter";
 import { getRawSchoolConfig } from "@/lib/spmb-store";
 
 const CORS_HEADERS = {
@@ -392,8 +393,38 @@ export async function POST(request: Request) {
     );
   }
 
+  const cfg = getRawSchoolConfig();
+  const safeMode = cfg.tiktokSafeMode !== false;
   const isViewer = (body.gender || "").toLowerCase().startsWith("viewer");
-  const cleanText = casualizeForSpeech(body.text || "", isViewer);
+
+  // Hard server-side safety gate: never synthesize dirty, judol, youth-unsafe, or PII viewer lines!
+  if (
+    isViewer &&
+    (cfg.spamProtectionEnabled || safeMode) &&
+    checkProfanity(body.text || "", cfg.blockedWords).flagged
+  ) {
+    return Response.json(
+      { ok: false, error: "Blocked unsafe speech" },
+      { status: 400, headers: CORS_HEADERS }
+    );
+  }
+
+  let rawSpeechInput = body.text || "";
+  if (safeMode) {
+    rawSpeechInput = rawSpeechInput
+      .replace(/https?:\/\/\S+/gi, "profil resmi sekolah")
+      .replace(
+        /\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\.(?:sch\.id|ac\.id|co\.id|or\.id|go\.id|id|com|net|org)\b/gi,
+        "profil resmi sekolah"
+      )
+      .replace(/\b(?:\+?62|0)\d[\d\s.-]{6,}\d\b/g, "")
+      .replace(/\bscan\s+qr(?:\s+di\s+layar)?\b/gi, "cek profil resmi")
+      .replace(/\b(?:klik\s+)?link\s+di\s+bio\b/gi, "profil resmi sekolah")
+      .replace(/\bpenjara\b/gi, "kurungan")
+      .replace(/\bgacor\b/gi, "keren");
+  }
+
+  const cleanText = casualizeForSpeech(rawSpeechInput, isViewer);
   if (!cleanText) {
     return Response.json(
       { ok: false, error: "Empty text" },
@@ -447,7 +478,6 @@ export async function POST(request: Request) {
     let contentType = "audio/mpeg";
 
     if (provider === "gemini") {
-      const cfg = getRawSchoolConfig();
       const geminiKeys = parseGeminiApiKeys(
         cfg.geminiApiKey,
         process.env.GEMINI_API_KEY

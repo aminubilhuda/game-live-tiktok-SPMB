@@ -831,8 +831,8 @@ export function createJailSignTexture(): THREE.CanvasTexture {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#ffffff";
-  ctx.font = `900 44px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText("⛓️ PENJARA!", 160, 50);
+  ctx.font = `900 42px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText("📦 KURUNGAN!", 160, 50);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -2494,13 +2494,13 @@ const LIGHTSTICK_COLORS = [
 ];
 
 const CHEER_SPECS: Array<[string, string, string, string]> = [
-  ["SULTAN!! 👑", "#fef08a", "#ca8a04", "#1c1917"],
+  ["KEREN!! 👑", "#fef08a", "#ca8a04", "#1c1917"],
   ["WOOHOO!! 🔥", "#ffffff", "#ef4444", "#991b1b"],
-  ["KEREN!! ✨", "#ecfdf5", "#10b981", "#065f46"],
-  ["GIFT VIP!! 🏆", "#fef3c7", "#d97706", "#78350f"],
+  ["LUAR BIASA!! ✨", "#ecfdf5", "#10b981", "#065f46"],
+  ["JUARA!! 🏆", "#fef3c7", "#d97706", "#78350f"],
   ["MANTAP!! 👏", "#eff6ff", "#2563eb", "#1e3a8a"],
-  ["GACOR!! 🎉", "#fdf2f8", "#db2777", "#831843"],
-  ["AUTO LOLOS ⭐", "#f5f3ff", "#7c3aed", "#4c1d95"],
+  ["HEBAT!! 🎉", "#fdf2f8", "#db2777", "#831843"],
+  ["RESMI LOLOS ⭐", "#f5f3ff", "#7c3aed", "#4c1d95"],
 ];
 
 /**
@@ -3100,7 +3100,7 @@ function createAmbulanceDecalTexture(): THREE.CanvasTexture {
 
   ctx.fillStyle = "#ffffff";
   ctx.font = `900 22px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText("EVAKUASI SPMB • 119", 36, 144, 320);
+  ctx.fillText("UNIT MEDIS SPMB", 36, 144, 320);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -3520,7 +3520,7 @@ function createFollowVipBannerTexture(): THREE.CanvasTexture {
 
   ctx.fillStyle = "#38bdf8";
   ctx.font = `800 24px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText("AUTO LOLOS • ANTI TENDANG", 320, 112, 520);
+  ctx.fillText("PRIORITAS PENDAFTAR", 320, 112, 520);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

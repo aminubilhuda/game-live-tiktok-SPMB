@@ -82,7 +82,29 @@ export const BUILTIN_SUBSTRING_PROFANITY: string[] = [
   "monyet",
   "mampus",
   "bunuhdiri",
-  // Gambling / spam / off-platform phishing links (protects TikTok LIVE from traffic-redirect flags)
+  "gantungdiri",
+  "lukadiri",
+  // Youth / school safety, weapons, violence & adult triggers (protects SMK TikTok LIVE)
+  "tawuran",
+  "celurit",
+  "klewang",
+  "teroris",
+  "ngebom",
+  "perkosa",
+  "pelecehan",
+  "pencabulan",
+  "telanjang",
+  "bugil",
+  "narkoba",
+  "narkotika",
+  "ganja",
+  "heroin",
+  "ekstasi",
+  "pilkoplo",
+  "miras",
+  "oplosan",
+  "alkohol",
+  // Gambling / judol / spam / off-platform phishing links (protects TikTok LIVE from traffic-redirect & judol flags)
   "judol",
   "judi",
   "togel",
@@ -91,8 +113,15 @@ export const BUILTIN_SUBSTRING_PROFANITY: string[] = [
   "slot77",
   "slot88",
   "gacor77",
+  "situsgacor",
+  "linkgacor",
   "maxwin",
+  "jpmaxwin",
   "zeus88",
+  "pragmatic",
+  "mahjongways",
+  "gatesofolympus",
+  "depopulsa",
   "http://",
   "https://",
   "www.",
@@ -100,8 +129,16 @@ export const BUILTIN_SUBSTRING_PROFANITY: string[] = [
   "t.me/",
   "bit.ly",
   "tinyurl",
+  "whatsapp",
+  "michat",
+  "telegram",
   "shopee.co",
-  "tokopedia.com",
+  "tokopedia",
+  "bukalapak",
+  "keranjangkuning",
+  "tiktokshop",
+  "danakaget",
+  "pinjol",
   "chatwa",
   "nowa",
   "tfdana",
@@ -151,6 +188,24 @@ export const BUILTIN_WHOLE_WORD_PROFANITY: Set<string> = new Set([
   "xnxx",
   "xvideos",
   "bh",
+  // Whole-word youth-safety & judol tokens (strictly whole-word so "sabun", "sabtu", "bomboloni" stay 100% safe!)
+  "sabu",
+  "bom",
+  "sajam",
+  "pisau",
+  "golok",
+  "parang",
+  "mabuk",
+  "mabok",
+  "ciu",
+  "tuak",
+  "amer",
+  "vape",
+  "rokok",
+  "gacor",
+  "zeus",
+  "scatter",
+  "depo",
 ]);
 
 function decodeLeetSpeak(text: string): string {
@@ -205,6 +260,13 @@ export function checkProfanity(
   if (!text || !text.trim()) return { flagged: false };
 
   const lowerRaw = text.toLowerCase();
+
+  // 0. PII / Phone / WhatsApp / Bank Account Number Guard (8+ digits blocks doxxing & off-platform contact!)
+  const digitCount = (lowerRaw.match(/\d/g) || []).length;
+  if (digitCount >= 8) {
+    return { flagged: true, matchedTerm: "nomor-kontak" };
+  }
+
   const decoded = decodeLeetSpeak(lowerRaw);
   const squashed = squashLettersOnly(lowerRaw);
 
