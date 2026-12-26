@@ -818,24 +818,24 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       flagMesh.position.set(poleX + 0.85, 6.55, poleZ);
       scene.add(flagMesh);
 
-      // Clean Toon Trees & Streetlamps lining the sidewalk (spaced generously so zero clutter)
+      // Clean Toon Trees & Streetlamps lining the campus (kept completely clear of the left camera corridor!)
       for (const [tx, tz, ts] of [
-        [-4.2, -2.5, 1.15],
+        [-4.5, -2.8, 1.15],
         [4.2, 2.8, 1.1],
         [4.0, -6.8, 1.25],
-        [-4.6, 7.8, 1.05],
+        [4.4, 7.4, 1.05],
       ] as Array<[number, number, number]>) {
         const tree = createToonTreeMesh(toonMap, ts);
         tree.position.set(tx, 0, tz);
         scene.add(tree);
       }
 
-      // Campus Streetlamps (warm golden glow at Senja / Malam / Hujan!)
+      // Campus Streetlamps (warm golden glow at Senja / Malam / Hujan — positioned cleanly outside all camera tracks!)
       const streetLamps: StreetLampRig[] = [];
       for (const [lx, lz, rotY] of [
-        [-3.15, -1.65, 0],
+        [-3.65, -2.15, 0],
         [3.15, 1.95, Math.PI],
-        [-3.15, 5.85, 0],
+        [3.35, -5.65, Math.PI],
       ] as Array<[number, number, number]>) {
         const lamp = createStreetLampMesh(toonMap);
         lamp.group.position.set(lx, 0, lz);
