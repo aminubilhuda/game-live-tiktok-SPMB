@@ -125,10 +125,12 @@ export const DEFAULT_SCHOOL_CONFIG: SchoolConfig = {
   groqModel: "llama-3.3-70b-versatile",
   geminiApiKey: "",
   geminiModel: "gemini-flash-lite-latest",
+  geminiTtsModel: "gemini-2.5-flash-preview-tts",
   aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
   spamProtectionEnabled: true,
   commentCooldownSeconds: 25,
   oneAcceptedPerUser: true,
+  oneFollowVipPerUser: true,
   onlyMajorComments: false,
   blockedWords: [...DEFAULT_BLOCKED_WORDS],
   officers: OFFICER_PROFILES.map((o) => ({

@@ -1,4 +1,5 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
+import { getRawSchoolConfig } from "@/lib/spmb-store";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -8,6 +9,7 @@ const CORS_HEADERS = {
 
 interface TtsCacheEntry {
   audio: Uint8Array;
+  contentType: string;
   voiceLabel: string;
   createdAt: number;
 }
@@ -17,6 +19,8 @@ const CACHE_TTL_MS = 15 * 60 * 1000;
 
 declare global {
   var __spmbTtsCache: Map<string, TtsCacheEntry> | undefined;
+  var __spmbGeminiTtsCooldown: Map<string, number> | undefined;
+  var __spmbGeminiTtsRr: number | undefined;
 }
 
 function getCache(): Map<string, TtsCacheEntry> {
@@ -24,6 +28,181 @@ function getCache(): Map<string, TtsCacheEntry> {
     globalThis.__spmbTtsCache = new Map();
   }
   return globalThis.__spmbTtsCache;
+}
+
+function getGeminiTtsCooldown(): Map<string, number> {
+  if (!globalThis.__spmbGeminiTtsCooldown) {
+    globalThis.__spmbGeminiTtsCooldown = new Map();
+  }
+  return globalThis.__spmbGeminiTtsCooldown;
+}
+
+function parseGeminiApiKeys(raw?: string, envFallback?: string): string[] {
+  const combined = [raw || "", envFallback || ""].join("\n");
+  return Array.from(
+    new Set(
+      combined
+        .split(/[\r\n,;\s]+/)
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 12)
+    )
+  );
+}
+
+function rotateGeminiKeys(keys: string[]): Array<{ key: string; slot: number }> {
+  const indexed = keys.map((key, idx) => ({ key, slot: idx + 1 }));
+  if (indexed.length <= 1) return indexed;
+  const start = (globalThis.__spmbGeminiTtsRr ?? 0) % indexed.length;
+  globalThis.__spmbGeminiTtsRr = start + 1;
+  return [...indexed.slice(start), ...indexed.slice(0, start)];
+}
+
+/** Wraps raw 24kHz 16-bit signed LE mono PCM from Gemini TTS into a standard browser-playable RIFF WAV */
+function pcm24kToWav(pcm: Buffer, sampleRate = 24000): Buffer {
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16); // PCM subchunk size
+  header.writeUInt16LE(1, 20); // AudioFormat = 1 (PCM)
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+function resolveGeminiVoiceName(gender?: string, role?: string): string {
+  const g = (gender || "").toLowerCase();
+  const r = (role || "").toLowerCase();
+  if (g === "male" || r === "galak") return "Fenrir";
+  if (g === "viewer-male") return "Puck";
+  if (g === "viewer-female") return "Zephyr";
+  if (g === "neutral" || r === "teliti") return "Aoede";
+  return "Kore";
+}
+
+async function synthesizeGeminiTtsWithFailover(
+  text: string,
+  voiceName: string,
+  modelName: string,
+  keys: string[]
+): Promise<{ audio: Buffer; voiceLabel: string } | null> {
+  if (keys.length === 0) return null;
+
+  const cooldownMap = getGeminiTtsCooldown();
+  const now = Date.now();
+  const rotated = rotateGeminiKeys(keys);
+  const modelsToTry = Array.from(
+    new Set([modelName || "gemini-2.5-flash-preview-tts", "gemini-2.5-flash-preview-tts"])
+  );
+
+  let attempts = 0;
+  const maxAttempts = Math.min(6, Math.max(2, rotated.length));
+
+  for (const targetModel of modelsToTry) {
+    for (const { key, slot } of rotated) {
+      if (attempts >= maxAttempts) break;
+      const keyFingerprint = key.slice(-8);
+      const badKeyId = `bad:${keyFingerprint}`;
+      const rateKeyId = `rl:${keyFingerprint}:${targetModel}`;
+      if ((cooldownMap.get(badKeyId) ?? 0) > now || (cooldownMap.get(rateKeyId) ?? 0) > now) {
+        continue;
+      }
+
+      attempts += 1;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 7200);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+            targetModel
+          )}:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [{ parts: [{ text }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName },
+                  },
+                },
+              },
+            }),
+          }
+        );
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          if (res.status === 429) {
+            // Daily/RPD quota -> 15 min cooldown; short RPM spike -> 75s cooldown!
+            const isDaily = /day|daily|quota|limit:\s*0/i.test(errText);
+            cooldownMap.set(rateKeyId, Date.now() + (isDaily ? 900_000 : 75_000));
+            continue;
+          }
+          if (res.status === 401 || res.status === 403) {
+            cooldownMap.set(badKeyId, Date.now() + 300_000);
+            continue;
+          }
+          if (res.status === 404) {
+            // Try next fallback TTS model
+            break;
+          }
+          continue;
+        }
+
+        const data = (await res.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{
+                inlineData?: { data?: string; mimeType?: string };
+              }>;
+            };
+          }>;
+        };
+
+        const inline = data.candidates?.[0]?.content?.parts?.find(
+          (p) => p.inlineData?.data
+        )?.inlineData;
+
+        if (!inline?.data) continue;
+
+        const rawBuf = Buffer.from(inline.data, "base64");
+        if (rawBuf.byteLength < 64) continue;
+
+        const mime = (inline.mimeType || "").toLowerCase();
+        // Extract sample rate if specified (e.g. "audio/L16;codec=pcm;rate=24000")
+        const rateMatch = mime.match(/rate=(\d+)/);
+        const sampleRate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
+        const wavBuf = mime.includes("wav") ? rawBuf : pcm24kToWav(rawBuf, sampleRate);
+
+        return {
+          audio: wavBuf,
+          voiceLabel: `gemini-${voiceName}#${slot}`,
+        };
+      } catch {
+        // Timeout or network hiccup on this key -> immediately failover to next key!
+        continue;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    if (attempts >= maxAttempts) break;
+  }
+
+  return null;
 }
 
 function sanitizeText(input: string): string {
@@ -198,7 +377,7 @@ export async function OPTIONS() {
 export async function POST(request: Request) {
   let body: {
     text?: string;
-    provider?: "fast" | "neural";
+    provider?: "fast" | "neural" | "gemini";
     gender?: string;
     role?: string;
     rate?: number;
@@ -222,11 +401,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const provider = body.provider === "neural" ? "neural" : "fast";
+  const provider: "fast" | "neural" | "gemini" =
+    body.provider === "gemini"
+      ? "gemini"
+      : body.provider === "neural"
+        ? "neural"
+        : "fast";
   const { voiceName, pitch, rateOffset } = resolveNeuralVoice(
     body.gender,
     body.role
   );
+  const geminiVoiceName = resolveGeminiVoiceName(body.gender, body.role);
 
   const userRate =
     typeof body.rate === "number" && Number.isFinite(body.rate)
@@ -238,7 +423,9 @@ export async function POST(request: Request) {
   const cacheKey =
     provider === "fast"
       ? `fast|${cleanText}`
-      : `neural|${voiceName}|${pitch}|${rateStr}|${cleanText}`;
+      : provider === "gemini"
+        ? `gemini|${geminiVoiceName}|${cleanText}`
+        : `neural|${voiceName}|${pitch}|${rateStr}|${cleanText}`;
 
   const cache = getCache();
   const cached = cache.get(cacheKey);
@@ -247,7 +434,7 @@ export async function POST(request: Request) {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        "Content-Type": "audio/mpeg",
+        "Content-Type": cached.contentType,
         "Cache-Control": "public, max-age=900",
         "X-TTS-Voice": cached.voiceLabel,
       },
@@ -257,8 +444,40 @@ export async function POST(request: Request) {
   try {
     let combined: Buffer;
     let voiceLabel: string;
+    let contentType = "audio/mpeg";
 
-    if (provider === "fast") {
+    if (provider === "gemini") {
+      const cfg = getRawSchoolConfig();
+      const geminiKeys = parseGeminiApiKeys(
+        cfg.geminiApiKey,
+        process.env.GEMINI_API_KEY
+      );
+      const geminiRes = await synthesizeGeminiTtsWithFailover(
+        cleanText,
+        geminiVoiceName,
+        cfg.geminiTtsModel || "gemini-2.5-flash-preview-tts",
+        geminiKeys
+      );
+      if (geminiRes) {
+        combined = geminiRes.audio;
+        voiceLabel = geminiRes.voiceLabel;
+        contentType = "audio/wav";
+      } else {
+        // Automatic seamless failover to Edge Neural -> Google Fast if all Gemini keys hit quota!
+        try {
+          combined = await synthesizeEdgeNeural(
+            cleanText,
+            voiceName,
+            rateStr,
+            pitch
+          );
+          voiceLabel = `${voiceName}-fallback`;
+        } catch {
+          combined = await synthesizeGoogleFast(cleanText);
+          voiceLabel = "google-id-fast-fallback";
+        }
+      }
+    } else if (provider === "fast") {
       try {
         combined = await synthesizeGoogleFast(cleanText);
         voiceLabel = "google-id-fast";
@@ -294,6 +513,7 @@ export async function POST(request: Request) {
     }
     cache.set(cacheKey, {
       audio: new Uint8Array(combined),
+      contentType,
       voiceLabel,
       createdAt: Date.now(),
     });
@@ -302,7 +522,7 @@ export async function POST(request: Request) {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        "Content-Type": "audio/mpeg",
+        "Content-Type": contentType,
         "Cache-Control": "public, max-age=900",
         "X-TTS-Voice": voiceLabel,
       },

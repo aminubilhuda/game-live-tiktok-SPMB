@@ -393,52 +393,112 @@ export function SettingsModal({
                   </p>
                 </div>
 
-                {/* Gemini AI Block (Multi-Key + Auto-Model Failover) */}
-                <div className="space-y-2 rounded-lg border border-sky-500/30 bg-sky-950/15 p-2.5">
-                  <label className="block text-[11px] font-extrabold text-sky-300">
-                    Gemini API Key (Bisa Multi-Key, Pisah Koma)
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type={showApiKey ? "text" : "password"}
-                      value={draftConfig.geminiApiKey ?? ""}
-                      onChange={(e) =>
-                        setDraftConfig({ ...draftConfig, geminiApiKey: e.target.value })
-                      }
-                      placeholder="AIzaSy... (bisa banyak key, pisah koma)"
-                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-sky-400 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowApiKey((v) => !v)}
-                      className="rounded-lg border border-slate-700 bg-slate-800 px-2 text-slate-300 hover:text-white"
-                    >
-                      {showApiKey ? (
-                        <EyeOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                  <select
-                    value={draftConfig.geminiModel || "gemini-flash-lite-latest"}
-                    onChange={(e) =>
-                      setDraftConfig({ ...draftConfig, geminiModel: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-100 focus:border-sky-400 focus:outline-none"
-                  >
-                    <option value="gemini-flash-lite-latest">
-                      gemini-flash-lite-latest (Tercepat ~1,2s)
-                    </option>
-                    <option value="gemini-3.1-flash-lite">
-                      gemini-3.1-flash-lite (Ultra Cepat ~1,1s)
-                    </option>
-                    <option value="gemini-3.5-flash-lite">
-                      gemini-3.5-flash-lite (Cepat &amp; Cerdas)
-                    </option>
-                    <option value="gemini-2.5-flash">gemini-2.5-flash (Standar)</option>
-                  </select>
-                </div>
+                {/* Gemini AI Block (Multi-Account Key Pool + Auto-Failover for Chat & Gemini TTS!) */}
+                {(() => {
+                  const geminiCount = (draftConfig.geminiApiKey || "")
+                    .split(/[\r\n,;\s]+/)
+                    .map((k) => k.trim())
+                    .filter((k) => k.length >= 12).length;
+                  return (
+                    <div className="space-y-2 rounded-lg border border-sky-500/35 bg-sky-950/20 p-2.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <label className="text-[11px] font-extrabold text-sky-300">
+                          🔑 Gemini API Key (Multi-Akun • Chat &amp; TTS)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-black ${
+                              geminiCount > 0
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : "bg-slate-800 text-slate-400"
+                            }`}
+                          >
+                            {geminiCount} Key
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowApiKey((v) => !v)}
+                            className="rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 hover:text-white"
+                            title={showApiKey ? "Sembunyikan key" : "Tampilkan key"}
+                          >
+                            {showApiKey ? (
+                              <EyeOff className="h-3 w-3" />
+                            ) : (
+                              <Eye className="h-3 w-3" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={draftConfig.geminiApiKey ?? ""}
+                        onChange={(e) =>
+                          setDraftConfig({
+                            ...draftConfig,
+                            geminiApiKey: e.target.value,
+                          })
+                        }
+                        style={
+                          showApiKey
+                            ? undefined
+                            : ({ WebkitTextSecurity: "disc" } as React.CSSProperties)
+                        }
+                        placeholder={"Tempel banyak API Key (1 key per baris atau pisah koma):\nAIzaSy_akun1...\nAIzaSy_akun2...\nAIzaSy_akun3..."}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] leading-snug text-white focus:border-sky-400 focus:outline-none"
+                      />
+                      <p className="text-[10px] leading-snug text-slate-400">
+                        Bisa masukkan banyak API Key dari beberapa akun Google AI Studio.
+                        Saat 1 akun kena limit <code className="text-amber-300">429</code>,
+                        otomatis pindah ke akun berikutnya (dipakai untuk AI Jawab &amp;{" "}
+                        <span className="text-fuchsia-300">Gemini AI TTS</span>)!
+                      </p>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        <select
+                          value={draftConfig.geminiModel || "gemini-flash-lite-latest"}
+                          onChange={(e) =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              geminiModel: e.target.value,
+                            })
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-100 focus:border-sky-400 focus:outline-none"
+                          title="Model teks AI Gemini"
+                        >
+                          <option value="gemini-flash-lite-latest">
+                            Teks: gemini-flash-lite-latest (Tercepat ~1,2s)
+                          </option>
+                          <option value="gemini-3.1-flash-lite">
+                            Teks: gemini-3.1-flash-lite (Ultra Cepat ~1,1s)
+                          </option>
+                          <option value="gemini-2.5-flash">
+                            Teks: gemini-2.5-flash (Standar)
+                          </option>
+                        </select>
+                        <select
+                          value={
+                            draftConfig.geminiTtsModel ||
+                            "gemini-2.5-flash-preview-tts"
+                          }
+                          onChange={(e) =>
+                            setDraftConfig({
+                              ...draftConfig,
+                              geminiTtsModel: e.target.value,
+                            })
+                          }
+                          className="w-full rounded-lg border border-fuchsia-500/35 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-fuchsia-200 focus:border-fuchsia-400 focus:outline-none"
+                          title="Model suara Gemini AI Studio TTS"
+                        >
+                          <option value="gemini-2.5-flash-preview-tts">
+                            Suara TTS: gemini-2.5-flash-preview-tts (Cepat &amp; Fasih)
+                          </option>
+                          <option value="gemini-2.5-pro-preview-tts">
+                            Suara TTS: gemini-2.5-pro-preview-tts (Kualitas Pro)
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-400">
@@ -758,6 +818,29 @@ export function SettingsModal({
                       setDraftConfig({
                         ...draftConfig,
                         oneAcceptedPerUser: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 shrink-0 accent-emerald-400"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-950/25 px-3 py-2.5">
+                  <div>
+                    <p className="text-xs font-bold text-emerald-200">
+                      🛡️ 1 Akun = 1× Follow VIP (Anti Unfollow → Follow Lagi)
+                    </p>
+                    <p className="text-[10px] text-slate-300">
+                      Mencegah penonton nakal unfollow lalu follow ulang untuk spam
+                      jalur VIP berkali-kali. Tersimpan otomatis walau server restart.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draftConfig.oneFollowVipPerUser ?? true}
+                    onChange={(e) =>
+                      setDraftConfig({
+                        ...draftConfig,
+                        oneFollowVipPerUser: e.target.checked,
                       })
                     }
                     className="h-4 w-4 shrink-0 accent-emerald-400"

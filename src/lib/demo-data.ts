@@ -49,8 +49,16 @@ const UNMATCHED_COMMENTS = [
   "Pendaftaran sampai kapan min?",
 ];
 
+let demoUserCursor = 0;
+
 function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function nextDemoUser() {
+  const user = DEMO_USERS[demoUserCursor % DEMO_USERS.length];
+  demoUserCursor += 1;
+  return user;
 }
 
 export function generateDemoPayload(
@@ -59,7 +67,7 @@ export function generateDemoPayload(
   forcedMajorId?: string,
   forcedGiftTier?: "small" | "medium" | "whale"
 ) {
-  const user = pick(DEMO_USERS);
+  const user = forcedType === "follow" ? nextDemoUser() : pick(DEMO_USERS);
   let type = forcedType;
 
   if (!type) {

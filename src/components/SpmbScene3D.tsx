@@ -2064,21 +2064,19 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         } else {
           rt.redCarpetActive = false;
           if (isVip) {
-            // === GRAND FOLLOW VIP GOLDEN STARLIGHT ARCHWAY & COLD-SPARKLER FOUNTAINS! ===
-            parts.root.position.set(STUDENT_DESK_POS.x, 0, 7.25);
+            // === SIMPLE, CLEAN FOLLOW VIP LANE (GOLDEN CARPET ONLY — NO ARCHWAY/FIREWORKS/SHOWTIME!) ===
+            parts.root.position.set(STUDENT_DESK_POS.x, 0, 4.95);
             parts.root.rotation.y = Math.PI;
             parts.setExpression("happy");
             rt.followVipActive = true;
-            rt.followVipProgress = 0.04;
-            rt.followVipFade = 0.08;
+            rt.followVipProgress = 0.25;
+            rt.followVipFade = 0.25;
             rt.followVipTime = 0;
             rt.fountainCooldown = 0;
             rt.followVipRig.group.visible = true;
-            rt.officerState = "cheering";
+            rt.followVipRig.archGroup.visible = false;
+            rt.officerState = "idle";
             rt.officerTimer = 0;
-            spawnGiftOrRoseRain(true, 16, 5.8, STUDENT_DESK_POS.x);
-            spawnFireworkBurst(4, { direction: "runway" });
-            onFollowVipStartRef.current?.(event);
           } else {
             rt.followVipActive = false;
           }
@@ -2590,26 +2588,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               camSpeed = 5.5;
             }
           } else if (act.phase === "vip_showcase") {
-            // === GRAND FOLLOW VIP GOLDEN STARLIGHT ARCHWAY RUNWAY CAMERA (~3.75s!) ===
-            // Positioned IN FRONT of desk & Officer (z = +0.62) and nudged in -X (right of look vector facing +Z)
-            // so the Golden Archway crest shifts cleanly left of the right-side QR card!
-            if (act.timer < 3.05) {
-              const glide = Math.min(1, act.timer / 3.05);
-              desiredCamPos.set(
-                STUDENT_DESK_POS.x - THREE.MathUtils.lerp(0.28, 0.22, glide),
-                THREE.MathUtils.lerp(2.35, 2.25, glide),
-                THREE.MathUtils.lerp(0.55, 0.85, glide)
-              );
-              desiredLookAt.set(STUDENT_DESK_POS.x - 0.34, 2.08, 6.15);
-              desiredFov = 58;
-              camSpeed = act.timer < 0.35 ? 9.5 : 5.2;
-            } else {
-              // Phase B (3.05 - 3.75s): Smooth swing to classic Officer desk view!
-              desiredCamPos.set(-3.05, 2.58, 5.15);
-              desiredLookAt.set(0.05, 1.32, 0.15);
-              desiredFov = 48;
-              camSpeed = 5.6;
-            }
+            // === SIMPLE, CLEAN FOLLOW VIP LANE CAMERA (NO FLASHY ARCHWAY RUNWAY!) ===
+            const sp = act.parts.root.position;
+            desiredCamPos.set(-3.05, 2.55, 5.45);
+            desiredLookAt.set(-0.2, 1.38, THREE.MathUtils.lerp(0.5, sp.z, 0.35));
+            desiredFov = 48;
+            camSpeed = 5.4;
           } else if (
             act.phase === "reviewing" ||
             act.phase === "accepted_transform" ||
@@ -3114,12 +3098,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
         }
 
-        // === ANIMATE FOLLOW VIP GOLDEN STARLIGHT ARCHWAY, MARQUEE BULBS & 4 COLD-SPARKLER FOUNTAINS ===
+        // === ANIMATE CLEAN GOLDEN VIP CARPET FOR FOLLOW ===
         if (runtime.followVipActive || runtime.followVipFade > 0.005) {
           const frig = runtime.followVipRig;
           frig.group.visible = true;
           runtime.followVipTime += dt;
-          const ft = runtime.followVipTime;
 
           if (runtime.followVipActive) {
             runtime.followVipProgress = Math.min(
@@ -3141,75 +3124,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           const easedCarpet = 1 - Math.pow(1 - runtime.followVipProgress, 2.2);
           frig.carpetPivot.scale.z = Math.max(0.01, easedCarpet);
 
-          const showFollowGate =
-            runtime.followVipActive &&
-            act?.phase === "vip_showcase" &&
-            act.timer < 3.05;
-          const targetArchSc = showFollowGate ? 0.78 * runtime.followVipFade : 0.001;
-          const nextArchSc = THREE.MathUtils.lerp(
-            frig.archGroup.scale.x,
-            Math.max(0.001, targetArchSc),
-            Math.min(1, dt * (showFollowGate ? 9.5 : 13))
-          );
-          frig.archGroup.scale.setScalar(nextArchSc);
-          frig.archGroup.visible = nextArchSc > 0.02;
-
-          frig.portalRingOuter.rotation.z = ft * 2.6;
-          frig.portalRingInner.rotation.z = -ft * 3.4;
-          const chaseStep = Math.floor(ft * 12);
-          for (let bi = 0; bi < frig.bulbMats.length; bi++) {
-            const lit = (bi + chaseStep) % 3 === 0;
-            frig.bulbMats[bi].color.setHex(
-              lit ? 0xffffff : (bi + chaseStep) % 3 === 1 ? 0xfacc15 : 0x38bdf8
-            );
-          }
-
-          const targetSpotZ =
-            act?.phase === "vip_showcase"
-              ? act.parts.root.position.z
-              : STUDENT_DESK_POS.z;
+          // Keep Follow VIP minimal & classy: neat golden VIP carpet only (no giant archway, spotlights, or sparkler fountains!)
+          frig.archGroup.visible = false;
           for (let li = 0; li < frig.spotlights.length; li++) {
-            const sp = frig.spotlights[li];
-            sp.cone.position.z = THREE.MathUtils.lerp(
-              sp.cone.position.z,
-              targetSpotZ,
-              Math.min(1, dt * 5)
-            );
-            sp.cone.rotation.z =
-              (sp.baseX < 0 ? 0.28 : -0.28) +
-              Math.sin(ft * 3.1 + li * Math.PI) * 0.12;
-            sp.mat.opacity = showFollowGate ? 0.14 * runtime.followVipFade : 0;
-          }
-
-          if (showFollowGate && easedCarpet > 0.2) {
-            runtime.fountainCooldown -= dt;
-            if (runtime.fountainCooldown <= 0) {
-              runtime.fountainCooldown = 0.038;
-              for (const [fx, fz] of frig.fountainNozzles) {
-                for (let spk = 0; spk < 2; spk++) {
-                  const sparkColor =
-                    Math.random() < 0.42
-                      ? 0xffffff
-                      : Math.random() < 0.78
-                        ? 0xfef08a
-                        : 0xfacc15;
-                  spawnGlowingSpark(
-                    STUDENT_DESK_POS.x + fx + (Math.random() - 0.5) * 0.08,
-                    0.34,
-                    fz + (Math.random() - 0.5) * 0.08,
-                    (Math.random() - 0.5) * 1.1,
-                    4.9 + Math.random() * 2.1,
-                    (Math.random() - 0.5) * 0.9,
-                    sparkColor,
-                    0.46 + Math.random() * 0.24,
-                    0.72 + Math.random() * 0.28,
-                    7.6,
-                    0.55,
-                    false
-                  );
-                }
-              }
-            }
+            frig.spotlights[li].mat.opacity = 0;
           }
         }
 
@@ -3660,77 +3578,35 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               onReviewStartRef.current?.(act.event);
             }
           } else if (act.phase === "vip_showcase") {
-            // === GRAND 3.75s FOLLOW VIP GOLDEN STARLIGHT ARCHWAY ENTRANCE! ===
+            // === SIMPLE, SNAPPY 1.35s FOLLOW VIP LANE WALK STRAIGHT TO DESK (NO FANFARE/POSE!) ===
             if (act.parts.auraRing) {
-              act.parts.auraRing.rotation.z = elapsed * 4.5;
+              act.parts.auraRing.rotation.z = elapsed * 3.2;
             }
 
-            if (act.timer < 0.95) {
-              // 0.0 - 0.95s: Stride triumphantly through the glowing Golden VIP Archway (z = 7.25 -> 4.95)!
-              const walkP = act.timer / 0.95;
+            if (act.timer < 1.35) {
+              const walkP = act.timer / 1.35;
               act.parts.root.position.set(
                 STUDENT_DESK_POS.x,
                 0,
-                THREE.MathUtils.lerp(7.25, 4.95, walkP)
+                THREE.MathUtils.lerp(4.95, STUDENT_DESK_POS.z, walkP)
               );
               act.parts.root.rotation.y = Math.PI;
               act.walkPhase += dt * 11.2;
-              const swing = Math.sin(act.walkPhase) * 0.52;
-              act.parts.leftLeg.rotation.x = swing;
-              act.parts.rightLeg.rotation.x = -swing;
-              act.parts.leftArm.rotation.set(-swing * 0.55, 0, 0.35);
-              act.parts.rightArm.rotation.set(swing * 0.55, 0, -0.35);
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.16;
-            } else if (act.timer < 1.75) {
-              // 0.95 - 1.75s: Superstar Hero Wave framed in front of Golden Archway & 4 Cold-Sparkler Fountains!
-              if (!act.paradeSparkled) {
-                act.paradeSparkled = true;
-                spawnSparkles(STUDENT_DESK_POS.x, 1.25, 4.95, true);
-              }
-              const waveT = act.timer - 0.95;
-              act.parts.leftLeg.rotation.x = 0;
-              act.parts.rightLeg.rotation.x = 0;
-              act.parts.root.rotation.y = Math.PI + Math.sin(waveT * 5.8) * 0.45;
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(waveT * 9.5)) * 0.26;
-              act.parts.leftArm.rotation.set(0, 0, 2.45 + Math.sin(waveT * 14) * 0.22);
-              act.parts.rightArm.rotation.set(0, 0, -2.45 - Math.cos(waveT * 14) * 0.22);
-            } else if (act.timer < 2.55) {
-              // 1.75 - 2.55s: Celebratory 360° Golden Superstar Jump Twirl + Encore Sky Firework!
-              const spinP = (act.timer - 1.75) / 0.8;
-              if (!act.paradeEncoreFired) {
-                act.paradeEncoreFired = true;
-                spawnSparkles(STUDENT_DESK_POS.x, 1.35, 4.95, true);
-                spawnFireworkBurst(2, { direction: "runway" });
-              }
-              act.parts.root.rotation.y = Math.PI + spinP * Math.PI * 2;
-              act.parts.bodyGroup.position.y = Math.sin(spinP * Math.PI) * 0.72;
-              act.parts.leftArm.rotation.set(0, 0, 2.5);
-              act.parts.rightArm.rotation.set(0, 0, -2.5);
-            } else if (act.timer < 3.72) {
-              // 2.55 - 3.72s: Glide up the Starlight Carpet straight to the Officer desk (z = 4.95 -> 1.55)!
-              const glideP = (act.timer - 2.55) / 1.17;
-              act.parts.root.position.set(
-                STUDENT_DESK_POS.x,
-                0,
-                THREE.MathUtils.lerp(4.95, STUDENT_DESK_POS.z, glideP)
-              );
-              act.parts.root.rotation.y = Math.PI;
-              act.walkPhase += dt * 11.0;
               const swing = Math.sin(act.walkPhase) * 0.5;
               act.parts.leftLeg.rotation.x = swing;
               act.parts.rightLeg.rotation.x = -swing;
-              act.parts.leftArm.rotation.set(-swing * 0.5, 0, 0.3);
-              act.parts.rightArm.rotation.set(swing * 0.5, 0, -0.3);
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.14;
+              act.parts.leftArm.rotation.set(-swing * 0.5, 0, 0.2);
+              act.parts.rightArm.rotation.set(swing * 0.5, 0, -0.2);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.13;
             } else {
-              // Arrived proudly at the Officer desk -> AI Officer praises Follow VIP!
+              // Arrived cleanly at desk -> brief thank-you & direct VIP approval!
               act.parts.root.position.copy(STUDENT_DESK_POS);
               act.parts.root.rotation.y = Math.PI - 0.35;
               act.parts.leftLeg.rotation.x = 0;
               act.parts.rightLeg.rotation.x = 0;
               act.phase = "reviewing";
               act.timer = 0;
-              runtime.officerState = "cheering";
+              runtime.officerState = "idle";
               runtime.officerTimer = 0;
               emitStageSnapshot(act.event, "reviewing");
               onReviewStartRef.current?.(act.event);

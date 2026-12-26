@@ -31,10 +31,12 @@ export interface SchoolConfig {
   groqModel: string;
   geminiApiKey: string;
   geminiModel: string;
+  geminiTtsModel?: string;
   aiSystemPrompt: string;
   spamProtectionEnabled: boolean;
   commentCooldownSeconds: number;
   oneAcceptedPerUser: boolean;
+  oneFollowVipPerUser?: boolean;
   onlyMajorComments: boolean;
   blockedWords: string[];
   officers: OfficerProfile[];
@@ -174,5 +176,6 @@ export interface IncomingTikTokPayload {
   forceDecision?: "accepted" | "rejected";
   forceRejectionStyle?: RejectionStyle;
   forceGiftTier?: GiftTier;
+  forceAllowDuplicateFollow?: boolean;
   source?: string;
 }

@@ -5,7 +5,7 @@ import { checkProfanity } from "./profanity-filter";
 import type { SpmbEvent } from "./types";
 
 export type TtsGender = "female" | "male" | "neutral";
-export type TtsEngineMode = "fast" | "neural" | "browser";
+export type TtsEngineMode = "fast" | "neural" | "gemini" | "browser";
 
 interface TtsItem {
   text: string;
@@ -328,7 +328,12 @@ class IndonesianTtsEngine {
 
     try {
       const controller = new AbortController();
-      const timeoutMs = this.engineMode === "fast" ? 3800 : 5800;
+      const timeoutMs =
+        this.engineMode === "fast"
+          ? 3800
+          : this.engineMode === "gemini"
+            ? 10500
+            : 5800;
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       const res = await fetch("/api/tts", {
         method: "POST",
@@ -368,7 +373,12 @@ class IndonesianTtsEngine {
       return null;
     }
     if (checkProfanity(viewerLine).flagged) return null;
-    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const maxChunkLen =
+      this.engineMode === "fast"
+        ? 135
+        : this.engineMode === "gemini"
+          ? 310
+          : 240;
     const viewerParts = splitIntoCleanSpeechChunks(viewerLine, maxChunkLen);
     if (viewerParts.length === 0) return null;
     const viewerNeuralGender =
@@ -389,7 +399,12 @@ class IndonesianTtsEngine {
     ) {
       return null;
     }
-    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const maxChunkLen =
+      this.engineMode === "fast"
+        ? 135
+        : this.engineMode === "gemini"
+          ? 310
+          : 240;
     const replyParts = splitIntoCleanSpeechChunks(officerReply, maxChunkLen);
     if (replyParts.length === 0) return null;
     return replyParts.map((part) => this.fetchServerAudio(part, officerGender));
@@ -408,7 +423,12 @@ class IndonesianTtsEngine {
     if (!this.enabled || this.engineMode === "browser" || typeof window === "undefined") {
       return null;
     }
-    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const maxChunkLen =
+      this.engineMode === "fast"
+        ? 135
+        : this.engineMode === "gemini"
+          ? 310
+          : 240;
     const safeViewerLine =
       viewerLine && !checkProfanity(viewerLine).flagged ? viewerLine : null;
     const viewerParts = safeViewerLine
@@ -898,7 +918,12 @@ class IndonesianTtsEngine {
     this.speaking = true;
     audioEngine.setBgmDucked(true);
 
-    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const maxChunkLen =
+      this.engineMode === "fast"
+        ? 135
+        : this.engineMode === "gemini"
+          ? 310
+          : 240;
     const parts = splitIntoCleanSpeechChunks(clean, maxChunkLen);
     const chunkPromises =
       this.engineMode === "browser"
@@ -945,9 +970,8 @@ class IndonesianTtsEngine {
     }
 
     if (event.type === "follow") {
-      const majorLabel = event.majorCode || "VIP";
       this.enqueueText(
-        `Makasih udah follow ${cleanName}! Jalur Prestasi VIP ${majorLabel} langsung aktif!`,
+        `Terima kasih Kak ${cleanName} sudah follow!`,
         2,
         true,
         gender
@@ -1038,7 +1062,12 @@ class IndonesianTtsEngine {
     this.speaking = true;
     audioEngine.setBgmDucked(true);
 
-    const maxChunkLen = this.engineMode === "fast" ? 135 : 240;
+    const maxChunkLen =
+      this.engineMode === "fast"
+        ? 135
+        : this.engineMode === "gemini"
+          ? 310
+          : 240;
     const parts = splitIntoCleanSpeechChunks(next.text, maxChunkLen);
     const chunkPromises =
       this.engineMode === "browser"

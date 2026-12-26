@@ -11,7 +11,6 @@ import {
   Megaphone,
   Pause,
   QrCode,
-  Sparkles,
 } from "lucide-react";
 import type { StageStatusSnapshot } from "@/components/SpmbScene3D";
 import { resolveAvatarSrc } from "@/lib/avatar";
@@ -37,7 +36,6 @@ export function OverlayHud({
   config,
   stats,
   stage,
-  vipBannerEvent,
   quotaBannerMajorName,
   adminAnnouncement = null,
   adminBannerVariant = "admin",
@@ -199,7 +197,7 @@ export function OverlayHud({
                     ? `“${applicant.comment}”`
                     : applicant.type === "gift"
                       ? `Gift ${applicant.giftName || "VIP"} (+${applicant.pointsAwarded || 2} Poin)`
-                      : "Follow Jalur Prestasi VIP ★"
+                      : "Follow Jalur VIP ★"
                   : `Ketik jurusan: ${majorCodesShort}`}
               </p>
 
@@ -225,8 +223,8 @@ export function OverlayHud({
                 ) : stage.followVipActive &&
                   stage.status === "approaching" &&
                   applicant?.type === "follow" ? (
-                  <span className="rounded-[10px] bg-gradient-to-r from-blue-700 via-indigo-600 to-amber-500 px-[14px] py-[4px] text-[20px] font-black text-white shadow">
-                    ⭐ JALUR PRESTASI VIP ★ • GERBANG BINTANG EMAS!
+                  <span className="rounded-[10px] bg-amber-400 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
+                    ⭐ JALUR VIP • Terima kasih sudah follow!
                   </span>
                 ) : stage.status === "accepted" ? (
                   <span className="rounded-[10px] bg-emerald-600 px-[14px] py-[4px] text-[21px] font-black text-white">
@@ -362,7 +360,7 @@ export function OverlayHud({
                     <span className="text-amber-300">{majorCodesShort}</span>
                   </p>
                   <p>❤️ Tap Like: Naikkan Mood</p>
-                  <p>⭐ Follow: Gerbang Emas VIP ★</p>
+                  <p>⭐ Follow: Jalur VIP ★</p>
                   <p>👑 Gift: Karpet / Helikopter (+5)</p>
                 </div>
 
@@ -493,21 +491,6 @@ export function OverlayHud({
               </span>
             </div>
           )}
-
-          {/* 4. TRANSIENT FOLLOW VIP TOAST (Suppressed during 3D Golden Archway & Red Carpet so ZERO floating card blocks the scene!) */}
-          {vipBannerEvent &&
-            vipBannerEvent.type === "follow" &&
-            !stage.redCarpetActive &&
-            !stage.followVipActive && (
-              <div className="animate-vip-banner mt-[12px] self-start rounded-[22px] border-2 border-amber-200 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-[22px] py-[12px] text-stone-950 shadow-2xl">
-                <div className="flex items-center gap-[14px]">
-                  <Sparkles className="h-[34px] w-[34px] shrink-0" />
-                  <p className="text-[22px] font-black leading-tight">
-                    PRESTASI VIP ★ {vipBannerEvent.nickname}
-                  </p>
-                </div>
-              </div>
-            )}
 
           {/* Quota 100% Milestone Toast */}
           {quotaBannerMajorName && (

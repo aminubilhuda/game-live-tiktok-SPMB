@@ -40,6 +40,7 @@ interface StoreState {
   userLastCommentText: Map<string, { text: string; at: number }>;
   alumniLastWaveAt: Map<string, number>;
   acceptedUsers: Set<string>;
+  followedUsers: Set<string>;
   listeners: Set<Listener>;
   eventSeq: number;
 }
@@ -206,14 +207,18 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
       raw.aiProvider === "auto"
         ? raw.aiProvider
         : fallback.aiProvider,
-    groqApiKey: String(raw.groqApiKey ?? "").trim().slice(0, 800),
+    groqApiKey: String(raw.groqApiKey ?? "").trim().slice(0, 4000),
     groqModel:
       String(raw.groqModel ?? fallback.groqModel).trim().slice(0, 80) ||
       fallback.groqModel,
-    geminiApiKey: String(raw.geminiApiKey ?? "").trim().slice(0, 800),
+    geminiApiKey: String(raw.geminiApiKey ?? "").trim().slice(0, 4000),
     geminiModel:
       String(raw.geminiModel ?? fallback.geminiModel).trim().slice(0, 60) ||
       fallback.geminiModel,
+    geminiTtsModel:
+      String(raw.geminiTtsModel ?? fallback.geminiTtsModel ?? "gemini-2.5-flash-preview-tts")
+        .trim()
+        .slice(0, 80) || "gemini-2.5-flash-preview-tts",
     aiSystemPrompt:
       String(raw.aiSystemPrompt ?? fallback.aiSystemPrompt)
         .trim()
@@ -236,6 +241,10 @@ function sanitizeConfig(raw: Partial<SchoolConfig> | null | undefined): SchoolCo
       typeof raw.oneAcceptedPerUser === "boolean"
         ? raw.oneAcceptedPerUser
         : fallback.oneAcceptedPerUser,
+    oneFollowVipPerUser:
+      typeof raw.oneFollowVipPerUser === "boolean"
+        ? raw.oneFollowVipPerUser
+        : (fallback.oneFollowVipPerUser ?? true),
     onlyMajorComments:
       typeof raw.onlyMajorComments === "boolean"
         ? raw.onlyMajorComments
@@ -282,6 +291,7 @@ function saveConfigToDisk(config: SchoolConfig): void {
 interface PersistedSession {
   stats: Partial<SessionStats>;
   acceptedUsers?: string[];
+  followedUsers?: string[];
   userLastMajor?: Array<[string, string]>;
   eventSeq?: number;
   savedAt?: number;
@@ -301,6 +311,7 @@ function writeSessionToDiskNow(store: StoreState): void {
         recentLogs: store.stats.recentLogs.slice(0, MAX_LOGS),
       },
       acceptedUsers: Array.from(store.acceptedUsers).slice(-500),
+      followedUsers: Array.from(store.followedUsers).slice(-3000),
       userLastMajor: Array.from(store.userLastMajor.entries()).slice(-500),
       eventSeq: store.eventSeq,
       savedAt: Date.now(),
@@ -332,17 +343,19 @@ function scheduleSaveSession(store: StoreState, immediate = false): void {
 function loadSessionFromDisk(config: SchoolConfig): {
   stats: SessionStats;
   acceptedUsers: Set<string>;
+  followedUsers: Set<string>;
   userLastMajor: Map<string, string>;
   eventSeq: number;
 } {
   const baseStats = createInitialStats(config);
   const acceptedUsers = new Set<string>();
+  const followedUsers = new Set<string>();
   const userLastMajor = new Map<string, string>();
   let eventSeq = 1;
 
   try {
     if (!fs.existsSync(SESSION_FILE)) {
-      return { stats: baseStats, acceptedUsers, userLastMajor, eventSeq };
+      return { stats: baseStats, acceptedUsers, followedUsers, userLastMajor, eventSeq };
     }
     const text = fs.readFileSync(SESSION_FILE, "utf8");
     const parsed = JSON.parse(text) as PersistedSession;
@@ -392,6 +405,11 @@ function loadSessionFromDisk(config: SchoolConfig): {
           if (typeof u === "string" && u) acceptedUsers.add(u);
         }
       }
+      if (Array.isArray(parsed.followedUsers)) {
+        for (const u of parsed.followedUsers) {
+          if (typeof u === "string" && u) followedUsers.add(u);
+        }
+      }
       if (Array.isArray(parsed.userLastMajor)) {
         for (const entry of parsed.userLastMajor) {
           if (
@@ -407,13 +425,13 @@ function loadSessionFromDisk(config: SchoolConfig): {
         eventSeq = Math.floor(Number(parsed.eventSeq));
       }
 
-      return { stats, acceptedUsers, userLastMajor, eventSeq };
+      return { stats, acceptedUsers, followedUsers, userLastMajor, eventSeq };
     }
   } catch (err) {
     console.warn("[SPMB Store] Failed to restore session from disk:", err);
   }
 
-  return { stats: baseStats, acceptedUsers, userLastMajor, eventSeq };
+  return { stats: baseStats, acceptedUsers, followedUsers, userLastMajor, eventSeq };
 }
 
 function getStore(): StoreState {
@@ -428,6 +446,7 @@ function getStore(): StoreState {
       userLastCommentText: new Map(),
       alumniLastWaveAt: new Map(),
       acceptedUsers: restored.acceptedUsers,
+      followedUsers: restored.followedUsers,
       listeners: new Set(),
       eventSeq: restored.eventSeq,
     };
@@ -438,6 +457,7 @@ function getStore(): StoreState {
   if (!st.userLastCommentText) st.userLastCommentText = new Map();
   if (!st.alumniLastWaveAt) st.alumniLastWaveAt = new Map();
   if (!st.acceptedUsers) st.acceptedUsers = new Set();
+  if (!st.followedUsers) st.followedUsers = new Set();
   if (typeof st.stats.blockedSpamCount !== "number") st.stats.blockedSpamCount = 0;
   if (st.stats.lastBlockedReason === undefined) st.stats.lastBlockedReason = null;
   return st;
@@ -652,6 +672,7 @@ export function resetSessionStats(): SessionStats {
   store.userLastCommentText.clear();
   store.alumniLastWaveAt.clear();
   store.acceptedUsers.clear();
+  store.followedUsers.clear();
   scheduleSaveSession(store, true);
   const snapshot = getSnapshot();
   broadcast({
@@ -1021,6 +1042,27 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     stats.totalLikes += likeCount;
     addSpirit(stats, Math.max(2, Math.min(25, Math.ceil(likeCount * 1.4))));
   } else if (type === "follow") {
+    // === ANTI UNFOLLOW -> RE-FOLLOW VIP ABUSE (1 AKUN = 1× FOLLOW VIP, PERSISTED!) ===
+    const enforceOneFollow = config.oneFollowVipPerUser !== false;
+    const followTrackKey =
+      uniqueIdRaw.startsWith("tamu_") && nicknameRaw
+        ? `nick:${nicknameRaw.toLowerCase()}`
+        : userKey;
+
+    if (
+      enforceOneFollow &&
+      !raw.forceAllowDuplicateFollow &&
+      store.followedUsers.has(followTrackKey)
+    ) {
+      return blockSpam(
+        `Duplikat Follow VIP (@${safeNickname}) — anti unfollow-follow ulang`
+      );
+    }
+
+    if (!raw.forceAllowDuplicateFollow) {
+      store.followedUsers.add(followTrackKey);
+    }
+
     isVip = true;
     vipType = "prestasi";
     decision = "accepted";
@@ -1032,6 +1074,9 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     stats.totalRegistered += 1;
     pointsAwarded = 1;
     store.userLastMajor.set(uniqueIdRaw.toLowerCase(), selectedMajor.id);
+    if (!raw.forceAllowDuplicateFollow) {
+      store.acceptedUsers.add(userKey);
+    }
     addSpirit(stats, 12);
     if (prev < selectedMajor.quota && next >= selectedMajor.quota) {
       quotaReachedMajorId = selectedMajor.id;

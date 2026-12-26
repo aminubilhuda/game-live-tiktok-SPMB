@@ -285,7 +285,7 @@ export default function StudioControlPage() {
   const handleIncomingEvent = useCallback((event: SpmbEvent) => {
     sceneRef.current?.triggerEvent(event);
 
-    if (event.type === "follow" || event.type === "gift") {
+    if (event.type === "gift") {
       setVipBannerEvent(event);
       if (vipTimerRef.current) clearTimeout(vipTimerRef.current);
       vipTimerRef.current = setTimeout(() => setVipBannerEvent(null), 5200);
@@ -304,7 +304,7 @@ export default function StudioControlPage() {
     if (sfxRef.current) {
       if (event.type === "comment") audioEngine.playCommentPop();
       else if (event.type === "like") audioEngine.playLikeSparkle();
-      else if (event.type === "follow") audioEngine.playFollowArpeggio();
+      else if (event.type === "follow") audioEngine.playStampChime();
       else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
   }, []);
@@ -417,6 +417,24 @@ export default function StudioControlPage() {
     const shouldSpeak =
       ttsRef.current &&
       (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
+
+    // Follow VIP stays clean & direct: simple thank-you line only, zero AI quota spent!
+    if (event.type === "follow") {
+      const followReply = `Terima kasih Kak ${cleanName} sudah follow!`;
+      const followChunks = shouldSpeak
+        ? ttsEngine.prefetchReplyAudio(followReply, gender)
+        : null;
+      return {
+        viewerLine: null,
+        gender,
+        viewerChunks: null,
+        replyPromise: Promise.resolve({
+          reply: followReply,
+          source: "local",
+          replyChunks: followChunks,
+        }),
+      };
+    }
 
     // 1. IMMEDIATELY start fetching viewerLine MP3 at t=0ms (zero waiting on AI!)
     const viewerChunks =
@@ -2145,6 +2163,13 @@ export default function StudioControlPage() {
         ttsMaleVoiceURI={ttsMaleVoiceURI}
         setTtsMaleVoiceURI={setTtsMaleVoiceURI}
         voices={voices}
+        geminiKeyCount={
+          (config.geminiApiKey || "")
+            .split(/[\r\n,;\s]+/)
+            .map((k) => k.trim())
+            .filter((k) => k.length >= 12).length
+        }
+        onOpenAiSettings={openSettingsModal}
         onUnlockAudio={handleUnlockAudio}
       />
 

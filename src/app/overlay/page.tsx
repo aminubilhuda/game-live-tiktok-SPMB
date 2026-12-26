@@ -95,7 +95,7 @@ export default function OverlayPage() {
   const handleIncomingEvent = useCallback((event: SpmbEvent) => {
     sceneRef.current?.triggerEvent(event);
 
-    if (event.type === "follow" || event.type === "gift") {
+    if (event.type === "gift") {
       setVipBannerEvent(event);
       if (vipTimerRef.current) clearTimeout(vipTimerRef.current);
       vipTimerRef.current = setTimeout(() => setVipBannerEvent(null), 4600);
@@ -116,7 +116,7 @@ export default function OverlayPage() {
     if (audioFlagsRef.current.sfx) {
       if (event.type === "comment") audioEngine.playCommentPop();
       else if (event.type === "like") audioEngine.playLikeSparkle();
-      else if (event.type === "follow") audioEngine.playFollowArpeggio();
+      else if (event.type === "follow") audioEngine.playStampChime();
       else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
   }, []);
@@ -256,6 +256,23 @@ export default function OverlayPage() {
       event.type === "comment" && event.comment
         ? `Kak ${cleanName} berkomentar, ${event.comment.trim().slice(0, 85)}`
         : null;
+
+    if (event.type === "follow") {
+      const followReply = `Terima kasih Kak ${cleanName} sudah follow!`;
+      const followChunks = audioFlagsRef.current.tts
+        ? ttsEngine.prefetchReplyAudio(followReply, gender)
+        : null;
+      return {
+        viewerLine: null,
+        gender,
+        viewerChunks: null,
+        replyPromise: Promise.resolve({
+          reply: followReply,
+          source: "local",
+          replyChunks: followChunks,
+        }),
+      };
+    }
 
     const viewerChunks =
       audioFlagsRef.current.tts && viewerLine

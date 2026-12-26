@@ -33,6 +33,8 @@ interface AudioModalProps {
   ttsMaleVoiceURI: string;
   setTtsMaleVoiceURI: (v: string) => void;
   voices: TtsVoiceInfo[];
+  geminiKeyCount?: number;
+  onOpenAiSettings?: () => void;
   onUnlockAudio: () => void;
 }
 
@@ -61,6 +63,8 @@ export function AudioModal({
   ttsMaleVoiceURI,
   setTtsMaleVoiceURI,
   voices,
+  geminiKeyCount = 0,
+  onOpenAiSettings,
   onUnlockAudio,
 }: AudioModalProps) {
   if (!open) return null;
@@ -178,7 +182,7 @@ export function AudioModal({
             <p className="text-xs font-extrabold text-emerald-300">
               ✨ Mesin Suara Bahasa Indonesia (Akrab &amp; Non-Baku)
             </p>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
               <button
                 type="button"
                 onClick={() => setTtsEngineMode("fast")}
@@ -188,7 +192,7 @@ export function AudioModal({
                     : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
                 }`}
               >
-                ⚡ Instan (0,3s)
+                ⚡ Instan
               </button>
               <button
                 type="button"
@@ -200,6 +204,17 @@ export function AudioModal({
                 }`}
               >
                 🎙️ Gadis/Ardi
+              </button>
+              <button
+                type="button"
+                onClick={() => setTtsEngineMode("gemini")}
+                className={`rounded-lg border px-2 py-2 text-[11px] font-extrabold transition ${
+                  ttsEngineMode === "gemini"
+                    ? "border-fuchsia-400 bg-fuchsia-500/25 text-white shadow"
+                    : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
+                }`}
+              >
+                ✨ Gemini AI
               </button>
               <button
                 type="button"
@@ -217,9 +232,36 @@ export function AudioModal({
               {ttsEngineMode === "fast"
                 ? "Google ID Instan (~0,3 detik) — super cepat & fasih! Bu Ramah cerah, Pak Galak suara lebih berat."
                 : ttsEngineMode === "neural"
-                  ? "Microsoft Neural (GadisNeural Cewek & ArdiNeural Cowok) — suara asli, jeda ~2–4 detik."
-                  : "Web Speech API lokal perangkat (bisa jalan 100% offline)."}
+                  ? "Microsoft Neural (GadisNeural Cewek & ArdiNeural Cowok) — fasih, gratis tanpa batas kuota."
+                  : ttsEngineMode === "gemini"
+                    ? "Google AI Studio TTS (Kore Cewek / Fenrir Cowok / Aoede) — paling natural! Rotasi multi API Key & fallback otomatis ke Gadis/Ardi saat limit 429."
+                    : "Web Speech API lokal perangkat (bisa jalan 100% offline)."}
             </p>
+            {ttsEngineMode === "gemini" && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-fuchsia-400/35 bg-fuchsia-950/35 px-2.5 py-1.5 text-[10.5px]">
+                {geminiKeyCount > 0 ? (
+                  <span className="font-bold text-fuchsia-200">
+                    🔑 {geminiKeyCount} API Key Gemini aktif (rotasi &amp; failover otomatis)
+                  </span>
+                ) : (
+                  <span className="font-bold text-amber-300">
+                    ⚠️ Belum ada Gemini API Key — otomatis fallback ke Gadis/Ardi
+                  </span>
+                )}
+                {onOpenAiSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAiSettings();
+                    }}
+                    className="shrink-0 rounded-md border border-fuchsia-400/50 bg-fuchsia-500/20 px-2 py-0.5 font-extrabold text-fuchsia-100 hover:bg-fuchsia-500/35"
+                  >
+                    Atur Key
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {ttsEngineMode === "browser" && (

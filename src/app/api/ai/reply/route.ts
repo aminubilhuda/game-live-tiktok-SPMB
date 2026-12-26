@@ -36,10 +36,11 @@ interface AiReplyRequest {
   testSystemPrompt?: string;
 }
 
-// Tracks recent template picks per bucket so consecutive viewers never hear the exact same reply twice!
+// Tracks recent template picks & AI opening phrases so consecutive viewers NEVER hear repetitive replies!
 const recentPickMap = new Map<string, number>();
+const recentAiOpenings: string[] = [];
 
-// Short-lived 35s cooldown for rate-limited (HTTP 429) key+model combos so live comments skip straight to healthy keys!
+// Cooldown map for rate-limited (HTTP 429) or invalid API keys so live comments jump straight to healthy accounts!
 const rateLimitedUntil = new Map<string, number>();
 let keyRoundRobin = 0;
 
@@ -48,11 +49,25 @@ function parseApiKeys(raw?: string, envFallback?: string): string[] {
   return Array.from(
     new Set(
       combined
-        .split(/[\r\n,;]+/)
+        .split(/[\r\n,;\s]+/)
         .map((k) => k.trim())
-        .filter((k) => k.length >= 8)
+        .filter((k) => k.length >= 12)
     )
   );
+}
+
+function recordAiOpening(reply: string): void {
+  const words = reply
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 3)
+    .join(" ");
+  if (!words) return;
+  recentAiOpenings.push(words);
+  if (recentAiOpenings.length > 6) {
+    recentAiOpenings.shift();
+  }
 }
 
 function rotateKeys(keys: string[]): string[] {
@@ -454,11 +469,7 @@ function buildFallbackReply(
   }
 
   if (req.isVip && req.eventType === "follow") {
-    return pickFresh("follow", [
-      `Makasih udah follow ${name}! Jalur Prestasi VIP ${major} langsung kebuka!`,
-      `Siap ${name}, bonus follow bikin kamu auto lolos VIP ${major}!`,
-      `Mantap ${name}, selamat datang di jalur VIP ${major}!`,
-    ]);
+    return `Terima kasih Kak ${name} sudah follow!`;
   }
 
   // General non-major comment
@@ -503,23 +514,29 @@ function buildFallbackReply(
     if (role === "galak") {
       return pickFresh("guest_galak", [
         shortEcho
-          ? `Datang ke meja ${officer} malah bilang ${shortEcho} nih Kak ${name}! Kode jurusannya mana? Keluar dulu, balik lagi ketik BD, AK, PH, RPL, atau FARMASI!`
-          : `Jangan cuma mampir doang Kak ${name}, buruan ketik kode jurusanmu biar bisa masuk!`,
-        `Ada-ada aja nih Kak ${name}! ${officer} anterin keluar dulu ya, nanti balik lagi sambil sebut jurusan favoritmu!`,
+          ? `Heh Kak ${name}, ini loket sekolah bukan warung kopi malah bilang ${shortEcho}! Mana kode jurusannya? Minggir dulu, balik lagi ketik BD, AK, PH, RPL, atau FARMASI!`
+          : `Jangan cuma numpang lewat doang Kak ${name}, buruan sebut jurusanmu biar gak diusir!`,
+        `Ngapain mampir cuma ngomong gitu Kak ${name}? ${officer} lagi tegas nih, keluar dulu sana terus balik lagi bawa jurusan yang jelas!`,
+        `Santai sih santai Kak ${name}, tapi jangan iseng di depan loket ${officer}! Balik lagi sambil ketik kode jurusannya ya!`,
+        `Duh ada-ada aja kelakuan Kak ${name}, bikin tensi ${officer} naik turun! Keluar sebentar ya, habis itu ketik jurusan favoritmu!`,
       ]);
     }
     if (role === "teliti") {
       return pickFresh("guest_teliti", [
         shortEcho
-          ? `Catatan ${officer} baca komen ${shortEcho} dari Kak ${name}, tapi kode jurusannya belum tertulis nih! Nanti balik lagi ketik BD, AK, PH, RPL, atau FARMASI ya!`
+          ? `Hmm di berkas ${officer} cuma ketulis ${shortEcho} nih Kak ${name}, kolom jurusannya masih kosong melompong! Balik lagi isi BD, AK, PH, RPL, atau FARMASI ya!`
           : `Belum pilih jurusan ya Kak ${name}? Balik lagi sambil ketik BD, AK, PH, RPL, atau FARMASI.`,
+        `Kreatif sih komennya Kak ${name}, tapi secara administrasi belum bisa di-ACC nih! Habis keluar, komen lagi pakai kode jurusan biar lolos!`,
+        `Lucu banget sih Kak ${name} ngajak ngobrol di meja pemeriksaan! Santai dulu, nanti masuk lagi tinggal ketik jurusan impianmu ya!`,
       ]);
     }
     return pickFresh("guest_ramah", [
       shortEcho
-        ? `Asyik banget sih Kak ${name} bilang ${shortEcho}! Biar bisa langsung resmi masuk bareng ${officer}, nanti balik lagi ketik jurusan favoritmu ya!`
+        ? `Haha asyik banget sih Kak ${name} bilang ${shortEcho}! Biar bisa langsung resmi masuk bareng ${officer}, nanti balik lagi ketik jurusan favoritmu ya!`
         : `Seneng banget kamu mampir Kak ${name}! Nanti balik lagi sambil ketik kode jurusan favoritmu ya.`,
-      `Makasih udah ngobrol sama ${officer} Kak ${name}! Habis ini coba ketik BD, AK, PH, RPL, atau FARMASI biar bisa ganti seragam SMK!`,
+      `Wkwk gemes banget deh Kak ${name}, ${officer} sampai ketawa sendiri nih! Habis ini coba ketik BD, AK, PH, RPL, atau FARMASI biar bisa ganti seragam SMK!`,
+      `Santai aja Kak ${name}, ngobrol dulu boleh kok sama ${officer}! Tapi biar sah jadi murid sini, komen lagi sebut jurusanmu ya!`,
+      `Eh Kak ${name} bikin suasana loket jadi rame deh! Nanti antre lagi ya sambil ketik kode jurusan favoritmu!`,
     ]);
   }
 
@@ -588,23 +605,27 @@ function buildFallbackReply(
 
     if (req.rejectionStyle === "cage") {
       return pickFresh("rej_cage", [
-        `Map berkasmu ketinggalan di rumah tuh Kak ${name}! Masuk kurungan bentar dulu ya, komen lagi atau follow biar langsung bebas VIP!`,
+        `Map berkasmu ketinggalan di rumah tuh Kak ${name}! Masuk kurungan bentar dulu ya biar inget, nanti coba lagi!`,
         `Pas fotonya masih pakai filter TikTok nih Kak ${name}, gak bisa nipu ${officer}! Masuk penjara berkas dulu sana!`,
-        `Tulisannya miring semua kayak lagi ngantuk Kak ${name}! Istirahat di kurungan dulu ya, nanti daftar lagi!`,
+        `Heh Kak ${name}, tulisan formulirmu kayak ceker ayam baru bangun tidur! Istirahat di kurungan besi dulu sana!`,
+        `Santai Kak ${name}, bukan berarti gak cocok kok, cuma berkasmu kelipet jadi masuk kurungan sebentar buat refleksi ya!`,
+        `Maju ke loket pede banget tapi materainya lupa ditempel Kak ${name}! Masuk kurungan bentar dulu deh!`,
       ]);
     }
     if (req.rejectionStyle === "ufo") {
       return pickFresh("rej_ufo", [
         `Berkasmu belum cocok di bumi nih Kak ${name}, tuh UFO udah datang siap jemput kamu jalan-jalan ke Mars!`,
-        `Kelewatan kece sih Kak ${name} sampai alien ikut ngejar! Naik UFO dulu ya, habis itu balik lagi atau follow biar VIP!`,
-        `Nilai kerapiannya kurang dikit Kak ${name}, langsung dijemput piring terbang dulu deh!`,
+        `Kelewatan unik sih aura Kak ${name} sampai alien ikut ngejar! Naik UFO dulu ya, habis itu balik lagi daftar!`,
+        `Kesel deh ${officer} lihat berkasmu masih kosong separuh Kak ${name}! Biar alien aja yang urus di piring terbang sana!`,
+        `Santai aja Kak ${name}, anggap aja liburan gratis ke luar angkasa naik UFO! Pulangnya langsung komen lagi ya!`,
       ]);
     }
     if (req.rejectionStyle === "ojol") {
       return pickFresh("rej_ojol", [
         `Belum lolos nih Kak ${name}, berkasnya kurang rapi! Tuh Abang Ojol udah bunyiin klakson tin-tin siap bonceng kamu pulang!`,
         `Maaf ya Kak ${name}, ${officer} udah pesenin Go-Pulang buat kamu tuh! Pegangan yang kenceng di belakang Abang Ojol, nanti balik lagi ya!`,
-        `Baru datang mukanya udah kelihatan belum mandi Kak ${name}! Pulang naik ojol dulu sana, habis itu komen lagi!`,
+        `Baru datang mukanya udah kelihatan belum sarapan Kak ${name}! Pulang naik ojol dulu makan nasi goreng, habis itu komen lagi!`,
+        `Aduh bikin emosi aja berkas lecek begini Kak ${name}! Udah sana pulang naik ojol, jangan lupa kasih bintang lima ke abangnya!`,
       ]);
     }
     if (req.rejectionStyle === "ambulance") {
@@ -612,13 +633,15 @@ function buildFallbackReply(
         `Jantung aman gak nih Kak ${name} habis ditolak ${officer}? Tuh mobil ambulans udah nyala sirinenya siap evakuasi kamu!`,
         `Ditolak dulu ya Kak ${name}, jangan sampai pingsan! Langsung dijemput ambulans wee-woo dulu, nanti balik lagi biar lolos!`,
         `Skornya kurang dikit banget Kak ${name}, kayaknya butuh oksigen nih! Ikut ambulans dulu lalu coba lagi ya!`,
+        `Tegang amat mukanya pas daftar Kak ${name}, sampai kayak mau pingsan! Mending rebahan dulu di ambulans, nanti daftar lagi!`,
       ]);
     }
     if (req.rejectionStyle === "cannon") {
       return pickFresh("rej_cannon", [
         `Belum rezeki kali ini Kak ${name}, berkasnya masih lecek! Masuk meriam raksasa dulu ya, tiga dua satu meluncur ke awan!`,
-        `Kurang meyakinkan nih Kak ${name}! Sini ${officer} bantuin terbang cepat pakai meriam sirkus, balik lagi atau follow biar aman!`,
-        `Berkasnya belum cocok sama selera ${officer} Kak ${name}! Tahan napas, siap-siap meluncur dari meriam!`,
+        `Kurang meyakinkan nih Kak ${name}! Sini ${officer} bantuin terbang cepat pakai meriam sirkus biar semangatnya meledak!`,
+        `Heh Kak ${name}, maju loket kok lemes banget sih! Masuk meriam dulu biar langsung melek, nanti balik lagi!`,
+        `Santai Kak ${name}, anggap aja naik wahana ekstrem gratis! Tahan napas, meluncur dari meriam sekarang!`,
       ]);
     }
     if (req.rejectionStyle === "gurubk") {
@@ -626,13 +649,17 @@ function buildFallbackReply(
         `Bajumu masih berantakan banget pas daftar Kak ${name}! ${officer} panggilin Guru BK bawa sapu lidi nih, mending langsung lari!`,
         `Berkas belum rapi malah nekat maju Kak ${name}! Tuh Guru BK udah niup peluit siap ngejar kamu pakai sapu lidi, kabur sana!`,
         `Ketahuan belum potong rambut rapi nih Kak ${name}! Awas di belakangmu ada Guru BK ngamuk bawa sapu, lari dulu lalu coba lagi ya!`,
+        `Heh Kak ${name}, sepatu kok belang sebelah gitu pas mau daftar! Jangan salahin ${officer} kalau Guru BK langsung ngejar bawa sapu lidi!`,
+        `Wkwk panik gak tuh Kak ${name}? Baru aja ${officer} tolak, eh Guru BK lewat sambil melotot bawa sapu lidi, langsung sprint!`,
       ]);
     }
     if (req.rejectionStyle === "lightning") {
       return pickFresh("rej_lightning", [
         `Langit aja ikutan gelap lihat berkasmu belum lengkap Kak ${name}! Awas awan mendung di atas kepala, siap-siap kesamber petir gosong!`,
-        `Belum lolos kali ini Kak ${name}, coba lihat ke atas kepalamu tuh! Awas kesetrum petir sampai gosong, nanti balik lagi atau follow biar aman!`,
+        `Belum lolos kali ini Kak ${name}, coba lihat ke atas kepalamu tuh! Awas kesetrum petir sampai gosong, nanti balik lagi ya!`,
         `Auranya lagi kurang hoki banget nih Kak ${name}! Hati-hati ada petir nyamber dari atas bikin rambut jabrik gosong!`,
+        `Saking keselnya ${officer} lihat berkasmu belum beres Kak ${name}, sampai langit ikut nyamberin petir tuh! Awas gosong!`,
+        `Santai Kak ${name}, habis kesetrum petir gosong begini biasanya nanti pas daftar ulang malah langsung hoki!`,
       ]);
     }
     if (req.rejectionStyle === "kinton") {
@@ -640,21 +667,27 @@ function buildFallbackReply(
         `Belum cocok kali ini Kak ${name}, tapi tenang ${officer} kasih jemputan spesial nih! Tuh Awan Kinton emas udah datang jemput kamu terbang pulang santai!`,
         `Berkasmu kurang dikit lagi nih Kak ${name}! Naik Awan Kinton dulu ya muter-muter di atas awan biar hoki, habis itu balik lagi!`,
         `Santai aja Kak ${name}, biar pulangnya estetik ${officer} panggilin Awan Kinton emas nih! Pegangan erat, siap terbang ke langit!`,
+        `Lumayan keren sih niatnya Kak ${name}, cuma belum lolos aja hari ini! Udah sana healing dulu naik Awan Kinton keliling awan!`,
+        `Tumben banget ${officer} lagi baik hati nih Kak ${name}, pulang ditolak dikasih tumpangan Awan Kinton emas, buruan naik!`,
       ]);
     }
     return pickFresh("rej_kick", [
       `Maaf nih Kak ${name}, berkasmu masih berantakan! Tendang ke langit dulu biar seger, habis itu balik lagi ketik jurusanmu!`,
-      `Belum lolos kali ini Kak ${name}, ${officer} lagi pengen olahraga kaki nih! Terbang dulu ke awan ya, follow biar anti tendang!`,
+      `Belum lolos kali ini Kak ${name}, ${officer} lagi pengen olahraga kaki nih! Terbang dulu ke awan ya, nanti balik coba lagi!`,
       `Kurang dikit lagi Kak ${name}, mukanya kurang senyum pas daftar! Meluncur ke angkasa dulu sana, nanti coba lagi!`,
+      `Heh Kak ${name}, maju loket kok gak bawa semangat sama sekali! Kena tendangan roket ${officer} dulu biar langsung melek!`,
+      `Santai aja Kak ${name}, kena tendang sekali itu tanda sayang dari ${officer}! Habis mendarat langsung antre lagi ya!`,
     ]);
   }
 
-  // Accepted — celebratory & playful (teases lazy typers playfully too!)
+  // Accepted — celebratory, funny, chill & playful (zero repetition!)
   if (req.decision === "accepted") {
     if (isLazyShortComment) {
       return pickFresh("lazy_acc", [
         `Irit banget ngetiknya cuma ${lazyWord} doang Kak ${name}! Untung ${officer} lagi baik hati, ya udah lolos deh, langsung ganti Putih Abu-Abu!`,
         `${lazyWord} doang nih Kak ${name}? Singkat padat jelas ya! Oke langsung aku ACC, lanjut ganti seragam SMK!`,
+        `Ngetik cuma ${lazyWord} tapi hokinya gede banget sih Kak ${name}! Ya udah gas langsung lolos masuk ${major}!`,
+        `Sebenernya ${officer} pengen ngomel karena cuma ketik ${lazyWord}, tapi mood lagi bagus nih Kak ${name}! Selamat lolos ${major}!`,
       ]);
     }
     return pickFresh("acc", [
@@ -663,6 +696,9 @@ function buildFallbackReply(
       `Cakep Kak ${name}, lolos mulus di ${major} tanpa drama! Buat daftar aslinya jangan lupa cek ${website} ya.`,
       `Mantap Kak ${name}, resmi diterima jadi anak ${major}! Langsung ganti seragam SMK sekarang.`,
       `Oke sip Kak ${name}, wajahnya udah cocok banget jadi anak ${major}! Langsung ACC, ganti Putih Abu-Abu!`,
+      `Gokil sih aura Kak ${name}, baru duduk depan loket aja udah kelihatan bakal jadi bintang di ${major}! Langsung lolos!`,
+      `Santai banget gaya daftarnya Kak ${name}, eh malah lolos mulus ke ${major}! Selamat pakai Putih Abu-Abu ya!`,
+      `Jujur ${officer} tadi hampir mau galak, tapi lihat niat Kak ${name} di ${major} jadi luluh deh! Resmi diterima!`,
     ]);
   }
 
@@ -815,21 +851,49 @@ export async function POST(request: Request) {
           ? `DITERIMA di ${body.majorCode || body.majorName} & langsung ganti Putih Abu-Abu.`
           : `DITOLAK & adegan keluar yang PASTI terjadi setelah kalimatmu adalah: ${exitMethod}. WAJIB cocokkan kalimatmu dengan adegan "${exitMethod}" dan DILARANG menyebut tendang jika adegannya bukan tendang!`;
 
-  // Give Gemini a rotating fresh comedy angle so every reply feels spontaneous & alive!
+  // Dynamic 6-mode Comedy / Angry-Funny / Chill Tone Roulette so EVERY reply feels fresh, spontaneous & human!
   const trimmedUserComment = (body.comment || "").trim();
   const isShortComment =
     trimmedUserComment.length > 0 &&
     trimmedUserComment.length <= 7 &&
     !trimmedUserComment.includes(" ");
 
+  const tonePool =
+    officerRole === "galak"
+      ? [
+          "MODE MARAH KOCAK / NGEGAS: Ngomel tegas & nyolot lucu ala guru disiplin yang gampang naik darah tapi bikin penonton ngakak (bukan kasar/toxic).",
+          "MODE MELUCU / STAND-UP: Bercanda lepas pakai punchline receh, plesetan, atau perbandingan kocak kehidupan anak SMK.",
+          "MODE NYINDIR HALUS / ROASTING: Sindir santai tapi nyelekit lucu soal gaya ngetik, kepedean, atau alasan penonton.",
+          "MODE SANTAI NONGKRONG: Tumben lagi kalem & rileks, ngobrol santai kayak abang/kakak kelas di kantin tapi tetap ada celotehan lucu.",
+          "MODE DRAMATIS LEBAY: Heboh & melebih-lebihkan reaksi kayak komentator bola atau adegan sinetron sekolah.",
+        ]
+      : officerRole === "teliti"
+        ? [
+            "MODE NYINDIR HALUS / PERFEKSIONIS: Komentar detail & julid gemes soal kerapian ketikan atau berkas dengan gaya kocak.",
+            "MODE MELUCU / RECEH: Bercanda spontan, kasih tebakan atau candaan ringan biar suasana live cair dan rame.",
+            "MODE SANTAI AKRAB: Ngobrol kalem, santai, dan enak didengar kayak temen sendiri tanpa terasa kaku.",
+            "MODE MARAH KOCAK: Sesekali geregetan/kesel lucu karena berkas atau ketikan penonton bikin geleng-geleng kepala.",
+            "MODE SOK BIJAK BELOK KOCAK: Awal kalimat sok bijak kayak motivator, ujungnya langsung belok jadi candaan ringan.",
+          ]
+        : [
+            "MODE SANTAI & HANGAT: Ngobrol santai, akrab, ceria kayak kakak kelas asyik yang bikin penonton betah.",
+            "MODE MELUCU / GEMES: Bercanda lepas, receh, dan godain penonton biar satu live ikutan ketawa.",
+            "MODE DRAMATIS SERU: Reaksi heboh & ekspresif kayak host acara hiburan menyambut tamu spesial.",
+            "MODE NYINDIR GEMES: Godaan halus & sedikit julid lucu yang tetap ramah dan akrab.",
+            "MODE MARAH GEMES: Sesekali ngambek/ngegas lucu yang bikin gemes saat penonton iseng atau malas ngetik.",
+            "MODE SOK BIJAK TAPI LUCU: Mulai dengan kalimat bijak terus ditutup dengan guyonan santai.",
+          ];
+
   const styleHint = isShortComment
-    ? `Komentar penonton SUPER SINGKAT ("${trimmedUserComment}")! Ledek/roasting kocak soal malas ngetik atau irit huruf (misal: "${trimmedUserComment}, ${trimmedUserComment}! Panjang dikit lah ngetiknya, males bener jadi orang...") lalu sebut nasibnya (${verdictDesc})!`
-    : pickFresh("gemini_style", [
-        "Bercanda lepas dan nyelekit lucu menanggapi komentar penonton sesuai sifatmu.",
-        "Goda penonton dengan gaya akrab anak muda/SMK, ceplas-ceplos, bikin yang nonton ketawa.",
-        "Buat reaksi spontan yang kocak dan tak terduga (hindari kalimat template kaku).",
-        "Beri komentar jenaka soal gaya ketikan/alasan penonton lalu langsung masuk ke keputusannya.",
-      ]);
+    ? `Komentar penonton SUPER SINGKAT ("${trimmedUserComment}")! Ledek/roasting kocak soal malas ngetik atau irit huruf (variasikan gaya: bisa ngegas lucu, bisa melucu receh, bisa santai nyindir!) lalu cocokkan dengan keputusannya (${verdictDesc})!`
+    : pickFresh(`ai_tone_${officerRole}`, tonePool);
+
+  const avoidOpeningsNote =
+    recentAiOpenings.length > 0
+      ? `HINDARI mengulang kata pembuka atau pola kalimat yang baru dipakai ini: ${recentAiOpenings
+          .map((o) => `"${o}"`)
+          .join(", ")}.`
+      : "";
 
   const prompt = [
     `Kamu "${officer}", petugas SPMB 3D TikTok Live ${config.schoolName} (web: ${config.schoolWebsite}).`,
@@ -839,11 +903,12 @@ export async function POST(request: Request) {
       : "",
     `Nama penonton: Kak ${body.nickname || "Sobat"} | Komentar: "${body.comment || "-"}"`,
     `Situasi: ${verdictDesc}`,
+    `MOOD / GAYA JAWABAN KALI INI: ${styleHint}`,
     `ATURAN GAYA BICARA:`,
-    `1. WAJIB TANGGAPI DULU ISI/MAKSUD KOMENTAR PENONTON secara hangat, manusiawi, atau kocak! DILARANG KERAS menjawab kaku atau cuma menyebut daftar kode jurusan (contoh SALAH: "AK, BD, PH, RPL, FARMASI"). Contoh BENAR kalau ada yang bilang "bu saya mau bersekolah di sini": "Boleh banget dong Kak, Bu Ramah seneng dengernya! Kamu paling tertarik jurusan apa nih, tinggal ketik BD, AK, PH, RPL, atau FARMASI ya!"`,
-    `2. BEBAS BERCANDA & ROASTING SANTAI (1–2 kalimat lepas, sekitar 14–30 kata) supaya seru dan hidup saat live — tidak kaku tapi juga tidak berpidato panjang.`,
-    `3. DILARANG memulai kalimat dengan kata klise: "Wah", "Waduh", "Wih", "Aduh", "Halo", "Hai", "Asik". ${styleHint}`,
-    `4. Wajib bahasa ngobrol sehari-hari (gak, udah, bener, nih, lah, deh, yuk, gas) — bukan bahasa baku/formal.`,
+    `1. WAJIB TANGGAPI DULU ISI/MAKSUD KOMENTAR PENONTON secara natural, hidup, dan gak kaku! DILARANG KERAS menjawab kaku seperti robot atau cuma menyebut daftar kode jurusan (contoh SALAH: "AK, BD, PH, RPL, FARMASI").`,
+    `2. JAWABAN HARUS BERAGAM & EKSPRESIF (1–2 kalimat lepas, sekitar 14–32 kata) — ikuti MOOD kali ini (bisa melucu, bisa marah kocak, bisa santai akrab, bisa nyindir halus), biar setiap penonton dapat reaksi yang beda dan seru!`,
+    `3. DILARANG memulai kalimat dengan kata klise: "Wah", "Waduh", "Wih", "Aduh", "Halo", "Hai", "Asik". ${avoidOpeningsNote}`,
+    `4. Wajib bahasa ngobrol sehari-hari (gak, udah, bener, nih, lah, deh, yuk, gas, kok, sih) — bukan bahasa baku/formal. DILARANG keras menyebut kata ajakan spam seperti "follow biar VIP" atau "gift biar lolos".`,
     `5. Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
     `6. Jika penonton tanya info sekolah / cara daftar beneran, jawab ramah & akurat sesuai DATA SEKOLAH + sebut ${config.schoolWebsite}.`,
   ]
@@ -886,8 +951,9 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           model: targetModel,
           messages: [{ role: "user", content: prompt }],
-          temperature: 0.92,
-          max_tokens: 145,
+          temperature: 1.02,
+          presence_penalty: 0.55,
+          max_tokens: 155,
         }),
       });
       if (!res.ok) {
@@ -921,8 +987,8 @@ export async function POST(request: Request) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const generationConfig: Record<string, unknown> = {
-      temperature: 0.95,
-      maxOutputTokens: 150,
+      temperature: 1.05,
+      maxOutputTokens: 160,
     };
     if (/gemini-2\.5/i.test(targetModel)) {
       generationConfig.thinkingConfig = { thinkingBudget: 0 };
@@ -974,8 +1040,11 @@ export async function POST(request: Request) {
     providerMode === "gemini" ? ["gemini", "groq"] : ["groq", "gemini"];
 
   const now = Date.now();
-  const timeoutMs = body.testMode ? 7500 : 2600;
-  const maxAttempts = body.testMode ? 5 : 2;
+  const timeoutMs = body.testMode ? 7500 : 2800;
+  const totalKeys = groqKeys.length + geminiKeys.length;
+  const maxAttempts = body.testMode
+    ? Math.min(10, Math.max(5, totalKeys * 2))
+    : Math.min(8, Math.max(4, totalKeys + 1));
   let attempts = 0;
   let lastError = "";
 
@@ -987,8 +1056,8 @@ export async function POST(request: Request) {
     for (const modelName of models) {
       for (const key of keys) {
         if (attempts >= maxAttempts) break;
-        const keyBanId = `${prov}:badkey:${key.slice(-6)}`;
-        const cacheId = `${prov}:${key.slice(-6)}:${modelName}`;
+        const keyBanId = `${prov}:badkey:${key.slice(-8)}`;
+        const cacheId = `${prov}:${key.slice(-8)}:${modelName}`;
         if (
           !body.testMode &&
           ((rateLimitedUntil.get(keyBanId) ?? 0) > now ||
@@ -1004,6 +1073,7 @@ export async function POST(request: Request) {
             : await invokeGemini(key, modelName, timeoutMs);
 
         if (result.status === 200 && result.reply) {
+          recordAiOpening(result.reply);
           return Response.json(
             {
               ok: true,
@@ -1018,8 +1088,9 @@ export async function POST(request: Request) {
         if (result.error) lastError = result.error;
 
         if (result.status === 429) {
-          // Put this key+model on a 45s cooldown and immediately try next key or fallback model!
-          rateLimitedUntil.set(cacheId, Date.now() + 45_000);
+          // Daily/RPD quota exhaustion -> 10 min cooldown; short RPM spike -> 60s cooldown!
+          const isDaily = /day|daily|quota|limit:\s*0/i.test(result.error || "");
+          rateLimitedUntil.set(cacheId, Date.now() + (isDaily ? 600_000 : 60_000));
           continue;
         }
         if (result.status === 401 || result.status === 403) {
