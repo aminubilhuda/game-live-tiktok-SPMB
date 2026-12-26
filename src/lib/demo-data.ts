@@ -30,7 +30,7 @@ const DEMO_GIFTS = [
   { giftName: "Finger Heart", diamonds: 5 },
   { giftName: "Donat Emas", diamonds: 30 },
   { giftName: "Topi Wisuda", diamonds: 75 },
-  { giftName: "Helikopter Sultan", diamonds: 199 },
+  { giftName: "Helikopter Emas", diamonds: 199 },
 ];
 
 const COMMENT_TEMPLATES = [
@@ -105,7 +105,7 @@ export function generateDemoPayload(
         : forcedGiftTier === "medium"
           ? { giftName: "Donat Emas", diamonds: 30 }
           : forcedGiftTier === "whale"
-            ? { giftName: "Helikopter Sultan", diamonds: 199 }
+            ? { giftName: "Helikopter Emas", diamonds: 199 }
             : pick(DEMO_GIFTS);
     return {
       type: "gift",

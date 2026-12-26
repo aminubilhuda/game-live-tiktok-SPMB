@@ -421,7 +421,10 @@ export async function POST(request: Request) {
       .replace(/\bscan\s+qr(?:\s+di\s+layar)?\b/gi, "cek profil resmi")
       .replace(/\b(?:klik\s+)?link\s+di\s+bio\b/gi, "profil resmi sekolah")
       .replace(/\bpenjara\b/gi, "kurungan")
-      .replace(/\bgacor\b/gi, "keren");
+      .replace(/\bgacor\b/gi, "keren")
+      .replace(/\bsultan\b/gi, "juara")
+      .replace(/\bjalur\s+vip\b/gi, "jalur prestasi")
+      .replace(/\bvip\b/gi, "prestasi");
   }
 
   const cleanText = casualizeForSpeech(rawSpeechInput, isViewer);

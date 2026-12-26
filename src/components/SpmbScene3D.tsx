@@ -1053,7 +1053,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const zzztTex = createPowBurstTexture("ZZZT!");
       const awasTex = createPowBurstTexture("AWAS!");
       const flyTex = createPowBurstTexture("FLY!");
-      const sultanTex = createPowBurstTexture("SULTAN!");
+      const sultanTex = createPowBurstTexture("JUARA!");
 
       const pendingEvents: SpmbEvent[] = [];
       const crowd: CrowdMember[] = [];

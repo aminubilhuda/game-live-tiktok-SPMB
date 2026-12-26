@@ -70,6 +70,9 @@ function scrubSafeModeText(input: string): string {
     .replace(/\bditembak\b/gi, "diluncurkan")
     .replace(/\bgacor\b/gi, "keren")
     .replace(/\bcuan\b/gi, "keuangan")
+    .replace(/\bsultan\b/gi, "juara")
+    .replace(/\bjalur\s+vip\b/gi, "jalur prestasi")
+    .replace(/\bvip\b/gi, "prestasi")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -477,20 +480,20 @@ function buildFallbackReply(
   if (req.isVip && req.eventType === "gift") {
     if (req.giftTier === "whale") {
       return pickFresh("gift_whale", [
-        `Luar biasa Sultan ${name}, sampai turun pakai Helikopter Emas! Auto ACC Beasiswa VIP ${major} plus ${req.pointsAwarded || 5} poin langsung!`,
-        `Kelas berat nih Sultan ${name}, makasih ${req.giftName || "gift sultannya"}! Helikopter Emas mendarat, langsung borong ${req.pointsAwarded || 5} poin di ${major}!`,
+        `Luar biasa Kak ${name}, sampai turun pakai Helikopter Emas! Langsung lolos Jalur Beasiswa Khusus ${major}!`,
+        `Keren banget Kak ${name}, makasih apresiasinya! Helikopter Emas mendarat, langsung masuk Jalur Prestasi ${major}!`,
       ]);
     }
     if (req.giftTier === "small") {
       return pickFresh("gift_small", [
-        `Makasih ${req.giftName || "mawarnya"} Kak ${name}! Auto lolos VIP ${major} plus satu poin ya!`,
-        `Asyik dapat ${req.giftName || "gift"} dari Kak ${name}! Langsung diterima di ${major} tanpa antre!`,
+        `Makasih ${req.giftName || "apresiasinya"} Kak ${name}! Langsung lolos Jalur Prestasi ${major} ya!`,
+        `Asyik makasih banget Kak ${name}! Langsung diterima lewat Jalur Khusus ${major}!`,
       ]);
     }
     return pickFresh("gift", [
-      `Makasih ${req.giftName || "giftnya"} Sultan ${name}! Karpet merah terbentang, auto lolos VIP ${major} plus dua poin!`,
-      `Mantap Sultan ${name}, terima kasih giftnya! Penonton bersorak di karpet merah, langsung masuk ${major}!`,
-      `Gokil ${name}, langsung ACC Beasiswa VIP ${major} plus dua poin di karpet merah!`,
+      `Makasih banyak Kak ${name}! Karpet merah terbentang, langsung lolos Jalur Beasiswa ${major}!`,
+      `Mantap Kak ${name}, terima kasih apresiasinya! Penonton bersorak di karpet merah, langsung masuk Jalur Prestasi ${major}!`,
+      `Keren banget Kak ${name}, langsung masuk Jalur Khusus Beasiswa ${major} di karpet merah!`,
     ]);
   }
 
@@ -874,15 +877,15 @@ export async function POST(request: Request) {
 
   const giftTierDesc =
     body.giftTier === "whale"
-      ? `gift Sultan (${body.giftName || "Helikopter"}, turun naik Helikopter Emas, +${body.pointsAwarded || 5} poin)`
+      ? `apresiasi spesial (${body.giftName || "Helikopter Emas"}, mendarat naik Helikopter Emas)`
       : body.giftTier === "small"
-        ? `gift manis (${body.giftName || "Mawar"}, +${body.pointsAwarded || 1} poin)`
-        : `gift Karpet Merah (${body.giftName || "hadiah"}, +${body.pointsAwarded || 2} poin)`;
+        ? `apresiasi manis (${body.giftName || "Mawar"})`
+        : `apresiasi Karpet Merah (${body.giftName || "hadiah"})`;
 
   const verdictDesc = body.testMode
     ? "Menjawab pertanyaan uji coba singkat berdasarkan data sekolah."
     : body.isVip
-      ? `DITERIMA VIP (${body.eventType === "gift" ? giftTierDesc : "follow jalur prestasi gerbang emas"}) di ${body.majorCode || body.majorName}.`
+      ? `DITERIMA JALUR PRESTASI KHUSUS (${body.eventType === "gift" ? giftTierDesc : "jalur prestasi"}) di ${body.majorCode || body.majorName}.`
       : isGeneralGuestEvent
         ? `Komentar bebas (belum pilih jurusan). Balas kocak/singkat sesuai karakter ${officer} + sarankan 1 jurusan cocok (jika nyambung), lalu dia akan ${exitMethod}.`
         : body.decision === "accepted"
@@ -946,7 +949,7 @@ export async function POST(request: Request) {
     `1. WAJIB TANGGAPI DULU ISI/MAKSUD KOMENTAR PENONTON secara natural, hidup, dan gak kaku! DILARANG KERAS menjawab kaku seperti robot atau cuma menyebut daftar kode jurusan (contoh SALAH: "AK, BD, PH, RPL, FARMASI").`,
     `2. JAWABAN HARUS BERAGAM & EKSPRESIF (1–2 kalimat lepas, sekitar 14–32 kata) — ikuti MOOD kali ini (bisa melucu, bisa marah kocak, bisa santai akrab, bisa nyindir halus), biar setiap penonton dapat reaksi yang beda dan seru!`,
     `3. DILARANG memulai kalimat dengan kata klise: "Wah", "Waduh", "Wih", "Aduh", "Halo", "Hai", "Asik". ${avoidOpeningsNote}`,
-    `4. Wajib bahasa ngobrol sehari-hari (gak, udah, bener, nih, lah, deh, yuk, gas, kok, sih) — bukan bahasa baku/formal. DILARANG keras mengajak penonton follow, gift, tap layar, atau menyebut kata "follow biar VIP" / "gift biar lolos".`,
+    `4. Wajib bahasa ngobrol sehari-hari (gak, udah, bener, nih, lah, deh, yuk, gas, kok, sih) — bukan bahasa baku/formal. DILARANG keras menyebut kata "Sultan", "VIP", atau mengajak penonton follow, gift, tap layar.`,
     `5. Tanpa emoji, tanpa tanda bintang markdown, tanpa tanda kutip.`,
     safeMode
       ? `6. MODE AMAN TIKTOK AKTIF: DILARANG KERAS menyebut alamat website/URL (.id/.com/http), QR code, "link di bio", WhatsApp/WA, Instagram/IG, atau platform luar! Jika penonton tanya cara daftar resmi, cukup jawab ramah agar datang ke sekretariat sekolah atau lihat info di profil resmi sekolah.`

@@ -958,10 +958,10 @@ class IndonesianTtsEngine {
     const gender = resolveOfficerGender(event.officerName, event.officerIndex);
 
     if (event.type === "gift") {
-      const giftLabel = event.giftName || "giftnya";
-      const majorLabel = event.majorCode || "VIP";
+      const giftLabel = event.giftName || "apresiasinya";
+      const majorLabel = event.majorCode || "Prestasi";
       this.enqueueText(
-        `Makasih ${giftLabel} dari ${cleanName}! Langsung lolos VIP ${majorLabel}, plus dua poin!`,
+        `Makasih ${giftLabel} dari ${cleanName}! Langsung lolos Jalur Prestasi ${majorLabel}!`,
         3,
         true,
         gender

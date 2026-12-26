@@ -185,7 +185,7 @@ export function createVipArchSignTexture(): THREE.CanvasTexture {
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#1c1917";
   ctx.font = `900 62px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText("JALUR VIP ★", 192, 74, 340);
+  ctx.fillText("JALUR PRESTASI ★", 192, 74, 340);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -325,7 +325,7 @@ export function createNametagTexture(
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = isVip ? "#1c1917" : "#ffffff";
-    const badgeLabel = isVip ? "VIP" : majorCode;
+    const badgeLabel = isVip ? "KHUSUS" : majorCode;
     ctx.font = `900 ${badgeLabel.length > 5 ? 17 : 21}px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillText(badgeLabel, 74, 169, 82);
 
@@ -3478,7 +3478,7 @@ function createStarlightVipCarpetTexture(): THREE.CanvasTexture {
     ctx.fillText("★", 128, y);
     ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
     ctx.font = `900 22px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillText("VIP PRESTASI", 128, y + 48);
+    ctx.fillText("JALUR PRESTASI", 128, y + 48);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -3516,7 +3516,7 @@ function createFollowVipBannerTexture(): THREE.CanvasTexture {
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#fde047";
   ctx.font = `900 46px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText("★ JALUR PRESTASI VIP ★", 320, 66, 540);
+  ctx.fillText("★ JALUR PRESTASI ★", 320, 66, 540);
 
   ctx.fillStyle = "#38bdf8";
   ctx.font = `800 24px "Plus Jakarta Sans", system-ui, sans-serif`;
@@ -3739,11 +3739,11 @@ function createHeliLiveryTexture(): THREE.CanvasTexture {
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#fde047";
   ctx.font = `900 48px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText("★ SULTAN VIP ★", 256, 56, 460);
+  ctx.fillText("★ JALUR PRESTASI ★", 256, 56, 460);
 
   ctx.fillStyle = "#34d399";
   ctx.font = `800 24px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText("BEASISWA EMAS +5 POIN", 256, 102, 440);
+  ctx.fillText("BEASISWA EMAS UTAMA", 256, 102, 440);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

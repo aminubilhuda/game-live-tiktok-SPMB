@@ -190,7 +190,7 @@ export function OverlayHud({
                   )}
                   {applicant?.isVip && (
                     <span className="rounded-full bg-amber-400 px-[14px] py-[3px] text-[17px] font-black text-stone-950">
-                      VIP ★
+                      PRESTASI ★
                     </span>
                   )}
                 </div>
@@ -206,11 +206,11 @@ export function OverlayHud({
                     ? `“${applicant.comment}”`
                     : applicant.type === "gift"
                       ? safeMode
-                        ? `Apresiasi Penonton ★ (${applicant.majorCode || "VIP"})`
-                        : `Gift ${applicant.giftName || "VIP"} (+${applicant.pointsAwarded || 2} Poin)`
+                        ? `Apresiasi Penonton ★ (${applicant.majorCode || "Prestasi"})`
+                        : `Apresiasi ${applicant.giftName || "Beasiswa"} (+${applicant.pointsAwarded || 2} Poin)`
                       : safeMode
-                        ? "Jalur VIP ★"
-                        : "Follow Jalur VIP ★"
+                        ? "Jalur Prestasi ★"
+                        : "Jalur Khusus Prestasi ★"
                   : `Ketik jurusan: ${majorCodesShort}`}
               </p>
 
@@ -220,32 +220,32 @@ export function OverlayHud({
                 applicant?.type === "gift" ? (
                   <span className="rounded-[10px] bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-500 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
                     {safeMode
-                      ? "🚁 HELIKOPTER VIP ★"
-                      : `🚁 HELIKOPTER SULTAN VIP ★ • +${applicant.pointsAwarded || 5} POIN!`}
+                      ? "🚁 HELIKOPTER PRESTASI ★"
+                      : `🚁 HELIKOPTER BEASISWA ★ • +${applicant.pointsAwarded || 5} POIN!`}
                   </span>
                 ) : stage.redCarpetActive &&
                   stage.status === "approaching" &&
                   applicant?.type === "gift" ? (
                   <span className="rounded-[10px] bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 px-[14px] py-[4px] text-[20px] font-black text-white shadow">
                     {safeMode
-                      ? "👑 KARPET MERAH VIP ★"
-                      : "👑 KARPET MERAH SULTAN VIP • PENONTON BERSORAK! 🎉"}
+                      ? "👑 KARPET MERAH PRESTASI ★"
+                      : "👑 KARPET MERAH BEASISWA • PENONTON BERSORAK! 🎉"}
                   </span>
                 ) : stage.smallGiftActive &&
                   stage.status === "approaching" &&
                   applicant?.type === "gift" ? (
                   <span className="rounded-[10px] bg-gradient-to-r from-pink-500 to-amber-400 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
                     {safeMode
-                      ? "🌹 APRESIASI VIP • TERIMA KASIH!"
-                      : "🌹 GIFT VIP (+1 POIN) • TERIMA KASIH!"}
+                      ? "🌹 JALUR KHUSUS • TERIMA KASIH!"
+                      : "🌹 JALUR BEASISWA (+1 POIN) • TERIMA KASIH!"}
                   </span>
                 ) : stage.followVipActive &&
                   stage.status === "approaching" &&
                   applicant?.type === "follow" ? (
                   <span className="rounded-[10px] bg-amber-400 px-[14px] py-[4px] text-[20px] font-black text-stone-950 shadow">
                     {safeMode
-                      ? "⭐ JALUR VIP • Terima kasih!"
-                      : "⭐ JALUR VIP • Terima kasih sudah follow!"}
+                      ? "⭐ JALUR PRESTASI • Terima kasih!"
+                      : "⭐ JALUR PRESTASI • Terima kasih sudah follow!"}
                   </span>
                 ) : stage.status === "accepted" ? (
                   <span className="rounded-[10px] bg-emerald-600 px-[14px] py-[4px] text-[21px] font-black text-white">
@@ -385,7 +385,7 @@ export function OverlayHud({
                 ) : (
                   <>
                     <p className="text-[17px] font-black uppercase tracking-wider text-amber-400">
-                      ⚡ CARA IKUT &amp; VIP
+                      ⚡ CARA IKUT &amp; PRESTASI
                     </p>
                     <div className="mt-[6px] space-y-[5px] text-[17px] font-bold leading-snug text-slate-100">
                       <p>
@@ -393,7 +393,7 @@ export function OverlayHud({
                         <span className="text-amber-300">{majorCodesShort}</span>
                       </p>
                       <p>❤️ Tap Like: Naikkan Mood</p>
-                      <p>⭐ Follow: Jalur VIP ★</p>
+                      <p>⭐ Follow: Jalur Prestasi ★</p>
                       <p>👑 Gift: Karpet / Helikopter (+5)</p>
                     </div>
                   </>

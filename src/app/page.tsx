@@ -1435,7 +1435,7 @@ export default function StudioControlPage() {
                     onClick={() =>
                       handleQuickTest("gift", undefined, undefined, undefined, "medium")
                     }
-                    title="Gift Sedang (10–99 koin): Karpet Merah Sultan + 10 Penonton (+2 poin)"
+                    title="Gift Sedang (10–99 koin): Karpet Merah Prestasi + 10 Penonton (+2 poin)"
                     className="rounded-lg bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-300 py-1 text-[10px] font-black text-stone-950 shadow transition hover:brightness-105"
                   >
                     🎁 Karpet
@@ -1445,10 +1445,10 @@ export default function StudioControlPage() {
                     onClick={() =>
                       handleQuickTest("gift", undefined, undefined, undefined, "whale")
                     }
-                    title="Gift Sultan (100+ koin): Helikopter Emas Mendarat + Kembang Api (+5 poin)"
+                    title="Gift Besar (100+ koin): Helikopter Emas Mendarat + Kembang Api (+5 poin)"
                     className="rounded-lg bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-400 py-1 text-[10px] font-black text-stone-950 shadow transition hover:brightness-105"
                   >
-                    🚁 Sultan
+                    🚁 Helikopter
                   </button>
 
                   <button
@@ -1935,7 +1935,7 @@ export default function StudioControlPage() {
               </p>
             </div>
             <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-1.5 text-center">
-              <p className="text-[9px] font-bold text-amber-300">VIP ★</p>
+              <p className="text-[9px] font-bold text-amber-300">Prestasi ★</p>
               <p className="text-sm font-black tabular-nums text-amber-200">
                 {stats.totalFollows}
               </p>
@@ -2081,12 +2081,12 @@ export default function StudioControlPage() {
                       >
                         {evt.type === "gift"
                           ? evt.giftTier === "whale"
-                            ? `🚁 SULTAN ${evt.majorCode ?? ""} +${evt.pointsAwarded || 5}`
+                            ? `🚁 HELI ${evt.majorCode ?? ""} +${evt.pointsAwarded || 5}`
                             : evt.giftTier === "small"
                               ? `🌹 GIFT ${evt.majorCode ?? ""} +${evt.pointsAwarded || 1}`
                               : `GIFT 🏆 ${evt.majorCode ?? ""} +${evt.pointsAwarded || 2}`
                           : evt.type === "follow"
-                            ? `VIP ★ ${evt.majorCode ?? ""}`
+                            ? `PRESTASI ★ ${evt.majorCode ?? ""}`
                             : evt.type === "like"
                               ? `❤️ +${evt.likeCount ?? 1}`
                               : evt.majorCode && evt.decision === "rejected"
