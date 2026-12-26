@@ -1049,6 +1049,7 @@ export interface ChibiStudentParts {
   setExpression: (expr: StudentExpression) => void;
   transformToPutihAbuAbu: () => void;
   setCharred: (on: boolean) => void;
+  setElectrocuted: (on: boolean, flashHigh?: boolean) => void;
 }
 
 const SKIN_TONES = [0xffdfc4, 0xf7cfa9, 0xebba8e, 0xfad7bc];
@@ -1495,20 +1496,123 @@ export function createChibiStudentMesh(
   }
   head.add(smkCapGroup);
 
+  // === CARTOON X-RAY SKELETON RIG (GLOWING SKULL, RIBCAGE, SPINE & BONES ON LIGHTNING STRIKE!) ===
+  const skeletonGroup = new THREE.Group();
+  skeletonGroup.visible = false;
+  const boneMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const socketMat = new THREE.MeshBasicMaterial({ color: 0x090d16 });
+
+  // 1. Glowing White Cartoon Skull inside head (y = 1.30)
+  const skullGroup = new THREE.Group();
+  skullGroup.position.set(0, 1.3, 0);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.31, 14, 12), boneMat);
+  cranium.position.y = 0.04;
+  skullGroup.add(cranium);
+
+  // Cheekbones + Upper Jaw
+  const upperJaw = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.28), boneMat);
+  upperJaw.position.set(0, -0.17, 0.07);
+  skullGroup.add(upperJaw);
+
+  // Chattering Lower Jaw with teeth stripes!
+  const skeletonJaw = new THREE.Group();
+  skeletonJaw.position.set(0, -0.26, 0.08);
+  const lowerJaw = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.1, 0.24), boneMat);
+  skeletonJaw.add(lowerJaw);
+  for (let ti = -2; ti <= 2; ti++) {
+    const gap = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.09, 0.04), socketMat);
+    gap.position.set(ti * 0.052, 0.045, 0.115);
+    skeletonJaw.add(gap);
+  }
+  skullGroup.add(skeletonJaw);
+
+  // Hollow Dark Eye Sockets + Nose Triangle (facing +Z of head!)
+  const sockGeo = new THREE.SphereGeometry(0.085, 10, 10);
+  const sockL = new THREE.Mesh(sockGeo, socketMat);
+  sockL.scale.set(1.05, 1.15, 0.55);
+  sockL.position.set(-0.11, 0.03, 0.28);
+  const sockR = new THREE.Mesh(sockGeo, socketMat);
+  sockR.scale.set(1.05, 1.15, 0.55);
+  sockR.position.set(0.11, 0.03, 0.28);
+  const noseHole = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.09, 3), socketMat);
+  noseHole.position.set(0, -0.075, 0.305);
+  skullGroup.add(sockL, sockR, noseHole);
+  skeletonGroup.add(skullGroup);
+
+  // 2. Spine + 4 Pairs of Curved White Ribcage Bones inside torso!
+  const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.58, 8), boneMat);
+  spine.position.set(0, 0.72, -0.02);
+  skeletonGroup.add(spine);
+
+  const collarBone = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.06, 0.07), boneMat);
+  collarBone.position.set(0, 0.92, 0.04);
+  skeletonGroup.add(collarBone);
+
+  for (let ri = 0; ri < 4; ri++) {
+    const ribRadius = 0.21 - ri * 0.014;
+    const rib = new THREE.Mesh(
+      new THREE.TorusGeometry(ribRadius, 0.028, 6, 16, Math.PI * 1.35),
+      boneMat
+    );
+    rib.rotation.x = Math.PI / 2;
+    rib.rotation.z = -Math.PI * 0.175;
+    rib.position.set(0, 0.85 - ri * 0.088, 0.02);
+    skeletonGroup.add(rib);
+  }
+
+  // Pelvis Bone
+  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.16), boneMat);
+  pelvis.position.set(0, 0.45, 0);
+  skeletonGroup.add(pelvis);
+
+  // Arm & Leg Bones with Rounded Joints!
+  const boneRodGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.32, 6);
+  const jointGeo = new THREE.SphereGeometry(0.055, 6, 6);
+  for (const side of [-1, 1] as const) {
+    const armB = new THREE.Mesh(boneRodGeo, boneMat);
+    armB.position.set(side * 0.36, 0.74, 0);
+    armB.rotation.z = side * -0.45;
+    const shJ = new THREE.Mesh(jointGeo, boneMat);
+    shJ.position.set(side * 0.28, 0.88, 0);
+    const legB = new THREE.Mesh(boneRodGeo, boneMat);
+    legB.position.set(side * 0.13, 0.26, 0);
+    const knJ = new THREE.Mesh(jointGeo, boneMat);
+    knJ.position.set(side * 0.13, 0.12, 0);
+    skeletonGroup.add(armB, shJ, legB, knJ);
+  }
+
+  // Crackling Electric Arcs orbiting the X-Ray Skeleton!
+  const xrayArcsGroup = new THREE.Group();
+  const arcGoldMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const arcCyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  for (let ai = 0; ai < 6; ai++) {
+    const a = (ai / 6) * Math.PI * 2;
+    const arc = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.11, 0),
+      ai % 2 === 0 ? arcGoldMat : arcCyanMat
+    );
+    arc.scale.set(0.45, 2.4, 0.45);
+    arc.position.set(Math.cos(a) * 0.56, 0.55 + (ai % 3) * 0.42, Math.sin(a) * 0.45);
+    arc.rotation.z = (ai % 2 === 0 ? 1 : -1) * 0.65;
+    xrayArcsGroup.add(arc);
+  }
+  skeletonGroup.add(xrayArcsGroup);
+  bodyGroup.add(skeletonGroup);
+
   // === COMIC ELECTROCUTED HAIR SPIKES & CRACKLING BOLTS (revealed on lightning strike!) ===
   const charredFxGroup = new THREE.Group();
   charredFxGroup.visible = false;
   const sootHairMat = new THREE.MeshToonMaterial({
-    color: 0x0f172a,
+    color: 0x090d16,
     gradientMap: toonMap,
   });
-  const spikeGeo = new THREE.ConeGeometry(0.11, 0.42, 6);
-  for (let si = 0; si < 7; si++) {
-    const a = (si / 7) * Math.PI * 2;
+  const spikeGeo = new THREE.ConeGeometry(0.13, 0.5, 6);
+  for (let si = 0; si < 9; si++) {
+    const a = (si / 9) * Math.PI * 2;
     const spike = new THREE.Mesh(spikeGeo, sootHairMat);
-    spike.position.set(Math.cos(a) * 0.25, 0.36 + (si % 2) * 0.08, Math.sin(a) * 0.22);
-    spike.rotation.z = -Math.cos(a) * 0.58;
-    spike.rotation.x = Math.sin(a) * 0.48;
+    spike.position.set(Math.cos(a) * 0.27, 0.36 + (si % 2) * 0.1, Math.sin(a) * 0.24);
+    spike.rotation.z = -Math.cos(a) * 0.62;
+    spike.rotation.x = Math.sin(a) * 0.52;
     charredFxGroup.add(spike);
   }
   const sparkBoltMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
@@ -1516,7 +1620,7 @@ export function createChibiStudentMesh(
     const a = (zi / 4) * Math.PI * 2 + 0.4;
     const zb = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), sparkBoltMat);
     zb.scale.set(0.6, 1.9, 0.6);
-    zb.position.set(Math.cos(a) * 0.5, 0.08 + (zi % 2) * 0.22, Math.sin(a) * 0.42);
+    zb.position.set(Math.cos(a) * 0.52, 0.1 + (zi % 2) * 0.22, Math.sin(a) * 0.44);
     zb.rotation.z = (zi % 2 === 0 ? 1 : -1) * 0.6;
     charredFxGroup.add(zb);
   }
@@ -1524,15 +1628,59 @@ export function createChibiStudentMesh(
 
   const origUniformHex = new THREE.Color(majorColor).getHex();
   const origPackHex = packColor.getHex();
-  const setCharred = (on: boolean) => {
+  const bodyMats = [skinMat, hairMat, uniformMat, pantsMat, packMat, whiteMat, shoeMat];
+
+  const setElectrocuted = (on: boolean, flashHigh = true) => {
+    skeletonGroup.visible = on;
     if (on) {
-      skinMat.color.setHex(0x1f2937);
-      hairMat.color.setHex(0x090d16);
+      normalFace.visible = false;
+      happyFace.visible = false;
+      panicFace.visible = false;
+      blushL.visible = false;
+      blushR.visible = false;
+      folderMesh.visible = false;
+
+      // Translucent X-Ray blue-black silhouette revealing bright glowing white skeleton inside!
+      const shellHex = flashHigh ? 0x0c4a6e : 0x090d16;
+      const shellEmissive = flashHigh ? 0x38bdf8 : 0xfacc15;
+      for (const m of bodyMats) {
+        m.transparent = true;
+        m.opacity = flashHigh ? 0.24 : 0.32;
+        m.depthWrite = false;
+        m.color.setHex(shellHex);
+        m.emissive.setHex(shellEmissive);
+        m.emissiveIntensity = flashHigh ? 0.85 : 0.55;
+        m.needsUpdate = true;
+      }
+      boneMat.color.setHex(flashHigh ? 0xffffff : 0xfef08a);
+      skeletonJaw.position.y = flashHigh ? -0.28 : -0.23;
+      xrayArcsGroup.rotation.y += 0.55;
+      charredFxGroup.visible = true;
+    } else {
+      for (const m of bodyMats) {
+        m.transparent = false;
+        m.opacity = 1;
+        m.depthWrite = true;
+        m.emissive.setHex(0x000000);
+        m.emissiveIntensity = 0;
+        m.needsUpdate = true;
+      }
+      blushL.visible = true;
+      blushR.visible = true;
+    }
+  };
+
+  const setCharred = (on: boolean) => {
+    setElectrocuted(false);
+    if (on) {
+      skinMat.color.setHex(0x18181b);
+      hairMat.color.setHex(0x09090b);
       uniformMat.color.setHex(0x111827);
       pantsMat.color.setHex(0x0f172a);
       packMat.color.setHex(0x111827);
-      whiteMat.color.setHex(0x475569);
-      blushMat.color.setHex(0x334155);
+      whiteMat.color.setHex(0x334155);
+      shoeMat.color.setHex(0x09090b);
+      blushMat.color.setHex(0x27272a);
       charredFxGroup.visible = true;
       setExpression("panic");
     } else {
@@ -1542,15 +1690,11 @@ export function createChibiStudentMesh(
       pantsMat.color.setHex(smkAccessories.visible ? 0x94a3b8 : 0x334155);
       packMat.color.setHex(origPackHex);
       whiteMat.color.setHex(0xffffff);
+      shoeMat.color.setHex(0x0f172a);
       blushMat.color.setHex(0xfb7185);
       charredFxGroup.visible = false;
     }
-    skinMat.needsUpdate = true;
-    hairMat.needsUpdate = true;
-    uniformMat.needsUpdate = true;
-    pantsMat.needsUpdate = true;
-    packMat.needsUpdate = true;
-    whiteMat.needsUpdate = true;
+    for (const m of bodyMats) m.needsUpdate = true;
     blushMat.needsUpdate = true;
   };
 
@@ -1580,6 +1724,7 @@ export function createChibiStudentMesh(
     setExpression,
     transformToPutihAbuAbu,
     setCharred,
+    setElectrocuted,
   };
 }
 
@@ -3941,11 +4086,13 @@ export interface GuruBkRig {
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
   broomPivot: THREE.Group;
+  angerVein: THREE.Group;
   dispose: () => void;
 }
 
 /**
- * Iconic stern Indonesian Guru BK wielding a giant wooden ruler/sapu lidi broom!
+ * Iconic stern Indonesian Guru BK in khaki safari/batik vest, gleaming stern glasses,
+ * lanyard whistle, pulsing red anger vein, giant Sapu Lidi broom & 100cm wooden ruler!
  */
 export function createGuruBkMesh(toonMap: THREE.DataTexture): GuruBkRig {
   const group = new THREE.Group();
@@ -3956,115 +4103,159 @@ export function createGuruBkMesh(toonMap: THREE.DataTexture): GuruBkRig {
 
   const skinMat = new THREE.MeshToonMaterial({ color: 0xf0c29e, gradientMap: toonMap });
   const hairMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: toonMap });
-  const vestMat = new THREE.MeshToonMaterial({ color: 0x78350f, gradientMap: toonMap }); // Classic brown batik/khaki vest
-  const shirtMat = new THREE.MeshToonMaterial({ color: 0xfef3c7, gradientMap: toonMap });
-  const pantsMat = new THREE.MeshToonMaterial({ color: 0x0f172a, gradientMap: toonMap });
-  const woodMat = new THREE.MeshToonMaterial({ color: 0xb45309, gradientMap: toonMap });
-  const strawMat = new THREE.MeshToonMaterial({ color: 0xeab308, gradientMap: toonMap });
+  const khakiMat = new THREE.MeshToonMaterial({ color: 0xb48a54, gradientMap: toonMap }); // Classic PNS khaki uniform!
+  const batikVestMat = new THREE.MeshToonMaterial({ color: 0x7c2d12, gradientMap: toonMap }); // Batik brown trim
+  const pantsMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: toonMap });
+  const woodMat = new THREE.MeshToonMaterial({ color: 0x92400e, gradientMap: toonMap });
+  const strawMat = new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: toonMap });
+  const silverMat = new THREE.MeshToonMaterial({ color: 0xe2e8f0, gradientMap: toonMap });
 
-  const legGeo = new THREE.CapsuleGeometry(0.11, 0.34, 4, 8);
+  const legGeo = new THREE.CapsuleGeometry(0.115, 0.35, 4, 8);
   const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-  leftLeg.position.set(-0.15, 0.34, 0);
+  leftLeg.position.set(-0.16, 0.35, 0);
   const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-  rightLeg.position.set(0.15, 0.34, 0);
+  rightLeg.position.set(0.16, 0.35, 0);
   bodyGroup.add(leftLeg, rightLeg);
 
   const torso = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.31, 0.36, 0.74, 12),
-    vestMat
+    new THREE.CylinderGeometry(0.32, 0.37, 0.78, 12),
+    khakiMat
   );
-  torso.position.y = 0.92;
+  torso.position.y = 0.94;
   torso.castShadow = true;
   bodyGroup.add(torso);
 
-  // Cream collar shirt V + tie
-  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.06), shirtMat);
-  shirtV.position.set(0, 1.05, 0.29);
-  bodyGroup.add(shirtV);
+  // Batik shoulder sash & chest name-tag + red lanyard + silver school whistle!
+  const vestTrim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.44), batikVestMat);
+  vestTrim.position.set(0, 0.62, 0);
+  const lanyard = new THREE.Mesh(
+    new THREE.TorusGeometry(0.16, 0.018, 6, 14),
+    new THREE.MeshBasicMaterial({ color: 0xe11d48 })
+  );
+  lanyard.position.set(0, 1.15, 0.24);
+  lanyard.rotation.x = 0.45;
+  const whistle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.14, 8), silverMat);
+  whistle.rotation.z = Math.PI / 2;
+  whistle.position.set(0, 0.98, 0.36);
+  bodyGroup.add(vestTrim, lanyard, whistle);
 
-  const armGeo = new THREE.CapsuleGeometry(0.09, 0.3, 4, 8);
-  const leftArm = new THREE.Mesh(armGeo, shirtMat);
-  leftArm.position.set(-0.4, 0.98, 0.05);
-  const rightArm = new THREE.Mesh(armGeo, shirtMat);
-  rightArm.position.set(0.4, 0.98, 0.05);
+  const armGeo = new THREE.CapsuleGeometry(0.095, 0.32, 4, 8);
+  const leftArm = new THREE.Mesh(armGeo, khakiMat);
+  leftArm.position.set(-0.42, 1.0, 0.06);
+  const rightArm = new THREE.Mesh(armGeo, khakiMat);
+  rightArm.position.set(0.42, 1.0, 0.06);
   bodyGroup.add(leftArm, rightArm);
 
-  // Giant Sapu Lidi / Wooden Sweeping Broom mounted on right hand pivot!
+  // Left hand holds a Giant Yellow Wooden Classroom Ruler (100cm)!
+  const ruler = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 1.25, 0.05),
+    new THREE.MeshToonMaterial({ color: 0xfde047, gradientMap: toonMap })
+  );
+  ruler.position.set(0, 0.45, 0.25);
+  ruler.rotation.x = 0.35;
+  for (let m = -4; m <= 4; m++) {
+    const tick = new THREE.Mesh(
+      new THREE.BoxGeometry(0.07, 0.025, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a })
+    );
+    tick.position.set(-0.03, m * 0.12, 0);
+    ruler.add(tick);
+  }
+  leftArm.add(ruler);
+
+  // Right hand wields a GIANT SAPU LIDI BROOM raised high!
   const broomPivot = new THREE.Group();
   broomPivot.position.set(0, 0.16, 0.18);
   const handle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.055, 1.65, 8),
+    new THREE.CylinderGeometry(0.055, 0.06, 1.85, 8),
     woodMat
   );
-  handle.position.set(0, 0.65, 0.28);
-  handle.rotation.x = 0.52;
+  handle.position.set(0, 0.72, 0.28);
+  handle.rotation.x = 0.48;
   const broomHead = new THREE.Mesh(
-    new THREE.ConeGeometry(0.36, 0.72, 10),
+    new THREE.ConeGeometry(0.42, 0.82, 10),
     strawMat
   );
-  broomHead.position.set(0, 1.48, 0.72);
-  broomHead.rotation.x = 0.52;
+  broomHead.position.set(0, 1.66, 0.74);
+  broomHead.rotation.x = 0.48;
   const broomBand = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.17, 0.14, 10),
+    new THREE.CylinderGeometry(0.16, 0.2, 0.16, 10),
     new THREE.MeshToonMaterial({ color: 0xdc2626, gradientMap: toonMap })
   );
-  broomBand.position.set(0, 1.24, 0.6);
-  broomBand.rotation.x = 0.52;
+  broomBand.position.set(0, 1.38, 0.6);
+  broomBand.rotation.x = 0.48;
   broomPivot.add(handle, broomHead, broomBand);
   rightArm.add(broomPivot);
 
-  // Stern Head + Hair Bun + Thick Glasses + Angry V-Brows + Shouting Mouth!
+  // Stern Head + Hair Bun + Glowing Anime Glint Glasses + Thick V-Brows + Shouting Mouth + Pulsing 💢!
   const head = new THREE.Group();
-  head.position.set(0, 1.6, 0);
+  head.position.set(0, 1.64, 0);
   bodyGroup.add(head);
-  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), skinMat);
+  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 12), skinMat);
   headMesh.castShadow = true;
   head.add(headMesh);
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.4, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
     hairMat
   );
   hair.position.set(0, 0.04, -0.02);
   head.add(hair);
-  const bun = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 10), hairMat);
-  bun.position.set(0, 0.2, -0.34);
+  const bun = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), hairMat);
+  bun.position.set(0, 0.22, -0.35);
   head.add(bun);
 
-  // Rectangular dark-frame glasses
+  // Iconic Anime Stern Glinting Glasses (white glowing lenses framed in dark gold!)
   const frameMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-  const rimL = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.11, 0.04), frameMat);
-  rimL.position.set(-0.12, 0.02, 0.355);
-  const rimR = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.11, 0.04), frameMat);
-  rimR.position.set(0.12, 0.02, 0.355);
+  const lensMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const rimL = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.125, 0.04), frameMat);
+  rimL.position.set(-0.125, 0.025, 0.365);
+  const lensL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.046), lensMat);
+  lensL.position.set(-0.125, 0.025, 0.37);
+  const rimR = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.125, 0.04), frameMat);
+  rimR.position.set(0.125, 0.025, 0.365);
+  const lensR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.046), lensMat);
+  lensR.position.set(0.125, 0.025, 0.37);
   const glBridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.04), frameMat);
-  glBridge.position.set(0, 0.03, 0.36);
-  // Thick angry eyebrows
-  const browL = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.045, 0.05), hairMat);
-  browL.position.set(-0.12, 0.125, 0.37);
-  browL.rotation.z = -0.38;
-  const browR = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.045, 0.05), hairMat);
-  browR.position.set(0.12, 0.125, 0.37);
-  browR.rotation.z = 0.38;
-  // Shouting mouth + white teeth bar
+  glBridge.position.set(0, 0.03, 0.37);
+
+  // Thick furious V-eyebrows
+  const browL = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.05, 0.055), hairMat);
+  browL.position.set(-0.125, 0.135, 0.385);
+  browL.rotation.z = -0.42;
+  const browR = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.05, 0.055), hairMat);
+  browR.position.set(0.125, 0.135, 0.385);
+  browR.rotation.z = 0.42;
+
+  // Shouting mouth + white teeth
   const mouth = new THREE.Mesh(
-    new THREE.BoxGeometry(0.18, 0.1, 0.04),
+    new THREE.BoxGeometry(0.2, 0.11, 0.04),
     new THREE.MeshBasicMaterial({ color: 0x881337 })
   );
-  mouth.position.set(0, -0.13, 0.35);
+  mouth.position.set(0, -0.14, 0.365);
   const teeth = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.03, 0.045),
+    new THREE.BoxGeometry(0.17, 0.035, 0.048),
     new THREE.MeshBasicMaterial({ color: 0xffffff })
   );
-  teeth.position.set(0, -0.1, 0.355);
-  head.add(rimL, rimR, glBridge, browL, browR, mouth, teeth);
+  teeth.position.set(0, -0.105, 0.37);
+
+  // 3D Red Comic Anger Cross-Vein (💢) popping on temple!
+  const angerVein = new THREE.Group();
+  angerVein.position.set(0.32, 0.24, 0.22);
+  const veinMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const v1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.04), veinMat);
+  v1.rotation.z = Math.PI / 4;
+  const v2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.04), veinMat);
+  v2.rotation.z = -Math.PI / 4;
+  angerVein.add(v1, v2);
+  head.add(rimL, lensL, rimR, lensR, glBridge, browL, browR, mouth, teeth, angerVein);
 
   // Floating "GURU BK 😡" nameplate
   const badgeTex = createGuruBkBadgeTexture();
   const badge = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: badgeTex, transparent: true, depthTest: false })
   );
-  badge.scale.set(1.3, 0.42, 1);
-  badge.position.set(0, 2.34, 0);
+  badge.scale.set(1.38, 0.44, 1);
+  badge.position.set(0, 2.42, 0);
   badge.renderOrder = 9;
   bodyGroup.add(badge);
 
@@ -4076,6 +4267,7 @@ export function createGuruBkMesh(toonMap: THREE.DataTexture): GuruBkRig {
     leftArm,
     rightArm,
     broomPivot,
+    angerVein,
     dispose: () => {
       badgeTex.dispose();
     },
@@ -4083,7 +4275,7 @@ export function createGuruBkMesh(toonMap: THREE.DataTexture): GuruBkRig {
 }
 
 // ============================================================================
-// EXIT STYLE 8: COMIC THUNDERCLOUD & 3D ZIGZAG LIGHTNING STRIKE ("ZZZT!")
+// EXIT STYLE 8: COMIC THUNDERCLOUD & MULTI-BRANCH 3D LIGHTNING STRIKE ("ZZZT!")
 // ============================================================================
 
 export interface LightningStormRig {
@@ -4092,6 +4284,9 @@ export interface LightningStormRig {
   cloudFlashMat: THREE.MeshBasicMaterial;
   boltGroup: THREE.Group;
   boltMat: THREE.MeshBasicMaterial;
+  beamAuraMat: THREE.MeshBasicMaterial;
+  shockRing: THREE.Mesh;
+  shockRingMat: THREE.MeshBasicMaterial;
   scorchRing: THREE.Mesh;
   scorchMat: THREE.MeshBasicMaterial;
 }
@@ -4103,7 +4298,7 @@ export function createLightningStormRig(
   group.visible = false;
 
   const cloudGroup = new THREE.Group();
-  cloudGroup.position.set(0, 4.9, 0);
+  cloudGroup.position.set(0, 4.55, 0);
   group.add(cloudGroup);
 
   const darkCloudMat = new THREE.MeshToonMaterial({
@@ -4115,11 +4310,12 @@ export function createLightningStormRig(
     gradientMap: toonMap,
   });
   const puffs: Array<[number, number, number, number, boolean]> = [
-    [0, 0.15, 0, 0.92, false],
-    [-0.78, -0.05, 0.12, 0.68, true],
-    [0.78, -0.05, -0.08, 0.72, true],
-    [-0.38, 0.42, -0.15, 0.64, false],
-    [0.42, 0.36, 0.16, 0.6, false],
+    [0, 0.16, 0, 1.02, false],
+    [-0.92, -0.05, 0.14, 0.78, true],
+    [0.92, -0.05, -0.08, 0.82, true],
+    [-0.45, 0.48, -0.15, 0.72, false],
+    [0.48, 0.42, 0.18, 0.68, false],
+    [0, -0.18, 0.38, 0.62, true],
   ];
   for (const [px, py, pz, r, dark] of puffs) {
     const m = new THREE.Mesh(
@@ -4134,11 +4330,11 @@ export function createLightningStormRig(
     transparent: true,
     opacity: 0,
   });
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 10), cloudFlashMat);
-  core.position.set(0, -0.2, 0);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(1.12, 10, 10), cloudFlashMat);
+  core.position.set(0, -0.22, 0);
   cloudGroup.add(core);
 
-  // Thick Jagged 3D Zigzag Lightning Bolt shooting down from cloud (y = 4.6 -> 0.5)
+  // Thick Jagged Multi-Branch 3D Lightning Bolt + Glowing Electric Column!
   const boltGroup = new THREE.Group();
   boltGroup.visible = false;
   const boltMat = new THREE.MeshBasicMaterial({
@@ -4146,35 +4342,73 @@ export function createLightningStormRig(
     transparent: true,
     opacity: 1,
   });
-  const whiteBoltMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-  });
+  const whiteBoltMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const cyanBranchMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
   const segs: Array<[number, number, number, number, number]> = [
-    [0.12, 4.05, 0.28, 1.05, 0.36],
-    [-0.18, 3.15, 0.26, 1.15, -0.46],
-    [0.2, 2.25, 0.24, 1.1, 0.48],
-    [-0.12, 1.38, 0.21, 1.05, -0.35],
-    [0.0, 0.68, 0.17, 0.72, 0.18],
+    [0.14, 3.85, 0.34, 0.98, 0.36],
+    [-0.22, 3.05, 0.32, 1.05, -0.46],
+    [0.24, 2.22, 0.3, 1.02, 0.48],
+    [-0.14, 1.4, 0.27, 0.98, -0.35],
+    [0.02, 0.72, 0.22, 0.72, 0.16],
   ];
   for (const [sx, sy, w, h, rz] of segs) {
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.2), boltMat);
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.24), boltMat);
     seg.position.set(sx, sy, 0);
     seg.rotation.z = rz;
-    const inner = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, h * 0.96, 0.24), whiteBoltMat);
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(w * 0.48, h * 0.96, 0.28), whiteBoltMat);
     inner.position.set(sx, sy, 0.01);
     inner.rotation.z = rz;
     boltGroup.add(seg, inner);
   }
+  // Dramatic jagged branching side forks!
+  const branchL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.14), cyanBranchMat);
+  branchL.position.set(-0.56, 2.55, 0.12);
+  branchL.rotation.z = -0.82;
+  const branchR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.88, 0.14), cyanBranchMat);
+  branchR.position.set(0.62, 1.85, -0.1);
+  branchR.rotation.z = 0.78;
+  boltGroup.add(branchL, branchR);
+
+  // Additive glowing electric cylinder wrapping the strike!
+  const beamAuraMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const beamAura = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.82, 4.3, 14, 1, true),
+    beamAuraMat
+  );
+  beamAura.position.y = 2.2;
+  boltGroup.add(beamAura);
   group.add(boltGroup);
 
-  // Electric ground ring -> charred soot mark
+  // Pulsing Electric Cyan-Gold Shock Ring during electrocution!
+  const shockRingMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const shockRing = new THREE.Mesh(new THREE.RingGeometry(0.65, 1.25, 24), shockRingMat);
+  shockRing.rotation.x = -Math.PI / 2;
+  shockRing.position.y = 0.08;
+  group.add(shockRing);
+
+  // Permanent charred black crater mark under feet after strike!
   const scorchMat = new THREE.MeshBasicMaterial({
-    color: 0x0f172a,
+    color: 0x09090b,
     transparent: true,
     opacity: 0,
     side: THREE.DoubleSide,
   });
-  const scorchRing = new THREE.Mesh(new THREE.CircleGeometry(0.95, 22), scorchMat);
+  const scorchRing = new THREE.Mesh(new THREE.CircleGeometry(1.05, 22), scorchMat);
   scorchRing.rotation.x = -Math.PI / 2;
   scorchRing.position.y = 0.06;
   group.add(scorchRing);
@@ -4185,18 +4419,22 @@ export function createLightningStormRig(
     cloudFlashMat,
     boltGroup,
     boltMat,
+    beamAuraMat,
+    shockRing,
+    shockRingMat,
     scorchRing,
     scorchMat,
   };
 }
 
 // ============================================================================
-// EXIT STYLE 9: MAGICAL GOLDEN AWAN KINTON CLOUD PICKUP ("FLY!")
+// EXIT STYLE 9: RADIANT DRAGON-BALL STYLE GOLDEN AWAN KINTON ("FLY!")
 // ============================================================================
 
 export interface KintonRig {
   group: THREE.Group;
   cloudBody: THREE.Group;
+  tailGroup: THREE.Group;
   auraRing: THREE.Mesh;
   passengerAnchor: THREE.Object3D;
 }
@@ -4208,56 +4446,80 @@ export function createKintonCloudMesh(toonMap: THREE.DataTexture): KintonRig {
   const cloudBody = new THREE.Group();
   group.add(cloudBody);
 
-  const goldCloudMat = new THREE.MeshToonMaterial({
-    color: 0xfacc15,
+  // Rich vibrant Dragon-Ball Sunset-Gold & Luminous Yellow Nimbus palette!
+  const deepGoldMat = new THREE.MeshToonMaterial({
+    color: 0xf59e0b,
     emissive: 0xd97706,
-    emissiveIntensity: 0.42,
+    emissiveIntensity: 0.45,
     gradientMap: toonMap,
   });
-  const brightCloudMat = new THREE.MeshToonMaterial({
+  const sunnyGoldMat = new THREE.MeshToonMaterial({
+    color: 0xfacc15,
+    emissive: 0xeab308,
+    emissiveIntensity: 0.52,
+    gradientMap: toonMap,
+  });
+  const creamHighlightMat = new THREE.MeshToonMaterial({
     color: 0xfef08a,
     emissive: 0xfacc15,
-    emissiveIntensity: 0.5,
+    emissiveIntensity: 0.58,
     gradientMap: toonMap,
   });
-  const spheres: Array<[number, number, number, number, boolean]> = [
-    [0, 0.14, 0, 0.62, true],
-    [-0.56, 0.0, 0.06, 0.48, false],
-    [0.56, 0.0, -0.04, 0.5, false],
-    [-0.95, -0.08, -0.04, 0.34, true],
-    [0.92, -0.08, 0.05, 0.36, true],
-    [-0.28, -0.02, 0.38, 0.4, false],
-    [0.28, -0.02, -0.36, 0.4, false],
+
+  const spheres: Array<[number, number, number, number, number]> = [
+    [0, 0.16, 0, 0.62, 2],
+    [0.52, 0.05, 0.08, 0.5, 1],
+    [-0.52, 0.02, -0.06, 0.52, 0],
+    [0.88, -0.06, -0.04, 0.36, 2],
+    [-0.86, -0.08, 0.06, 0.38, 0],
+    [0.2, 0.02, 0.42, 0.42, 1],
+    [-0.22, -0.02, -0.4, 0.42, 0],
+    [0.12, 0.32, -0.12, 0.38, 2],
   ];
-  for (const [x, y, z, r, bright] of spheres) {
-    const p = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 12, 10),
-      bright ? brightCloudMat : goldCloudMat
-    );
+  for (const [x, y, z, r, matIdx] of spheres) {
+    const mat =
+      matIdx === 2 ? creamHighlightMat : matIdx === 1 ? sunnyGoldMat : deepGoldMat;
+    const p = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), mat);
     p.position.set(x, y, z);
+    p.castShadow = true;
     cloudBody.add(p);
   }
 
+  // Iconic Flowing Golden Nimbus Tail Wisps trailing behind the cloud!
+  const tailGroup = new THREE.Group();
+  for (const [tx, ty, tz, r, sx] of [
+    [-1.25, -0.08, 0, 0.28, 1.45],
+    [-1.68, -0.02, 0.06, 0.21, 1.5],
+    [-2.05, 0.04, -0.04, 0.14, 1.6],
+  ] as Array<[number, number, number, number, number]>) {
+    const wisp = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), sunnyGoldMat);
+    wisp.position.set(tx, ty, tz);
+    wisp.scale.set(sx, 0.78, 0.85);
+    tailGroup.add(wisp);
+  }
+  cloudBody.add(tailGroup);
+
+  // Dual Swirling Golden Magic Halo Rings underneath!
   const auraRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.82, 1.15, 24),
+    new THREE.RingGeometry(0.88, 1.24, 28),
     new THREE.MeshBasicMaterial({
-      color: 0xfef9c3,
+      color: 0xfef08a,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.72,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
   );
   auraRing.rotation.x = -Math.PI / 2;
-  auraRing.position.y = -0.18;
+  auraRing.position.y = -0.22;
   cloudBody.add(auraRing);
 
   const passengerAnchor = new THREE.Object3D();
-  passengerAnchor.position.set(0, 0.36, 0);
+  passengerAnchor.position.set(0.08, 0.42, 0);
   group.add(passengerAnchor);
 
-  return { group, cloudBody, auraRing, passengerAnchor };
+  return { group, cloudBody, tailGroup, auraRing, passengerAnchor };
 }
 
 // ============================================================================

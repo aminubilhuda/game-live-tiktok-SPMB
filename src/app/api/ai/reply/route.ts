@@ -1,6 +1,7 @@
 import { getRawSchoolConfig } from "@/lib/spmb-store";
 import type {
   AiProviderMode,
+  GiftTier,
   RegistrationDecision,
   RejectionStyle,
 } from "@/lib/types";
@@ -24,6 +25,8 @@ interface AiReplyRequest {
   isVip?: boolean;
   eventType?: string;
   giftName?: string;
+  giftTier?: GiftTier | null;
+  pointsAwarded?: number;
   testMode?: boolean;
   testProvider?: AiProviderMode;
   testGroqApiKey?: string;
@@ -431,10 +434,22 @@ function buildFallbackReply(
   }
 
   if (req.isVip && req.eventType === "gift") {
+    if (req.giftTier === "whale") {
+      return pickFresh("gift_whale", [
+        `Luar biasa Sultan ${name}, sampai turun pakai Helikopter Emas! Auto ACC Beasiswa VIP ${major} plus ${req.pointsAwarded || 5} poin langsung!`,
+        `Kelas berat nih Sultan ${name}, makasih ${req.giftName || "gift sultannya"}! Helikopter Emas mendarat, langsung borong ${req.pointsAwarded || 5} poin di ${major}!`,
+      ]);
+    }
+    if (req.giftTier === "small") {
+      return pickFresh("gift_small", [
+        `Makasih ${req.giftName || "mawarnya"} Kak ${name}! Auto lolos VIP ${major} plus satu poin ya!`,
+        `Asyik dapat ${req.giftName || "gift"} dari Kak ${name}! Langsung diterima di ${major} tanpa antre!`,
+      ]);
+    }
     return pickFresh("gift", [
-      `Makasih ${req.giftName || "giftnya"} Sultan ${name}! Auto lolos VIP ${major} plus dua poin!`,
-      `Mantap Sultan ${name}, terima kasih giftnya! Langsung jalur karpet merah ${major}!`,
-      `Gokil ${name}, langsung ACC Beasiswa VIP ${major} plus dua poin!`,
+      `Makasih ${req.giftName || "giftnya"} Sultan ${name}! Karpet merah terbentang, auto lolos VIP ${major} plus dua poin!`,
+      `Mantap Sultan ${name}, terima kasih giftnya! Penonton bersorak di karpet merah, langsung masuk ${major}!`,
+      `Gokil ${name}, langsung ACC Beasiswa VIP ${major} plus dua poin di karpet merah!`,
     ]);
   }
 
@@ -547,6 +562,24 @@ function buildFallbackReply(
           `Cuma modal ketik ${lazyWord} doang mau masuk SMK Kak ${name}? Siap-siap meluncur pakai meriam sirkus dulu ya!`,
         ]);
       }
+      if (req.rejectionStyle === "gurubk") {
+        return pickFresh("lazy_gurubk", [
+          `${lazyWord} doang Kak ${name}? Gak sopan amat ngetik singkat gitu! Panggil Guru BK bawa sapu lidi nih, mending lari sekarang!`,
+          `Irit banget hurufnya cuma ${lazyWord} Kak ${name}! Tuh Guru BK udah tiup peluit sambil angkat sapu lidi, kabur sana!`,
+        ]);
+      }
+      if (req.rejectionStyle === "lightning") {
+        return pickFresh("lazy_lightning", [
+          `${lazyWord} doang Kak ${name}, malas amat ngetiknya sampai awan mendung ikutan kesel! Awas kesamber petir gosong tuh di atas kepala!`,
+          `Cuma ngetik ${lazyWord} doang nih Kak ${name}? Siap-siap kesetrum petir sampai kelihatan tengkorak, habis itu balik ketik yang panjang!`,
+        ]);
+      }
+      if (req.rejectionStyle === "kinton") {
+        return pickFresh("lazy_kinton", [
+          `${lazyWord} doang Kak ${name}, kayaknya lagi ngantuk berat ya? Tuh aku panggilin Awan Kinton emas biar terbang pulang istirahat dulu!`,
+          `Singkat banget cuma ${lazyWord} Kak ${name}! Naik Awan Kinton dulu sana muter-muter langit biar seger, nanti balik ketik yang niat!`,
+        ]);
+      }
       return pickFresh("lazy_kick", [
         `${lazyWord}, ${lazyWord}! Panjang dikit lah ngetiknya Kak ${name}, males bener jadi orang! Tendang ke langit dulu sana, habis itu ketik lagi yang niat!`,
         `Cuma ketik ${lazyWord} doang nih Kak ${name}? Irit amat hurufnya kayak lagi diskon keyboard! Terbang dulu ke awan sana, balik lagi nanti!`,
@@ -586,6 +619,27 @@ function buildFallbackReply(
         `Belum rezeki kali ini Kak ${name}, berkasnya masih lecek! Masuk meriam raksasa dulu ya, tiga dua satu meluncur ke awan!`,
         `Kurang meyakinkan nih Kak ${name}! Sini ${officer} bantuin terbang cepat pakai meriam sirkus, balik lagi atau follow biar aman!`,
         `Berkasnya belum cocok sama selera ${officer} Kak ${name}! Tahan napas, siap-siap meluncur dari meriam!`,
+      ]);
+    }
+    if (req.rejectionStyle === "gurubk") {
+      return pickFresh("rej_gurubk", [
+        `Bajumu masih berantakan banget pas daftar Kak ${name}! ${officer} panggilin Guru BK bawa sapu lidi nih, mending langsung lari!`,
+        `Berkas belum rapi malah nekat maju Kak ${name}! Tuh Guru BK udah niup peluit siap ngejar kamu pakai sapu lidi, kabur sana!`,
+        `Ketahuan belum potong rambut rapi nih Kak ${name}! Awas di belakangmu ada Guru BK ngamuk bawa sapu, lari dulu lalu coba lagi ya!`,
+      ]);
+    }
+    if (req.rejectionStyle === "lightning") {
+      return pickFresh("rej_lightning", [
+        `Langit aja ikutan gelap lihat berkasmu belum lengkap Kak ${name}! Awas awan mendung di atas kepala, siap-siap kesamber petir gosong!`,
+        `Belum lolos kali ini Kak ${name}, coba lihat ke atas kepalamu tuh! Awas kesetrum petir sampai gosong, nanti balik lagi atau follow biar aman!`,
+        `Auranya lagi kurang hoki banget nih Kak ${name}! Hati-hati ada petir nyamber dari atas bikin rambut jabrik gosong!`,
+      ]);
+    }
+    if (req.rejectionStyle === "kinton") {
+      return pickFresh("rej_kinton", [
+        `Belum cocok kali ini Kak ${name}, tapi tenang gak ${officer} tendang kok! Tuh Awan Kinton emas udah datang jemput kamu terbang pulang santai!`,
+        `Berkasmu kurang dikit lagi nih Kak ${name}! Naik Awan Kinton dulu ya muter-muter di atas awan biar hoki, habis itu balik lagi!`,
+        `Santai aja Kak ${name}, biar pulangnya estetik ${officer} panggilin Awan Kinton emas nih! Pegangan erat, siap terbang ke langit!`,
       ]);
     }
     return pickFresh("rej_kick", [
@@ -727,26 +781,39 @@ export async function POST(request: Request) {
   const isGeneralGuestEvent = !body.majorCode && !body.majorName && !body.isVip;
   const exitMethod =
     body.rejectionStyle === "cage"
-      ? "masuk kurungan besi"
+      ? "masuk kurungan penjara besi"
       : body.rejectionStyle === "ufo"
-        ? "dijemput UFO"
+        ? "disedot dan dijemput UFO alien"
         : body.rejectionStyle === "ojol"
-          ? "dijemput Abang Ojol"
+          ? "dijemput pulang naik Abang Ojol"
           : body.rejectionStyle === "ambulance"
-            ? "dijemput ambulans"
+            ? "dievakuasi naik mobil ambulans"
             : body.rejectionStyle === "cannon"
-              ? "ditembak meriam"
-              : "ditendang terbang";
+              ? "ditembak meluncur dari meriam sirkus"
+              : body.rejectionStyle === "gurubk"
+                ? "dikejar Guru BK bawa sapu lidi"
+                : body.rejectionStyle === "lightning"
+                  ? "disambar petir dari awan mendung sampai kesetrum gosong"
+                  : body.rejectionStyle === "kinton"
+                    ? "dijemput terbang santai naik Awan Kinton emas"
+                    : "ditendang terbang ke langit";
+
+  const giftTierDesc =
+    body.giftTier === "whale"
+      ? `gift Sultan (${body.giftName || "Helikopter"}, turun naik Helikopter Emas, +${body.pointsAwarded || 5} poin)`
+      : body.giftTier === "small"
+        ? `gift manis (${body.giftName || "Mawar"}, +${body.pointsAwarded || 1} poin)`
+        : `gift Karpet Merah (${body.giftName || "hadiah"}, +${body.pointsAwarded || 2} poin)`;
 
   const verdictDesc = body.testMode
     ? "Menjawab pertanyaan uji coba singkat berdasarkan data sekolah."
     : body.isVip
-      ? `DITERIMA VIP (${body.eventType === "gift" ? `gift ${body.giftName || "hadiah"}` : "follow"}) di ${body.majorCode || body.majorName}.`
+      ? `DITERIMA VIP (${body.eventType === "gift" ? giftTierDesc : "follow jalur prestasi gerbang emas"}) di ${body.majorCode || body.majorName}.`
       : isGeneralGuestEvent
         ? `Komentar bebas (belum pilih jurusan). Balas kocak/singkat sesuai karakter ${officer} + sarankan 1 jurusan cocok (jika nyambung), lalu dia akan ${exitMethod}.`
         : body.decision === "accepted"
           ? `DITERIMA di ${body.majorCode || body.majorName} & langsung ganti Putih Abu-Abu.`
-          : `DITOLAK & akan ${exitMethod}.`;
+          : `DITOLAK & adegan keluar yang PASTI terjadi setelah kalimatmu adalah: ${exitMethod}. WAJIB cocokkan kalimatmu dengan adegan "${exitMethod}" dan DILARANG menyebut tendang jika adegannya bukan tendang!`;
 
   // Give Gemini a rotating fresh comedy angle so every reply feels spontaneous & alive!
   const trimmedUserComment = (body.comment || "").trim();

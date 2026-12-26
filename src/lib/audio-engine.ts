@@ -892,75 +892,278 @@ class SpmbAudioEngine {
     this.playTone(95, 2.38, 0.26, "sine", 0.34, 34);
   }
 
-  /** Stern Guru BK chase SFX: sharp school whistle "PRRRIIT!" + frantic cartoon running patter! */
+  /**
+   * Stern Guru BK chase SFX (timed 1:1 to 3.45s Guru BK choreography!):
+   * Realistic pea-whistle trill ("PRRRIIT!! PRRRIIT!!") -> 2 broom swishes -> frantic Hanna-Barbera cartoon chase!
+   */
   public playGuruBkChase(): void {
     if (!this.enabled) return;
-    // 1. Sharp metallic school whistle trill!
-    for (let i = 0; i < 8; i++) {
-      this.playTone(i % 2 === 0 ? 2750 : 2980, i * 0.045, 0.055, "sine", 0.16);
-    }
-    this.playTone(2860, 0.38, 0.26, "sine", 0.15, 2720);
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
 
-    // 2. Frantic cartoon bongo / running feet xylophone!
-    const runNotes = [440, 523, 587, 659, 587, 698, 784, 880, 784, 987, 1046, 1174];
-    runNotes.forEach((f, i) => {
-      this.playTone(f, 0.48 + i * 0.085, 0.075, "triangle", 0.14);
-      this.playTone(180 + (i % 2) * 55, 0.48 + i * 0.085, 0.05, "sine", 0.12, 95);
+    // 1. Realistic AM-modulated school pea-whistle trill ("PRRRIIT! PRRRIIIT!") at 0.08s & 0.52s
+    const blowWhistle = (startOff: number, dur: number) => {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const outGain = ctx.createGain();
+
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(2820, now + startOff);
+      osc2.type = "sine";
+      osc2.frequency.setValueAtTime(2990, now + startOff);
+
+      // Rapid 28 Hz pea-ball flutter inside the metal whistle!
+      lfo.type = "sine";
+      lfo.frequency.setValueAtTime(28, now + startOff);
+      lfoGain.gain.setValueAtTime(0.08 * this.volume, now + startOff);
+
+      outGain.gain.setValueAtTime(0.0001, now + startOff);
+      outGain.gain.linearRampToValueAtTime(0.14 * this.volume, now + startOff + 0.03);
+      outGain.gain.setValueAtTime(0.13 * this.volume, now + startOff + dur - 0.04);
+      outGain.gain.exponentialRampToValueAtTime(0.0001, now + startOff + dur);
+
+      lfo.connect(lfoGain);
+      lfoGain.connect(outGain.gain);
+      osc1.connect(outGain);
+      osc2.connect(outGain);
+      outGain.connect(ctx.destination);
+
+      osc1.start(now + startOff);
+      osc2.start(now + startOff);
+      lfo.start(now + startOff);
+      osc1.stop(now + startOff + dur + 0.02);
+      osc2.stop(now + startOff + dur + 0.02);
+      lfo.stop(now + startOff + dur + 0.02);
+    };
+    blowWhistle(0.08, 0.34);
+    blowWhistle(0.52, 0.42);
+
+    // 2. Two heavy giant broom / ruler swishes during confrontation (0.85s & 1.15s)
+    const swishLen = Math.floor(ctx.sampleRate * 0.14);
+    const swishBuf = ctx.createBuffer(1, swishLen, ctx.sampleRate);
+    const swishData = swishBuf.getChannelData(0);
+    for (let i = 0; i < swishLen; i++) {
+      swishData[i] = (Math.random() * 2 - 1) * Math.sin((i / swishLen) * Math.PI);
+    }
+    for (const off of [0.85, 1.15]) {
+      const src = ctx.createBufferSource();
+      src.buffer = swishBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(1600, now + off);
+      bp.frequency.exponentialRampToValueAtTime(420, now + off + 0.14);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.24 * this.volume, now + off);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      src.start(now + off);
+    }
+
+    // 3. Frantic cartoon bongo footsteps + fleeing xylophone chase riff (1.35s -> 3.05s)
+    const chaseNotes = [
+      523.25, 587.33, 659.25, 698.46, 783.99, 659.25, 783.99, 880.0,
+      987.77, 880.0, 1046.5, 1174.66, 1046.5, 1318.5, 1174.66, 1567.98,
+    ];
+    chaseNotes.forEach((f, i) => {
+      const t = 1.35 + i * 0.095;
+      // Cartoon bongo pat-pat!
+      this.playTone(i % 2 === 0 ? 195 : 265, t, 0.055, "sine", 0.15, 110);
+      // Playful staccato chase xylophone
+      this.playTone(f, t, 0.07, "triangle", 0.12);
     });
+    // Final fleeing broom swish + slide whistle zip
+    this.playTone(720, 2.75, 0.32, "sine", 0.13, 1850);
   }
 
-  /** Comic Lightning Strike SFX: dramatic thunder crack + rolling boom + electric "ZZZT-ZZZT!" buzz! */
+  /**
+   * Comic Lightning Strike + X-Ray Skeleton Electrocution SFX (timed 1:1 to 3.55s scene!):
+   * Brooding storm wind (0-0.65s) -> MASSIVE Thunder Crack (0.65s) -> High-voltage 60Hz BZZZT +
+   * cartoon rattling skeleton xylophone (0.66-1.55s) -> comical smoky deflated fizzle (1.62s)!
+   */
   public playLightningStrike(): void {
     if (!this.enabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // 1. Brooding pre-strike thunder cloud rumble (0.0 -> 0.58s)
-    this.playTone(90, 0.0, 0.55, "triangle", 0.16, 52);
+    // 1. Ominous gathering thundercloud rumble (0.0 -> 0.62s)
+    this.playTone(72, 0.0, 0.62, "triangle", 0.18, 98);
+    this.playTone(54, 0.08, 0.56, "sine", 0.2, 68);
 
-    // 2. CRACK! Sharp blinding bolt strike at t + 0.60s
-    const snapLen = Math.floor(ctx.sampleRate * 0.14);
-    const snapBuf = ctx.createBuffer(1, snapLen, ctx.sampleRate);
-    const snapData = snapBuf.getChannelData(0);
-    for (let i = 0; i < snapLen; i++) {
-      snapData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / snapLen, 1.4);
+    // 2. MASSIVE CRACKING THUNDERCLAP at t + 0.65s!
+    const crackLen = Math.floor(ctx.sampleRate * 0.28);
+    const crackBuf = ctx.createBuffer(1, crackLen, ctx.sampleRate);
+    const crackData = crackBuf.getChannelData(0);
+    for (let i = 0; i < crackLen; i++) {
+      const env = Math.pow(1 - i / crackLen, 1.35);
+      const jagged = Math.random() < 0.12 ? 1.45 : 0.9;
+      crackData[i] = Math.max(-1, Math.min(1, (Math.random() * 2 - 1) * env * jagged));
     }
-    const snapSrc = ctx.createBufferSource();
-    snapSrc.buffer = snapBuf;
-    const snapGain = ctx.createGain();
-    snapGain.gain.setValueAtTime(0.38 * this.volume, now + 0.6);
-    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.74);
-    snapSrc.connect(snapGain);
-    snapGain.connect(ctx.destination);
-    snapSrc.start(now + 0.6);
+    const crackSrc = ctx.createBufferSource();
+    crackSrc.buffer = crackBuf;
+    const crackGain = ctx.createGain();
+    crackGain.gain.setValueAtTime(0.46 * this.volume, now + 0.65);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.93);
+    crackSrc.connect(crackGain);
+    crackGain.connect(ctx.destination);
+    crackSrc.start(now + 0.65);
 
-    // Rolling thunder sub boom
-    this.playTone(140, 0.6, 0.75, "sine", 0.36, 30);
-    this.playTone(88, 0.64, 0.9, "sawtooth", 0.14, 28);
+    // Deep rolling sub-thunder rumble (0.65s -> 2.1s)
+    const rollLen = Math.floor(ctx.sampleRate * 1.45);
+    const rollBuf = ctx.createBuffer(1, rollLen, ctx.sampleRate);
+    const rollData = rollBuf.getChannelData(0);
+    for (let i = 0; i < rollLen; i++) {
+      const t = i / rollLen;
+      const swell = 0.65 + 0.35 * Math.sin(t * Math.PI * 5);
+      rollData[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 1.3) * swell;
+    }
+    const rollSrc = ctx.createBufferSource();
+    rollSrc.buffer = rollBuf;
+    const rollLp = ctx.createBiquadFilter();
+    rollLp.type = "lowpass";
+    rollLp.frequency.setValueAtTime(280, now + 0.65);
+    rollLp.frequency.exponentialRampToValueAtTime(75, now + 2.1);
+    const rollGain = ctx.createGain();
+    rollGain.gain.setValueAtTime(0.42 * this.volume, now + 0.65);
+    rollGain.gain.exponentialRampToValueAtTime(0.001, now + 2.1);
+    rollSrc.connect(rollLp);
+    rollLp.connect(rollGain);
+    rollGain.connect(ctx.destination);
+    rollSrc.start(now + 0.65);
+    this.playTone(135, 0.65, 0.65, "sine", 0.38, 32);
 
-    // 3. Comic electric "ZZZT-ZZZT!" jitter zap!
-    const zaps = [0.68, 0.84, 1.02, 1.18];
-    zaps.forEach((off, i) => {
-      this.playTone(i % 2 === 0 ? 155 : 195, off, 0.11, "sawtooth", 0.18, 92);
-      this.playTone(1240 + i * 180, off, 0.08, "square", 0.08, 620);
+    // 3. Continuous High-Voltage Electric BZZZT + Rattling X-Ray Bones (0.66s -> 1.54s)!
+    const buzzOsc = ctx.createOscillator();
+    const buzzMod = ctx.createOscillator();
+    const buzzModGain = ctx.createGain();
+    const buzzOut = ctx.createGain();
+    buzzOsc.type = "sawtooth";
+    buzzOsc.frequency.setValueAtTime(118, now + 0.66);
+    buzzMod.type = "square";
+    buzzMod.frequency.setValueAtTime(24, now + 0.66);
+    buzzModGain.gain.setValueAtTime(52, now + 0.66);
+    buzzMod.connect(buzzModGain);
+    buzzModGain.connect(buzzOsc.frequency);
+
+    const buzzBp = ctx.createBiquadFilter();
+    buzzBp.type = "bandpass";
+    buzzBp.frequency.setValueAtTime(920, now + 0.66);
+    buzzBp.Q.setValueAtTime(2.0, now + 0.66);
+    buzzOut.gain.setValueAtTime(0.2 * this.volume, now + 0.66);
+    buzzOut.gain.setValueAtTime(0.18 * this.volume, now + 1.48);
+    buzzOut.gain.exponentialRampToValueAtTime(0.0001, now + 1.58);
+
+    buzzOsc.connect(buzzBp);
+    buzzBp.connect(buzzOut);
+    buzzOut.connect(ctx.destination);
+    buzzOsc.start(now + 0.66);
+    buzzMod.start(now + 0.66);
+    buzzOsc.stop(now + 1.6);
+    buzzMod.stop(now + 1.6);
+
+    // Cartoon rattling skeleton teeth/bones xylophone clicks during X-Ray flash!
+    const boneClicks = [1320, 1760, 1180, 1980, 1480, 2100, 1320, 1860, 1560, 1240];
+    boneClicks.forEach((f, i) => {
+      this.playTone(f, 0.68 + i * 0.082, 0.045, "triangle", 0.14);
     });
+
+    // 4. Funny smoky deflated sizzling fizzle right as charred hero wobbles (1.62s)!
+    const sizzLen = Math.floor(ctx.sampleRate * 0.55);
+    const sizzBuf = ctx.createBuffer(1, sizzLen, ctx.sampleRate);
+    const sizzData = sizzBuf.getChannelData(0);
+    for (let i = 0; i < sizzLen; i++) {
+      sizzData[i] = (Math.random() * 2 - 1) * (1 - i / sizzLen);
+    }
+    const sizzSrc = ctx.createBufferSource();
+    sizzSrc.buffer = sizzBuf;
+    const sizzHp = ctx.createBiquadFilter();
+    sizzHp.type = "highpass";
+    sizzHp.frequency.setValueAtTime(3200, now + 1.62);
+    const sizzGain = ctx.createGain();
+    sizzGain.gain.setValueAtTime(0.12 * this.volume, now + 1.62);
+    sizzGain.gain.exponentialRampToValueAtTime(0.001, now + 2.15);
+    sizzSrc.connect(sizzHp);
+    sizzHp.connect(sizzGain);
+    sizzGain.connect(ctx.destination);
+    sizzSrc.start(now + 1.62);
+    // Comical dizzy descending slide
+    this.playTone(540, 1.65, 0.42, "sine", 0.13, 210);
   }
 
-  /** Magical golden Awan Kinton pickup: whimsical rising harp & airy flying cloud swoosh! */
+  /**
+   * Magical Dragon-Ball Golden Awan Kinton SFX (timed 1:1 to 3.65s choreography!):
+   * Airy cloud swoop-in + twinkling harp (0-0.85s) -> bouncy hop pop (0.85s) ->
+   * majestic sweeping wind whoosh + soaring golden celesta arpeggios (1.50-3.30s)!
+   */
   public playKintonWhoosh(): void {
     if (!this.enabled) return;
-    // Descending swoop-in shimmer
-    const inNotes = [1318.5, 1046.5, 880.0, 783.99, 659.25];
-    inNotes.forEach((f, i) => {
-      this.playTone(f, i * 0.075, 0.25, "sine", 0.11);
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Breezy airy Nimbus swoop-in whoosh (0.0 -> 0.85s)
+    const inLen = Math.floor(ctx.sampleRate * 0.85);
+    const inBuf = ctx.createBuffer(1, inLen, ctx.sampleRate);
+    const inData = inBuf.getChannelData(0);
+    for (let i = 0; i < inLen; i++) {
+      inData[i] = (Math.random() * 2 - 1) * Math.sin((i / inLen) * Math.PI);
+    }
+    const inSrc = ctx.createBufferSource();
+    inSrc.buffer = inBuf;
+    const inBp = ctx.createBiquadFilter();
+    inBp.type = "bandpass";
+    inBp.Q.setValueAtTime(2.6, now);
+    inBp.frequency.setValueAtTime(1450, now);
+    inBp.frequency.exponentialRampToValueAtTime(380, now + 0.82);
+    const inGain = ctx.createGain();
+    inGain.gain.setValueAtTime(0.2 * this.volume, now);
+    inSrc.connect(inBp);
+    inBp.connect(inGain);
+    inGain.connect(ctx.destination);
+    inSrc.start(now);
+
+    // Descending magical pentatonic chime cascade as Kinton arrives!
+    const inHarp = [1567.98, 1318.51, 1174.66, 987.77, 880.0, 783.99];
+    inHarp.forEach((f, i) => {
+      this.playTone(f, i * 0.085, 0.34, "sine", 0.12);
+      this.playTone(f * 0.5, i * 0.085, 0.24, "triangle", 0.05);
     });
-    // Takeoff magic upward glide!
-    this.playTone(340, 1.05, 0.85, "sine", 0.16, 1520);
-    this.playTone(510, 1.1, 0.8, "triangle", 0.09, 2080);
-    const sparkle = [783.99, 987.77, 1174.66, 1318.51, 1567.98, 1975.5];
-    sparkle.forEach((f, i) => {
-      this.playTone(f, 1.15 + i * 0.08, 0.28, "sine", 0.11);
+
+    // 2. Cute bouncy cloud hop-on boing-pop at 0.85s!
+    this.playTone(320, 0.85, 0.18, "sine", 0.2, 740);
+    this.playTone(640, 0.96, 0.22, "triangle", 0.11, 980);
+
+    // 3. Majestic accelerating sky-ascent Nimbus wind whoosh (1.50s -> 3.30s)
+    const upLen = Math.floor(ctx.sampleRate * 1.8);
+    const upBuf = ctx.createBuffer(1, upLen, ctx.sampleRate);
+    const upData = upBuf.getChannelData(0);
+    for (let i = 0; i < upLen; i++) {
+      const env = Math.sin((i / upLen) * Math.PI);
+      upData[i] = (Math.random() * 2 - 1) * env;
+    }
+    const upSrc = ctx.createBufferSource();
+    upSrc.buffer = upBuf;
+    const upBp = ctx.createBiquadFilter();
+    upBp.type = "bandpass";
+    upBp.Q.setValueAtTime(2.2, now + 1.5);
+    upBp.frequency.setValueAtTime(320, now + 1.5);
+    upBp.frequency.exponentialRampToValueAtTime(2400, now + 3.25);
+    const upGain = ctx.createGain();
+    upGain.gain.setValueAtTime(0.24 * this.volume, now + 1.5);
+    upSrc.connect(upBp);
+    upBp.connect(upGain);
+    upGain.connect(ctx.destination);
+    upSrc.start(now + 1.5);
+
+    // Soaring golden magical harp & celesta climb!
+    const upHarp = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98, 1975.53, 2093.0];
+    upHarp.forEach((f, i) => {
+      this.playTone(f, 1.52 + i * 0.11, 0.42, "sine", 0.13);
+      this.playTone(f * 0.5, 1.52 + i * 0.11, 0.34, "triangle", 0.06);
     });
   }
 

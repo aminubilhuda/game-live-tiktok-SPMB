@@ -28,6 +28,8 @@ export async function fetchAiOfficerReply(
         isVip: event.isVip,
         eventType: event.type,
         giftName: event.giftName,
+        giftTier: event.giftTier,
+        pointsAwarded: event.pointsAwarded,
       }),
     });
     if (!res.ok) {

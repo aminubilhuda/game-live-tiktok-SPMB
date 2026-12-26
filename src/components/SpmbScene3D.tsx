@@ -2687,31 +2687,60 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               camSpeed = 7.2;
             }
           } else if (act.phase === "reject_gurubk") {
-            // Wide horizontal chase tracking Guru BK chasing panicked student across street!
+            // Crisp medium-wide angle framing Guru BK's furious front-facing glasses + broom confrontation -> smooth chase track!
             const sx = act.parts.root.position.x;
-            desiredCamPos.set(-3.2, 2.55, 6.95);
-            desiredLookAt.set(THREE.MathUtils.clamp(sx * 0.48 - 0.4, -1.6, 3.0), 1.3, 1.8);
-            desiredFov = 54;
-            camSpeed = 6.2;
-          } else if (act.phase === "reject_lightning") {
-            if (act.timer >= 0.6 && act.timer <= 0.85) {
-              simDt = rawDt * 0.35; // Crisp lightning strike impact slow-mo!
-              dutchRoll = 0.05;
+            const bx = runtime.guruBkRig.group.position.x;
+            if (act.timer < 1.35) {
+              desiredCamPos.set(-2.95, 2.55, 6.45);
+              desiredLookAt.set((sx + bx) * 0.5, 1.92, 1.95);
+              desiredFov = 54;
+              camSpeed = 6.5;
+            } else {
+              desiredCamPos.set(-2.95, 2.65, 7.35);
+              desiredLookAt.set(THREE.MathUtils.clamp((sx + bx) * 0.45, -3.8, 1.2), 1.82, 1.95);
+              desiredFov = 56;
+              camSpeed = 6.2;
             }
-            desiredCamPos.set(-3.35, 2.45, 6.45);
-            desiredLookAt.set(-0.35, 2.25, 1.45);
-            desiredFov = 52;
-            camSpeed = 6.5;
+          } else if (act.phase === "reject_lightning") {
+            // Dramatic push-in during X-Ray Skeleton electrocution so Skull, Ribcage & Bolt are crystal-clear!
+            if (act.timer >= 0.65 && act.timer < 1.55) {
+              desiredCamPos.set(-2.72, 2.08, 5.15);
+              desiredLookAt.set(STUDENT_DESK_POS.x + 0.06, 1.62, STUDENT_DESK_POS.z);
+              desiredFov = 46;
+              dutchRoll = Math.sin(act.timer * 42) * 0.035;
+              camSpeed = 8.5;
+            } else {
+              desiredCamPos.set(-3.15, 2.28, 6.05);
+              desiredLookAt.set(
+                THREE.MathUtils.lerp(STUDENT_DESK_POS.x, act.parts.root.position.x, 0.55),
+                1.85,
+                STUDENT_DESK_POS.z
+              );
+              desiredFov = 50;
+              camSpeed = 6.2;
+            }
           } else if (act.phase === "reject_kinton") {
             const sp = act.parts.root.position;
-            desiredCamPos.set(-2.95, 2.35, 6.35);
-            desiredLookAt.set(
-              THREE.MathUtils.lerp(-0.4, sp.x, 0.55),
-              THREE.MathUtils.clamp(sp.y * 0.72 + 1.4, 1.5, 11.5),
-              THREE.MathUtils.lerp(1.4, sp.z, 0.45)
-            );
-            desiredFov = 52;
-            camSpeed = 6.0;
+            const kp = runtime.kintonRig.group.position;
+            if (act.timer < 1.55) {
+              desiredCamPos.set(-2.75, 2.48, 6.45);
+              desiredLookAt.set(
+                THREE.MathUtils.lerp(STUDENT_DESK_POS.x + 0.15, kp.x, 0.2),
+                2.05,
+                2.05
+              );
+              desiredFov = 54;
+              camSpeed = 6.0;
+            } else {
+              desiredCamPos.set(-2.9, 2.3, 6.4);
+              desiredLookAt.set(
+                THREE.MathUtils.lerp(-0.2, sp.x, 0.62),
+                THREE.MathUtils.clamp(sp.y * 0.78 + 1.35, 1.6, 12.5),
+                THREE.MathUtils.lerp(1.6, sp.z, 0.45)
+              );
+              desiredFov = 52;
+              camSpeed = 6.2;
+            }
           } else if (act.phase === "kicked_sky") {
             // Shot 4: Unclipped Slow-Mo Kick Impact -> Wide Tilt Upward Past Tall Building into Blue Sky!
             if (act.timer < 0.34) {
@@ -3923,29 +3952,44 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                   act.phase = "reject_gurubk";
                   act.timer = 0;
                   act.sceneBurstFired = false;
+                  act.paradeEncoreFired = false;
                   act.smokeCooldown = 0;
+                  runtime.aiReply = null;
+                  runtime.aiReplySource = null;
+                  emitStageSnapshot(act.event, "rejected");
                   runtime.guruBkRig.group.visible = true;
-                  runtime.guruBkRig.group.position.set(-5.8, 0, 2.05);
-                  runtime.guruBkRig.group.rotation.y = Math.PI / 2;
+                  runtime.guruBkRig.group.position.set(4.4, 0, 2.05);
+                  runtime.guruBkRig.group.rotation.y = -0.82;
                   onGuruBkChaseRef.current?.();
                 } else if (act.rejectionStyle === "lightning") {
                   act.phase = "reject_lightning";
                   act.timer = 0;
                   act.sceneBurstFired = false;
+                  act.paradeEncoreFired = false;
                   act.smokeCooldown = 0;
+                  runtime.aiReply = null;
+                  runtime.aiReplySource = null;
+                  emitStageSnapshot(act.event, "rejected");
                   runtime.lightningRig.group.visible = true;
                   runtime.lightningRig.group.position.set(STUDENT_DESK_POS.x, 0, STUDENT_DESK_POS.z);
                   runtime.lightningRig.boltGroup.visible = false;
                   runtime.lightningRig.cloudFlashMat.opacity = 0;
+                  runtime.lightningRig.shockRingMat.opacity = 0;
                   runtime.lightningRig.scorchMat.opacity = 0;
                   onLightningStrikeRef.current?.();
                 } else if (act.rejectionStyle === "kinton") {
                   act.phase = "reject_kinton";
                   act.timer = 0;
                   act.sceneBurstFired = false;
+                  act.paradeEncoreFired = false;
                   act.smokeCooldown = 0;
+                  runtime.aiReply = null;
+                  runtime.aiReplySource = null;
+                  emitStageSnapshot(act.event, "rejected");
                   runtime.kintonRig.group.visible = true;
-                  runtime.kintonRig.group.position.set(-6.8, 4.6, 1.65);
+                  runtime.kintonRig.group.scale.setScalar(1);
+                  runtime.kintonRig.group.rotation.set(0, 0, 0);
+                  runtime.kintonRig.group.position.set(5.6, 5.8, 3.6);
                   onKintonPickupRef.current?.();
                 } else {
                   // Default hilarious cartoon flying kick -> sky launch!
@@ -4507,51 +4551,90 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               }
             }
           } else if (act.phase === "reject_gurubk") {
-            // === HILARIOUS INDONESIAN GURU BK CHASE WITH GIANT BROOM ("AWAS! 🧹") ===
+            // === HILARIOUS 3-STAGE INDONESIAN GURU BK CONFRONTATION & CHASE ("AWAS! 🧹") ===
             const bk = runtime.guruBkRig;
-            if (act.timer < 0.45) {
-              // Guru BK rushes in swinging broom overhead while student freezes trembling!
-              const p = act.timer / 0.45;
-              bk.group.position.x = THREE.MathUtils.lerp(-5.8, -2.25, p);
-              bk.leftLeg.rotation.x = Math.sin(act.timer * 24) * 0.7;
-              bk.rightLeg.rotation.x = -Math.sin(act.timer * 24) * 0.7;
-              bk.broomPivot.rotation.x = -0.35 + Math.sin(act.timer * 26) * 0.55;
-              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 38) * 0.16;
+            const veinPulse = 1 + Math.sin(act.timer * 24) * 0.28;
+            bk.angerVein.scale.setScalar(veinPulse);
+
+            if (act.timer < 0.6) {
+              // Stage 1 (0.0 - 0.6s): Guru BK storms in from RIGHT facing camera & student (-0.82 rad) so furious face, anime-glinting glasses, whistle, ruler & Sapu Lidi shine!
+              const p = act.timer / 0.6;
+              const ease = 1 - Math.pow(1 - p, 2.2);
+              bk.group.position.set(THREE.MathUtils.lerp(4.4, 0.72, ease), 0, 2.05);
+              bk.group.rotation.y = -0.82;
+              bk.leftLeg.rotation.x = Math.sin(act.timer * 22) * 0.72;
+              bk.rightLeg.rotation.x = -Math.sin(act.timer * 22) * 0.72;
+              bk.leftArm.rotation.x = -0.75 + Math.sin(act.timer * 18) * 0.25;
+              bk.broomPivot.rotation.x = -0.25 + Math.sin(act.timer * 22) * 0.35;
+
+              // Panicked student spins to face Guru BK in sheer horror!
+              act.parts.root.rotation.y = THREE.MathUtils.lerp(Math.PI - 0.38, Math.PI / 2 - 0.35, ease);
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 38) * 0.14;
               act.parts.leftArm.rotation.set(0, 0, 2.55);
               act.parts.rightArm.rotation.set(0, 0, -2.55);
-              if (!act.sceneBurstFired && p > 0.45) {
+
+              if (!act.sceneBurstFired && p > 0.55) {
                 act.sceneBurstFired = true;
-                spawnComicWord(runtime.awasTex, STUDENT_DESK_POS.x - 0.1, 2.35, STUDENT_DESK_POS.z);
+                spawnComicWord(runtime.awasTex, -0.05, 1.98, 2.05);
                 runtime.officerState = "cheering";
                 runtime.officerTimer = 0;
               }
-            } else if (act.timer < 2.8) {
-              // High-speed comedic chase sprinting off to the right with dust puffs!
-              const runT = act.timer - 0.45;
-              act.parts.folderMesh.visible = false;
-              act.parts.root.position.x = STUDENT_DESK_POS.x + runT * 6.4;
-              act.parts.root.rotation.y = Math.PI / 2;
-              act.parts.leftLeg.rotation.x = Math.sin(runT * 28) * 0.9;
-              act.parts.rightLeg.rotation.x = -Math.sin(runT * 28) * 0.9;
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(runT * 28)) * 0.28;
-              act.parts.bodyGroup.rotation.x = 0.22;
-              act.parts.leftArm.rotation.set(0, 0, 2.6 + Math.sin(runT * 26) * 0.3);
-              act.parts.rightArm.rotation.set(0, 0, -2.6 - Math.cos(runT * 26) * 0.3);
+            } else if (act.timer < 1.35) {
+              // Stage 2 (0.6 - 1.35s): Stern front-facing confrontation! Guru BK swings giant Sapu Lidi & wooden ruler menacingly twice!
+              const ct = act.timer - 0.6;
+              bk.group.position.set(0.72 - Math.sin(ct * 12) * 0.12, 0, 2.05);
+              bk.group.rotation.y = -0.82;
+              bk.leftLeg.rotation.x = 0;
+              bk.rightLeg.rotation.x = 0;
+              bk.bodyGroup.rotation.x = 0.16;
+              bk.leftArm.rotation.x = -1.1 + Math.sin(ct * 16) * 0.55;
+              bk.broomPivot.rotation.x = -0.65 + Math.sin(ct * 17) * 0.85;
 
-              bk.group.position.x = -2.25 + runT * 6.2;
-              bk.leftLeg.rotation.x = Math.sin(runT * 24) * 0.85;
-              bk.rightLeg.rotation.x = -Math.sin(runT * 24) * 0.85;
-              bk.bodyGroup.position.y = Math.abs(Math.sin(runT * 24)) * 0.22;
-              bk.broomPivot.rotation.x = -0.55 + Math.sin(runT * 28) * 0.72;
+              // Terrified student hops backward trembling!
+              act.parts.root.position.x = THREE.MathUtils.lerp(STUDENT_DESK_POS.x, STUDENT_DESK_POS.x - 0.55, ct / 0.75);
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(ct * 14)) * 0.32;
+              act.parts.bodyGroup.rotation.z = Math.sin(ct * 42) * 0.18;
+              act.parts.leftArm.rotation.set(0, 0, 2.65);
+              act.parts.rightArm.rotation.set(0, 0, -2.65);
+            } else if (act.timer < 3.45) {
+              // Stage 3 (1.35 - 3.45s): Full cartoon chase sprinting left across the road with Guru BK hot on their heels!
+              const runT = act.timer - 1.35;
+              if (!act.paradeEncoreFired) {
+                act.paradeEncoreFired = true;
+                spawnSparkles(-0.2, 1.5, 1.95, false);
+                spawnSmokePuff(act.parts.root.position.x, 0.25, 1.7, 5, 0.22);
+              }
+              act.parts.folderMesh.visible = false;
+              act.parts.root.position.x = STUDENT_DESK_POS.x - 0.55 - runT * 5.8;
+              act.parts.root.position.z = THREE.MathUtils.lerp(STUDENT_DESK_POS.z, 2.1, Math.min(1, runT * 2));
+              act.parts.root.rotation.y = -Math.PI / 2;
+              act.parts.leftLeg.rotation.x = Math.sin(runT * 30) * 0.95;
+              act.parts.rightLeg.rotation.x = -Math.sin(runT * 30) * 0.95;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(runT * 30)) * 0.3;
+              act.parts.bodyGroup.rotation.x = 0.24;
+              act.parts.bodyGroup.rotation.z = 0;
+              act.parts.leftArm.rotation.set(0, 0, 2.6 + Math.sin(runT * 28) * 0.32);
+              act.parts.rightArm.rotation.set(0, 0, -2.6 - Math.cos(runT * 28) * 0.32);
+
+              bk.group.position.x = 0.65 - runT * 5.65;
+              bk.group.rotation.y = -Math.PI / 2 + 0.32;
+              bk.leftLeg.rotation.x = Math.sin(runT * 26) * 0.88;
+              bk.rightLeg.rotation.x = -Math.sin(runT * 26) * 0.88;
+              bk.bodyGroup.position.y = Math.abs(Math.sin(runT * 26)) * 0.24;
+              bk.bodyGroup.rotation.x = 0.18;
+              bk.leftArm.rotation.x = -1.0 + Math.sin(runT * 24) * 0.45;
+              bk.broomPivot.rotation.x = -0.55 + Math.sin(runT * 28) * 0.85;
 
               if (act.smokeCooldown <= 0) {
-                spawnSmokePuff(act.parts.root.position.x - 0.3, 0.2, 1.55, 2, 0.18);
-                act.smokeCooldown = 0.1;
+                spawnSmokePuff(act.parts.root.position.x + 0.35, 0.22, act.parts.root.position.z, 2, 0.2);
+                spawnSmokePuff(bk.group.position.x + 0.3, 0.2, bk.group.position.z, 1, 0.16);
+                act.smokeCooldown = 0.09;
               } else {
                 act.smokeCooldown -= dt;
               }
             } else {
               bk.group.visible = false;
+              bk.bodyGroup.rotation.set(0, 0, 0);
               scene.remove(act.parts.root);
               disposeTextures(act.texturesToDispose);
               runtime.active = null;
@@ -4562,64 +4645,113 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               if (runtime.pendingEvents.length === 0) emitStageSnapshot(null, "idle");
             }
           } else if (act.phase === "reject_lightning") {
-            // === COMIC THUNDERCLOUD & 3D LIGHTNING STRIKE ("ZZZT! ⚡") ===
+            // === 4-STAGE COMIC LIGHTNING STRIKE: STORM -> X-RAY SKELETON ZAP -> GOSONG SMOKE -> FLEE! ===
             const lr = runtime.lightningRig;
-            lr.cloudGroup.position.x = Math.sin(act.timer * 10) * 0.08;
-            if (act.timer < 0.62) {
-              // Dark thundercloud swells overhead; student shakes terrified!
-              const p = act.timer / 0.62;
-              lr.cloudGroup.scale.setScalar(Math.min(1.1, p * 1.35));
-              lr.cloudFlashMat.opacity = Math.random() < 0.25 ? 0.5 : 0.08;
-              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 36) * 0.15;
+            lr.cloudGroup.position.x = Math.sin(act.timer * 10) * 0.09;
+
+            if (act.timer < 0.65) {
+              // Stage 1 (0.0 - 0.65s): Dark storm cloud rumbles overhead; hero turns 3/4 TOWARD CAMERA looking up terrified!
+              const p = act.timer / 0.65;
+              lr.cloudGroup.scale.setScalar(Math.min(1.12, p * 1.4));
+              lr.cloudFlashMat.opacity = Math.random() < 0.28 ? 0.55 : 0.1;
+              act.parts.root.rotation.y = THREE.MathUtils.lerp(Math.PI - 0.38, -0.45, Math.min(1, p * 1.6));
+              act.parts.head.rotation.x = -0.35; // Looking up at the scary storm cloud!
+              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 38) * 0.14;
               act.parts.leftArm.rotation.set(0, 0, 2.55);
               act.parts.rightArm.rotation.set(0, 0, -2.55);
-            } else if (act.timer < 1.15) {
-              // BLINDING ZIGZAG STRIKE -> SOOT-BLACK CHARRED COMEDY!
+            } else if (act.timer < 1.55) {
+              // Stage 2 (0.65 - 1.55s): BLINDING BOLT + GLOWING WHITE 3D X-RAY SKELETON ELECTROCUTION!!
               if (!act.sceneBurstFired) {
                 act.sceneBurstFired = true;
-                runtime.lightningFlash = 0.82;
+                runtime.lightningFlash = 0.85;
                 runtime.cameraShake = 0.85;
-                act.parts.setCharred(true);
                 act.parts.folderMesh.visible = false;
-                lr.scorchMat.opacity = 0.72;
-                spawnComicWord(runtime.zzztTex, STUDENT_DESK_POS.x + 0.15, 2.45, STUDENT_DESK_POS.z + 0.15);
+                lr.scorchMat.opacity = 0.78;
+                spawnComicWord(runtime.zzztTex, STUDENT_DESK_POS.x + 0.58, 2.32, STUDENT_DESK_POS.z + 0.18);
                 spawnSparkles(STUDENT_DESK_POS.x, 1.35, STUDENT_DESK_POS.z, true);
               }
-              const flicker = Math.floor(act.timer * 30) % 2 === 0;
-              lr.boltGroup.visible = act.timer < 0.96 && flicker;
-              lr.cloudFlashMat.opacity = flicker ? 0.85 : 0.2;
-              // Violent electrocuted cartoon jitter!
-              act.parts.bodyGroup.rotation.z = (flicker ? 1 : -1) * 0.22;
-              act.parts.bodyGroup.position.y = flicker ? 0.18 : 0;
-            } else if (act.timer < 1.75) {
-              // Dazed soot-charred student smoking heavily!
-              lr.boltGroup.visible = false;
-              lr.cloudFlashMat.opacity = 0;
-              lr.cloudGroup.scale.setScalar(Math.max(0.01, 1.1 - (act.timer - 1.15) * 1.4));
-              act.parts.bodyGroup.rotation.z = Math.sin(act.timer * 14) * 0.12;
+              const zapT = act.timer - 0.65;
+              const flashHigh = Math.floor(zapT * 22) % 2 === 0;
+              act.parts.root.rotation.y = -0.45; // Face 3/4 straight at camera so Skull + Ribcage + Bones shine!
+              act.parts.head.rotation.x = 0;
+              act.parts.setElectrocuted(true, flashHigh);
+
+              lr.boltGroup.visible = true;
+              lr.boltGroup.rotation.y = flashHigh ? 0.12 : -0.16;
+              lr.boltMat.color.setHex(flashHigh ? 0xfef08a : 0x38bdf8);
+              lr.beamAuraMat.opacity = flashHigh ? 0.5 : 0.25;
+              lr.cloudFlashMat.opacity = flashHigh ? 0.92 : 0.35;
+              lr.shockRingMat.opacity = flashHigh ? 0.85 : 0.4;
+              lr.shockRing.scale.setScalar(0.85 + Math.sin(zapT * 32) * 0.25);
+
+              // Violent electrocuted cartoon jitter & levitation pulse!
+              act.parts.bodyGroup.rotation.z = (flashHigh ? 1 : -1) * 0.18;
+              act.parts.bodyGroup.position.y = flashHigh ? 0.22 : 0.04;
+              act.parts.leftArm.rotation.set(0, 0, 1.9 + (flashHigh ? 0.4 : -0.2));
+              act.parts.rightArm.rotation.set(0, 0, -1.9 - (flashHigh ? 0.4 : -0.2));
+
+              // Crackling electric sparks flying off the skeleton!
               if (act.smokeCooldown <= 0) {
-                spawnSmokePuff(STUDENT_DESK_POS.x, 1.65, STUDENT_DESK_POS.z, 3, 0.22, 0x334155);
-                act.smokeCooldown = 0.12;
+                spawnGlowingSpark(
+                  STUDENT_DESK_POS.x + (Math.random() - 0.5) * 0.85,
+                  0.8 + Math.random() * 1.1,
+                  STUDENT_DESK_POS.z + (Math.random() - 0.5) * 0.5,
+                  (Math.random() - 0.5) * 3.8,
+                  1.2 + Math.random() * 2.2,
+                  (Math.random() - 0.5) * 2.8,
+                  flashHigh ? 0xfef08a : 0x38bdf8,
+                  0.45,
+                  0.38,
+                  3.2,
+                  1.5,
+                  false
+                );
+                act.smokeCooldown = 0.06;
               } else {
                 act.smokeCooldown -= dt;
               }
-            } else if (act.timer < 2.95) {
-              // Soot-black student scurries off-stage trailing dark smoke puffs!
-              const runT = act.timer - 1.75;
+            } else if (act.timer < 2.38) {
+              // Stage 3 (1.55 - 2.38s): Bolt ends -> HERO IS 100% GOSONG HITAM, SPIKY HAIR, DIZZY & SMOKING!
+              if (!act.paradeEncoreFired) {
+                act.paradeEncoreFired = true;
+                act.parts.setCharred(true);
+                lr.boltGroup.visible = false;
+                lr.shockRingMat.opacity = 0;
+                lr.cloudFlashMat.opacity = 0;
+                spawnSmokePuff(STUDENT_DESK_POS.x, 1.4, STUDENT_DESK_POS.z, 6, 0.26, 0x334155);
+              }
+              const dazeT = act.timer - 1.55;
+              lr.cloudGroup.scale.setScalar(Math.max(0.01, 1.12 - dazeT * 1.4));
+              act.parts.root.rotation.y = -0.45 + Math.sin(dazeT * 5) * 0.22;
+              act.parts.bodyGroup.position.y = 0;
+              act.parts.bodyGroup.rotation.z = Math.sin(dazeT * 11) * 0.14;
+              act.parts.leftArm.rotation.set(0.3, 0, 0.35);
+              act.parts.rightArm.rotation.set(0.3, 0, -0.35);
+              if (act.smokeCooldown <= 0) {
+                spawnSmokePuff(STUDENT_DESK_POS.x, 1.65, STUDENT_DESK_POS.z, 3, 0.24, 0x334155);
+                act.smokeCooldown = 0.11;
+              } else {
+                act.smokeCooldown -= dt;
+              }
+            } else if (act.timer < 3.55) {
+              // Stage 4 (2.38 - 3.55s): Soot-black charred hero stumbles & sprints off trailing dark smoke!
+              const runT = act.timer - 2.38;
               act.parts.root.position.x = STUDENT_DESK_POS.x + runT * 6.8;
               act.parts.root.rotation.y = Math.PI / 2;
               act.parts.leftLeg.rotation.x = Math.sin(runT * 26) * 0.85;
               act.parts.rightLeg.rotation.x = -Math.sin(runT * 26) * 0.85;
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(runT * 26)) * 0.2;
+              act.parts.bodyGroup.position.y = Math.abs(Math.sin(runT * 26)) * 0.22;
+              act.parts.bodyGroup.rotation.z = Math.sin(runT * 18) * 0.1;
               if (act.smokeCooldown <= 0) {
-                spawnSmokePuff(act.parts.root.position.x, 1.4, STUDENT_DESK_POS.z, 2, 0.2, 0x475569);
-                act.smokeCooldown = 0.1;
+                spawnSmokePuff(act.parts.root.position.x - 0.2, 1.45, STUDENT_DESK_POS.z, 2, 0.22, 0x475569);
+                act.smokeCooldown = 0.09;
               } else {
                 act.smokeCooldown -= dt;
               }
             } else {
               lr.group.visible = false;
               lr.boltGroup.visible = false;
+              lr.shockRingMat.opacity = 0;
               lr.cloudGroup.scale.setScalar(1);
               scene.remove(act.parts.root);
               disposeTextures(act.texturesToDispose);
@@ -4631,72 +4763,131 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               if (runtime.pendingEvents.length === 0) emitStageSnapshot(null, "idle");
             }
           } else if (act.phase === "reject_kinton") {
-            // === MAGICAL GOLDEN AWAN KINTON CLOUD PICKUP ("FLY! ☁️") ===
+            // === MAGICAL 3-STAGE DRAGON-BALL GOLDEN AWAN KINTON PICKUP ("FLY! ☁️") ===
             const kt = runtime.kintonRig;
-            kt.auraRing.rotation.z += dt * 4.2;
-            if (act.timer < 0.72) {
-              // Golden cloud swoops down gracefully from sky!
-              const p = act.timer / 0.72;
-              const ease = 1 - Math.pow(1 - p, 2.3);
+            kt.auraRing.rotation.z += dt * 4.5;
+            kt.tailGroup.rotation.y = Math.sin(act.timer * 10) * 0.18;
+
+            if (act.timer < 0.85) {
+              // Stage 1 (0.0 - 0.85s): Golden Awan Kinton sweeps gracefully from upper-right sky in an S-arc!
+              const p = act.timer / 0.85;
+              const ease = 1 - Math.pow(1 - p, 2.4);
+              const arcDip = Math.sin(p * Math.PI) * 0.9;
               kt.group.position.set(
-                THREE.MathUtils.lerp(-6.8, STUDENT_DESK_POS.x, ease),
-                THREE.MathUtils.lerp(4.8, 0.36, ease),
-                THREE.MathUtils.lerp(2.2, STUDENT_DESK_POS.z, ease)
+                THREE.MathUtils.lerp(5.6, STUDENT_DESK_POS.x, ease),
+                THREE.MathUtils.lerp(5.8, 0.42, ease) - arcDip * 0.4,
+                THREE.MathUtils.lerp(3.6, 2.25, ease)
               );
+              kt.group.rotation.y = THREE.MathUtils.lerp(Math.PI, 0.25, ease);
+              kt.group.rotation.z = Math.sin(p * Math.PI) * 0.25;
+
+              // Student turns happily toward camera & arriving golden cloud!
+              act.parts.root.rotation.y = THREE.MathUtils.lerp(Math.PI - 0.38, -0.35, ease);
+              act.parts.setExpression("happy");
+
               if (act.smokeCooldown <= 0) {
-                spawnSmokePuff(kt.group.position.x - 0.6, kt.group.position.y, kt.group.position.z, 2, 0.16, 0xfef08a);
-                act.smokeCooldown = 0.08;
+                spawnGlowingSpark(
+                  kt.group.position.x + (Math.random() - 0.5) * 0.5,
+                  kt.group.position.y,
+                  kt.group.position.z,
+                  (Math.random() - 0.5) * 1.2,
+                  0.6 + Math.random() * 0.8,
+                  (Math.random() - 0.5) * 1.0,
+                  0xfef08a,
+                  0.52,
+                  0.55,
+                  1.2,
+                  1.4,
+                  false
+                );
+                act.smokeCooldown = 0.045;
               } else {
                 act.smokeCooldown -= dt;
               }
-            } else if (act.timer < 1.25) {
-              // Student hops onto the golden Awan Kinton cloud!
-              const hp = (act.timer - 0.72) / 0.53;
+            } else if (act.timer < 1.55) {
+              // Stage 2 (0.85 - 1.55s): Joyful parabolic hop onto the golden cloud + wave goodbye facing camera!
+              const hp = (act.timer - 0.85) / 0.7;
+              kt.group.position.set(
+                STUDENT_DESK_POS.x,
+                0.42 + Math.sin(act.timer * 7) * 0.08,
+                2.25
+              );
+              kt.group.rotation.set(0, 0.22, 0);
+
               if (!act.sceneBurstFired) {
                 act.sceneBurstFired = true;
-                spawnComicWord(runtime.flyTex, STUDENT_DESK_POS.x, 2.25, STUDENT_DESK_POS.z);
-                spawnSparkles(STUDENT_DESK_POS.x, 0.85, STUDENT_DESK_POS.z, true);
+                spawnComicWord(runtime.flyTex, STUDENT_DESK_POS.x - 1.25, 1.95, 2.25);
+                spawnSparkles(STUDENT_DESK_POS.x, 1.05, 2.25, true);
               }
               act.parts.folderMesh.visible = false;
-              act.parts.root.position.set(
-                STUDENT_DESK_POS.x,
-                Math.sin(hp * Math.PI) * 0.75 + hp * 0.55,
-                STUDENT_DESK_POS.z
-              );
-              act.parts.leftArm.rotation.set(0, 0, 2.45);
-              act.parts.rightArm.rotation.set(0, 0, -2.45);
+              const ap = new THREE.Vector3();
+              kt.passengerAnchor.getWorldPosition(ap);
+              if (hp < 0.55) {
+                const j = hp / 0.55;
+                act.parts.root.position.set(
+                  THREE.MathUtils.lerp(STUDENT_DESK_POS.x, ap.x, j),
+                  THREE.MathUtils.lerp(0, ap.y, j) + Math.sin(j * Math.PI) * 0.95,
+                  THREE.MathUtils.lerp(STUDENT_DESK_POS.z, ap.z, j)
+                );
+                act.parts.root.rotation.y = -0.35;
+              } else {
+                // Perched proudly surfing on Awan Kinton waving to the crowd!
+                act.parts.root.position.copy(ap);
+                act.parts.root.rotation.y = -0.35 + Math.sin(act.timer * 10) * 0.25;
+              }
+              act.parts.leftArm.rotation.set(0, 0, 2.45 + Math.sin(act.timer * 14) * 0.22);
+              act.parts.rightArm.rotation.set(0, 0, -2.45 - Math.cos(act.timer * 14) * 0.22);
               act.parts.setExpression("happy");
-            } else if (act.timer < 3.15) {
-              // Magical spiraling ascent high into the sky!
-              const ft = act.timer - 1.25;
-              const swirlX = Math.sin(ft * 4.5) * 0.85;
+            } else if (act.timer < 3.65) {
+              // Stage 3 (1.55 - 3.65s): Slight anticipation dip -> majestic golden spiral climb high into the clouds!
+              const ft = act.timer - 1.55;
+              const dip = ft < 0.16 ? -Math.sin((ft / 0.16) * Math.PI) * 0.25 : 0;
+              const climb = Math.max(0, ft - 0.12);
+              const swirlX = Math.sin(climb * 4.2) * 1.05;
               kt.group.position.set(
-                STUDENT_DESK_POS.x + ft * 3.8 + swirlX,
-                0.36 + ft * ft * 3.4,
-                STUDENT_DESK_POS.z - ft * 1.4
+                STUDENT_DESK_POS.x + climb * 3.4 + swirlX,
+                0.42 + dip + climb * climb * 3.1,
+                2.25 - climb * 1.5
               );
-              kt.group.rotation.z = 0.12;
+              kt.group.rotation.y = 0.22 + climb * 0.55;
+              kt.group.rotation.z = 0.22;
+
               const ap = new THREE.Vector3();
               kt.passengerAnchor.getWorldPosition(ap);
               act.parts.root.position.copy(ap);
-              act.parts.root.rotation.y += dt * 4.5;
+              act.parts.root.rotation.y = -0.25 + climb * 2.2;
               act.parts.leftArm.rotation.set(0, 0, 2.5);
               act.parts.rightArm.rotation.set(0, 0, -2.5);
+
               if (act.smokeCooldown <= 0) {
-                spawnSmokePuff(kt.group.position.x - 0.3, kt.group.position.y - 0.2, kt.group.position.z, 2, 0.18, 0xfef08a);
-                act.smokeCooldown = 0.08;
+                spawnGlowingSpark(
+                  kt.group.position.x - 0.5,
+                  kt.group.position.y - 0.15,
+                  kt.group.position.z,
+                  (Math.random() - 0.5) * 1.1,
+                  -0.4,
+                  (Math.random() - 0.5) * 1.1,
+                  Math.random() < 0.5 ? 0xfef08a : 0xfacc15,
+                  0.58,
+                  0.65,
+                  0.9,
+                  1.5,
+                  false
+                );
+                spawnSmokePuff(kt.group.position.x - 0.45, kt.group.position.y - 0.15, kt.group.position.z, 1, 0.17, 0xfef08a);
+                act.smokeCooldown = 0.05;
               } else {
                 act.smokeCooldown -= dt;
               }
-              if (ft > 1.25) {
-                const shrink = Math.max(0.08, 1 - (ft - 1.25) / 0.7);
+              if (ft > 1.45) {
+                const shrink = Math.max(0.08, 1 - (ft - 1.45) / 0.65);
                 kt.group.scale.setScalar(shrink);
                 act.parts.root.scale.setScalar(shrink);
               }
             } else {
               kt.group.visible = false;
               kt.group.scale.setScalar(1);
-              kt.group.rotation.z = 0;
+              kt.group.rotation.set(0, 0, 0);
               scene.remove(act.parts.root);
               disposeTextures(act.texturesToDispose);
               runtime.active = null;

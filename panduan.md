@@ -69,9 +69,9 @@ Buka **`http://localtest.me:3000`** di browser Anda.
   - `🏍️ Ojol` — adegan **Abang Ojol (`GO-PULANG`)** datang ngebut pakai motor matic & helm hijau (klakson *tin-tin!*), pendaftar langsung dibonceng lalu kabur sambil *wheelie*!
   - `🚑 Ambulans` — adegan **Mobil Ambulans 3D** dengan sirine merah-biru (*wee-woo!*) membuka pintu belakang, menarik pendaftar masuk, lalu tancap gas!
   - `💥 Meriam` — adegan **Meriam Sirkus Raksasa** memasukkan pendaftar ke moncong sambil meronta, sumbu menyala, lalu **BOOM!** melesat ke langit!
-  - `🧹 Guru BK` — adegan **Guru BK** berseragam rompi batik & kacamata meniup peluit *PRRRIIT!* sambil mengejar pendaftar memakai **sapu lidi raksasa** sampai kabur keluar layar!
-  - `⚡ Petir` — adegan **Awan Petir Komik** menyambar pendaftar (`ZZZT!`) hingga gosong hitam berambut jabrik elektrik & berasap lalu lari terbirit-birit!
-  - `☁️ Kinton` — adegan **Awan Kinton Emas** menjemput pendaftar (`FLY!`) lalu terbang berputar elegan ke angkasa!
+  - `🧹 Guru BK` — adegan **Guru BK** berseragam khaki, kacamata galak, peluit *PRRRIIT!*, penggaris kayu 100cm, & **sapu lidi raksasa** yang menodong lalu mengejar pendaftar kabur keluar layar!
+  - `⚡ Petir` — adegan **Awan Petir Komik** menyambar pendaftar (`ZZZT!`) hingga **tengkorak & tulang X-ray menyala kesetrum**, lalu berubah **gosong hitam** berambut jabrik elektrik & berasap tebal sebelum kabur!
+  - `☁️ Kinton` — adegan **Awan Kinton Emas berekor** meluncur dari langit menjemput pendaftar (`FLY!`) lalu terbang spiral berkilau ke angkasa!
   - `👋 Alumni` — saat akun yang **sudah diterima** berkomentar lagi (terdeteksi anti-spam `1× diterima`), karakternya di kerumunan belakang **melompat melambai & memunculkan balon hijau `"Sudah keterima! 🎉"`**!
   - `🎆 Api 3D` — menembakkan **Pertunjukan Kembang Api Roket 3D Multi-Gelombang** (6 roket meluncur beruntun dengan jejak api ke langit senja otomatis, kilatan cahaya *flash halo*, meledak jadi bentuk **Krisan 3D, Hati 3D, Cincin Ganda, dan Willow Emas** berkilauan + suara peluncuran & dentuman langit; juga menyala otomatis saat **Follow VIP**, **Gift VIP**, atau **Streak Diterima ×3**!).
   - `Like` — memunculkan partikel hati/bintang & menaikkan **Mood Petugas**.
