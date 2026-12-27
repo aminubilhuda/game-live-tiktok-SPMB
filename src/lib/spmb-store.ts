@@ -1063,21 +1063,65 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
 
     isVip = true;
     vipType = "prestasi";
-    decision = "accepted";
     selectedMajor = resolveMajorForVip(store, uniqueIdRaw, explicitMajorId);
-    const prev = stats.majorCounts[selectedMajor.id] ?? 0;
-    const next = prev + 1;
-    stats.majorCounts[selectedMajor.id] = next;
+    const laneIdx = Math.max(
+      0,
+      config.majors.findIndex((m) => m.id === selectedMajor!.id)
+    );
+    const officer = getOfficerForLane(laneIdx, config.officers);
+    officerIndex = officer.index;
+    officerName = `${officer.name} ${officer.emoji}`;
+    officerGender = officer.gender;
+
     stats.totalFollows += 1;
-    stats.totalRegistered += 1;
-    pointsAwarded = 1;
     store.userLastMajor.set(uniqueIdRaw.toLowerCase(), selectedMajor.id);
-    if (!raw.forceAllowDuplicateFollow) {
-      store.acceptedUsers.add(userKey);
-    }
     addSpirit(stats, 12);
-    if (prev < selectedMajor.quota && next >= selectedMajor.quota) {
-      quotaReachedMajorId = selectedMajor.id;
+
+    // Follow no longer guarantees auto-accept! Follows still go through Officer review
+    // and can hilariously be kicked, caged, cannon-blasted, chased by Guru BK, etc.!
+    const forced = raw.forceDecision;
+    if (forced === "accepted" || forced === "rejected") {
+      decision = forced;
+    } else {
+      const baseRate = computeOfficerAcceptRate(
+        officer,
+        stats.officerMode,
+        stats.spiritMeter
+      );
+      decision = Math.random() < baseRate ? "accepted" : "rejected";
+    }
+
+    if (decision === "accepted") {
+      const prev = stats.majorCounts[selectedMajor.id] ?? 0;
+      const next = prev + 1;
+      stats.majorCounts[selectedMajor.id] = next;
+      stats.totalRegistered += 1;
+      pointsAwarded = 1;
+      if (!raw.forceAllowDuplicateFollow) {
+        store.acceptedUsers.add(userKey);
+      }
+      if (prev < selectedMajor.quota && next >= selectedMajor.quota) {
+        quotaReachedMajorId = selectedMajor.id;
+      }
+    } else {
+      stats.totalRejected += 1;
+      pointsAwarded = 0;
+      const styles: RejectionStyle[] = [
+        "kick",
+        "cage",
+        "ufo",
+        "ojol",
+        "ambulance",
+        "cannon",
+        "gurubk",
+        "lightning",
+        "kinton",
+      ];
+      if (raw.forceRejectionStyle && styles.includes(raw.forceRejectionStyle)) {
+        rejectionStyle = raw.forceRejectionStyle;
+      } else {
+        rejectionStyle = styles[Math.floor(Math.random() * styles.length)];
+      }
     }
   } else if (type === "gift") {
     isVip = true;

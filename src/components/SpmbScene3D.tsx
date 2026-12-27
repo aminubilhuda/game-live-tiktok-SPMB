@@ -148,10 +148,15 @@ interface FollowParader {
   texturesToDispose: THREE.Texture[];
   laneOffset: number;
   x: number;
+  y: number;
   z: number;
   walkPhase: number;
   wavePhase: number;
   transformed: boolean;
+  yeeted: boolean;
+  yeetVx: number;
+  yeetVy: number;
+  yeetVz: number;
   speed: number;
   waveLeft: boolean;
 }
@@ -1923,11 +1928,12 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
         scene.add(parts.root);
 
-        const resolvedDecision: RegistrationDecision = isVip
-          ? "accepted"
-          : !matchedMajor
-            ? "rejected"
-            : event.decision ?? "accepted";
+        const resolvedDecision: RegistrationDecision =
+          event.type === "gift"
+            ? "accepted"
+            : !matchedMajor && event.type !== "follow"
+              ? "rejected"
+              : event.decision ?? "accepted";
         const resolvedStyle: RejectionStyle = event.rejectionStyle ?? "kick";
         const assignedOfficerIdx =
           typeof event.officerIndex === "number"
@@ -3368,10 +3374,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               texturesToDispose: pTextures,
               laneOffset,
               x: startX,
+              y: 0,
               z: startZ,
               walkPhase: Math.random() * Math.PI * 2,
               wavePhase: Math.random() * Math.PI * 2,
               transformed: false,
+              yeeted: false,
+              yeetVx: 0,
+              yeetVy: 0,
+              yeetVz: 0,
               speed: paceSpeed,
               waveLeft: laneOffset < 0,
             });
@@ -3397,6 +3408,31 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         // Advance every active waving follower along the golden carpet & smoothly past the desk!
         for (let i = runtime.followParaders.length - 1; i >= 0; i--) {
           const fp = runtime.followParaders[i];
+
+          if (fp.yeeted) {
+            // Rejected follower in the parade gets hilariously launched spinning into the sky!
+            fp.yeetVy -= 7.8 * dt;
+            fp.x += fp.yeetVx * dt;
+            fp.y += fp.yeetVy * dt;
+            fp.z += fp.yeetVz * dt;
+            fp.parts.root.position.set(fp.x, fp.y, fp.z);
+            fp.parts.bodyGroup.rotation.x += 13 * dt;
+            fp.parts.bodyGroup.rotation.y += 16 * dt;
+            fp.parts.bodyGroup.rotation.z += 11 * dt;
+            const shrink = Math.max(0.08, 1 - Math.max(0, fp.y - 3.5) / 11);
+            fp.parts.root.scale.setScalar(shrink);
+            if (fp.y > 14.5 || fp.y < -1.5) {
+              scene.remove(fp.parts.root);
+              disposeTextures(fp.texturesToDispose);
+              runtime.followParaders.splice(i, 1);
+              emitStageSnapshot(
+                runtime.active?.event ?? null,
+                runtime.active ? "approaching" : "idle"
+              );
+            }
+            continue;
+          }
+
           fp.z -= fp.speed * dt;
           fp.walkPhase += dt * (fp.speed * 3.1);
           fp.wavePhase += dt * 11.5;
@@ -3445,11 +3481,22 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             fp.parts.auraRing.rotation.z = elapsed * 3.8 + i;
           }
 
-          // Instant sparkle & Putih Abu-Abu uniform transform right as they wave past the desk!
+          // Passing the Officer desk: accepted -> Putih Abu-Abu sparkle; rejected -> hilarious sky launch!
           if (!fp.transformed && fp.z <= 1.25) {
             fp.transformed = true;
-            fp.parts.transformToPutihAbuAbu();
-            spawnSparkles(fp.x, 1.15, fp.z, true);
+            if (fp.event.decision === "rejected") {
+              fp.yeeted = true;
+              fp.parts.setExpression("panic");
+              fp.yeetVx = 2.6 + Math.random() * 1.6;
+              fp.yeetVy = 12.6 + Math.random() * 2.2;
+              fp.yeetVz = -2.6;
+              spawnPowAndPapers(fp.x, 1.35, fp.z);
+              runtime.cameraShake = Math.max(runtime.cameraShake, 0.24);
+              onKickRef.current?.();
+            } else {
+              fp.parts.transformToPutihAbuAbu();
+              spawnSparkles(fp.x, 1.15, fp.z, true);
+            }
           }
 
           // Smooth shrink-out deep in courtyard & full texture disposal (zero memory leak!)
@@ -4174,6 +4221,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             if (readyToExecute) {
               if (act.decision === "rejected") {
                 runtime.acceptStreak = 0;
+                runtime.followVipActive =
+                  runtime.followParaders.length > 0 ||
+                  runtime.followParadeQueue.length > 0;
                 act.parts.setExpression("panic");
                 runtime.officerState = "slam_button";
                 runtime.officerTimer = 0;

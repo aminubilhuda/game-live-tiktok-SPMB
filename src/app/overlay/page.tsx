@@ -264,7 +264,22 @@ export default function OverlayPage() {
         : null;
 
     if (event.type === "follow") {
-      const followReply = `Terima kasih Kak ${cleanName} sudah follow!`;
+      let followReply = `Terima kasih Kak ${cleanName} sudah follow!`;
+      if (event.decision === "rejected") {
+        const exitTail: Record<string, string> = {
+          cage: "tapi berkasmu belum rapi nih! Masuk kurungan bentar dulu ya!",
+          ufo: "tapi alien duluan yang jemput tuh! Jalan-jalan naik UFO dulu ya!",
+          ojol: "tapi belum lolos kali ini! Pulang dulu naik Abang Ojol ya!",
+          ambulance: "jangan pingsan ya pas belum lolos! Ikut ambulans dulu!",
+          cannon: "tapi belum cocok kali ini! Meluncur dulu pakai meriam ya!",
+          gurubk: "eh bajumu masih berantakan tuh! Awas dikejar Guru BK bawa sapu lidi!",
+          lightning: "tapi awan mendung di atas kepalamu tuh! Awas kesamber petir gosong!",
+          kinton: "tapi belum lolos kali ini, naik Awan Kinton dulu ya!",
+          kick: "tapi berkasnya kurang rapi nih! Meluncur ke langit dulu ya!",
+        };
+        const tail = exitTail[event.rejectionStyle || "kick"] || exitTail.kick;
+        followReply = `Terima kasih Kak ${cleanName} sudah follow, ${tail}`;
+      }
       const followChunks = audioFlagsRef.current.tts
         ? ttsEngine.prefetchReplyAudio(followReply, gender)
         : null;

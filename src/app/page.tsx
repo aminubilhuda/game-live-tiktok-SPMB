@@ -424,9 +424,24 @@ export default function StudioControlPage() {
       ttsRef.current &&
       (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
 
-    // Follow stays clean & direct: simple thank-you line only, zero AI quota spent!
+    // Follow stays clean & direct (zero AI quota spent!), and matches exit when rejected!
     if (event.type === "follow") {
-      const followReply = `Terima kasih Kak ${cleanName} sudah follow!`;
+      let followReply = `Terima kasih Kak ${cleanName} sudah follow!`;
+      if (event.decision === "rejected") {
+        const exitTail: Record<string, string> = {
+          cage: "tapi berkasmu belum rapi nih! Masuk kurungan bentar dulu ya!",
+          ufo: "tapi alien duluan yang jemput tuh! Jalan-jalan naik UFO dulu ya!",
+          ojol: "tapi belum lolos kali ini! Pulang dulu naik Abang Ojol ya!",
+          ambulance: "jangan pingsan ya pas belum lolos! Ikut ambulans dulu!",
+          cannon: "tapi belum cocok kali ini! Meluncur dulu pakai meriam ya!",
+          gurubk: "eh bajumu masih berantakan tuh! Awas dikejar Guru BK bawa sapu lidi!",
+          lightning: "tapi awan mendung di atas kepalamu tuh! Awas kesamber petir gosong!",
+          kinton: "tapi belum lolos kali ini, naik Awan Kinton dulu ya!",
+          kick: "tapi berkasnya kurang rapi nih! Meluncur ke langit dulu ya!",
+        };
+        const tail = exitTail[event.rejectionStyle || "kick"] || exitTail.kick;
+        followReply = `Terima kasih Kak ${cleanName} sudah follow, ${tail}`;
+      }
       const followChunks = shouldSpeak
         ? ttsEngine.prefetchReplyAudio(followReply, gender)
         : null;
@@ -2096,7 +2111,9 @@ export default function StudioControlPage() {
                           evt.type === "gift"
                             ? "bg-amber-400 text-stone-950"
                             : evt.type === "follow"
-                              ? "bg-yellow-400/25 text-amber-300"
+                              ? evt.decision === "rejected"
+                                ? "bg-rose-600 text-white"
+                                : "bg-yellow-400/25 text-amber-300"
                               : evt.type === "like"
                                 ? "bg-rose-500/20 text-rose-300"
                                 : evt.majorCode && evt.decision === "rejected"
@@ -2113,7 +2130,27 @@ export default function StudioControlPage() {
                               ? `🌹 GIFT ${evt.majorCode ?? ""} +${evt.pointsAwarded || 1}`
                               : `GIFT 🏆 ${evt.majorCode ?? ""} +${evt.pointsAwarded || 2}`
                           : evt.type === "follow"
-                            ? `PRESTASI ★ ${evt.majorCode ?? ""}`
+                            ? evt.decision === "rejected"
+                              ? `FOLLOW • ${
+                                  evt.rejectionStyle === "cage"
+                                    ? "📦 KURUNGAN"
+                                    : evt.rejectionStyle === "ufo"
+                                      ? "🛸 UFO"
+                                      : evt.rejectionStyle === "ojol"
+                                        ? "🏍️ OJOL"
+                                        : evt.rejectionStyle === "ambulance"
+                                          ? "🚑 AMBULANS"
+                                          : evt.rejectionStyle === "cannon"
+                                            ? "💥 MERIAM"
+                                            : evt.rejectionStyle === "gurubk"
+                                              ? "🧹 GURU BK"
+                                              : evt.rejectionStyle === "lightning"
+                                                ? "⚡ PETIR"
+                                                : evt.rejectionStyle === "kinton"
+                                                  ? "☁️ KINTON"
+                                                  : "🚀 KELUAR"
+                                }`
+                              : `PRESTASI ★ ${evt.majorCode ?? ""}`
                             : evt.type === "like"
                               ? `❤️ +${evt.likeCount ?? 1}`
                               : evt.majorCode && evt.decision === "rejected"
