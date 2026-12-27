@@ -308,6 +308,15 @@ export function OverlayHud({
                 </div>
               </div>
 
+              {/* Open Follow Parade Banner Pill (shows live waving marchers on golden carpet!) */}
+              {(stage.followParadeCount ?? 0) > 0 && (
+                <div className="animate-vip-banner inline-flex self-start items-center gap-[10px] rounded-[16px] border-2 border-amber-300/85 bg-gradient-to-r from-amber-500/95 via-yellow-400/95 to-amber-400/95 px-[16px] py-[7px] text-stone-950 shadow-xl">
+                  <span className="text-[19px] font-black tracking-tight">
+                    ⭐ JALUR PRESTASI TERBUKA • {stage.followParadeCount} berjalan di karpet!
+                  </span>
+                </div>
+              )}
+
               {/* Custom Official Registration Website Badge (Hidden automatically in TikTok Safe Mode!) */}
               {!safeMode && config.schoolWebsite && (
                 <div className="inline-flex self-start items-center gap-[10px] rounded-[16px] border-2 border-amber-300/75 bg-sky-950/90 px-[14px] py-[8px] backdrop-blur-md shadow-xl">

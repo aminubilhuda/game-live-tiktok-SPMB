@@ -147,6 +147,7 @@ export default function StudioControlPage() {
   );
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFollowSfxAtRef = useRef(0);
 
   // Settings modal draft form + AI test state
   const [draftConfig, setDraftConfig] = useState<SchoolConfig | null>(null);
@@ -304,8 +305,13 @@ export default function StudioControlPage() {
     if (sfxRef.current) {
       if (event.type === "comment") audioEngine.playCommentPop();
       else if (event.type === "like") audioEngine.playLikeSparkle();
-      else if (event.type === "follow") audioEngine.playStampChime();
-      else if (event.type === "gift") audioEngine.playGiftFanfare();
+      else if (event.type === "follow") {
+        const now = Date.now();
+        if (now - lastFollowSfxAtRef.current >= 900) {
+          lastFollowSfxAtRef.current = now;
+          audioEngine.playStampChime();
+        }
+      } else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
   }, []);
 
@@ -418,7 +424,7 @@ export default function StudioControlPage() {
       ttsRef.current &&
       (Boolean(event.majorId) || event.isVip || readUnmatchedRef.current);
 
-    // Follow VIP stays clean & direct: simple thank-you line only, zero AI quota spent!
+    // Follow stays clean & direct: simple thank-you line only, zero AI quota spent!
     if (event.type === "follow") {
       const followReply = `Terima kasih Kak ${cleanName} sudah follow!`;
       const followChunks = shouldSpeak
@@ -573,6 +579,26 @@ export default function StudioControlPage() {
     if (!sfxRef.current) return;
     audioEngine.playFollowVipShow();
   }, []);
+
+  const handleFollowParadeSpeak = useCallback(
+    (names: string[], remaining: number) => {
+      if (sfxRef.current) {
+        audioEngine.playStampChime();
+      }
+      if (!ttsRef.current || adminSpeakingRef.current || stageStatusRef.current !== "idle") {
+        return;
+      }
+      const picked = names.slice(0, 3);
+      if (picked.length === 0) return;
+      const extra = Math.max(0, remaining - picked.length);
+      const line =
+        extra > 0
+          ? `Jalur prestasi terbuka! Terima kasih Kak ${picked.join(", ")} dan teman-teman yang sedang berjalan di karpet sudah follow!`
+          : `Jalur prestasi terbuka! Terima kasih Kak ${picked.join(", ")} sudah follow!`;
+      ttsEngine.enqueueText(line, 2, false, "female");
+    },
+    []
+  );
 
   const handleGuruBkChase = useCallback(() => {
     if (!sfxRef.current) return;
@@ -1866,6 +1892,7 @@ export default function StudioControlPage() {
               onFirework={handleFirework}
               onRedCarpetStart={handleRedCarpetStart}
               onFollowVipStart={handleFollowVipStart}
+              onFollowParadeSpeak={handleFollowParadeSpeak}
               onStageChange={setStage}
               className="h-full w-full"
             />

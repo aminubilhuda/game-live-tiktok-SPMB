@@ -52,6 +52,7 @@ export default function OverlayPage() {
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>("auto");
   const vipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFollowSfxAtRef = useRef(0);
   const aiPromisesRef = useRef<Map<string, PreparedOverlayDialog>>(
     new Map()
   );
@@ -116,8 +117,13 @@ export default function OverlayPage() {
     if (audioFlagsRef.current.sfx) {
       if (event.type === "comment") audioEngine.playCommentPop();
       else if (event.type === "like") audioEngine.playLikeSparkle();
-      else if (event.type === "follow") audioEngine.playStampChime();
-      else if (event.type === "gift") audioEngine.playGiftFanfare();
+      else if (event.type === "follow") {
+        const now = Date.now();
+        if (now - lastFollowSfxAtRef.current >= 900) {
+          lastFollowSfxAtRef.current = now;
+          audioEngine.playStampChime();
+        }
+      } else if (event.type === "gift") audioEngine.playGiftFanfare();
     }
   }, []);
 

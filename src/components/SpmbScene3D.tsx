@@ -82,6 +82,7 @@ export interface StageStatusSnapshot {
   acceptStreak: number;
   redCarpetActive?: boolean;
   followVipActive?: boolean;
+  followParadeCount?: number;
   helicopterActive?: boolean;
   smallGiftActive?: boolean;
 }
@@ -124,6 +125,7 @@ interface SpmbScene3DProps {
   onFirework?: () => void;
   onRedCarpetStart?: (event: SpmbEvent) => void;
   onFollowVipStart?: (event: SpmbEvent) => void;
+  onFollowParadeSpeak?: (names: string[], remaining: number) => void;
   onStageChange?: (snapshot: StageStatusSnapshot) => void;
   className?: string;
 }
@@ -137,6 +139,22 @@ const STUDENT_DESK_POS = new THREE.Vector3(-0.78, 0, 1.55);
 const STUDENT_SPAWN_Z = 8.4;
 const MAX_PENDING_QUEUE = 12;
 const MAX_CROWD_SIZE = 14;
+const MAX_FOLLOW_PARADE_QUEUE = 600;
+const MAX_ACTIVE_PARADERS = 10;
+
+interface FollowParader {
+  event: SpmbEvent;
+  parts: ChibiStudentParts;
+  texturesToDispose: THREE.Texture[];
+  laneOffset: number;
+  x: number;
+  z: number;
+  walkPhase: number;
+  wavePhase: number;
+  transformed: boolean;
+  speed: number;
+  waveLeft: boolean;
+}
 
 const CROWD_SLOTS: Array<[number, number]> = [
   [-1.35, -2.55],
@@ -359,6 +377,13 @@ interface SceneRuntime {
   followVipFade: number;
   followVipTime: number;
   fountainCooldown: number;
+  followParadeQueue: SpmbEvent[];
+  followParaders: FollowParader[];
+  followParadeSpawnCd: number;
+  followParadeRowToggle: number;
+  followParadeRecentNames: string[];
+  followParadeSpeakCd: number;
+  followParadeWasActive: boolean;
   fireworkRockets: FireworkRocket[];
   fireworkFlashes: FireworkFlash[];
   fireworkSparks: FireworkSpark[];
@@ -433,6 +458,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onFirework,
       onRedCarpetStart,
       onFollowVipStart,
+      onFollowParadeSpeak,
       onStageChange,
       className,
     },
@@ -463,6 +489,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     const onFireworkRef = useRef(onFirework);
     const onRedCarpetStartRef = useRef(onRedCarpetStart);
     const onFollowVipStartRef = useRef(onFollowVipStart);
+    const onFollowParadeSpeakRef = useRef(onFollowParadeSpeak);
     const onStageChangeRef = useRef(onStageChange);
 
     useEffect(() => {
@@ -495,6 +522,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onFireworkRef.current = onFirework;
       onRedCarpetStartRef.current = onRedCarpetStart;
       onFollowVipStartRef.current = onFollowVipStart;
+      onFollowParadeSpeakRef.current = onFollowParadeSpeak;
       onStageChangeRef.current = onStageChange;
     }, [
       onApplicantAppear,
@@ -518,6 +546,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       onFirework,
       onRedCarpetStart,
       onFollowVipStart,
+      onFollowParadeSpeak,
       onStageChange,
     ]);
 
@@ -1118,6 +1147,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           acceptStreak: rt.acceptStreak,
           redCarpetActive: rt.redCarpetActive,
           followVipActive: rt.followVipActive,
+          followParadeCount:
+            rt.followParaders.length + rt.followParadeQueue.length,
           helicopterActive: rt.helicopterActive,
           smallGiftActive: rt.smallGiftActive,
         });
@@ -2137,6 +2168,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         followVipFade: 0,
         followVipTime: 0,
         fountainCooldown: 0,
+        followParadeQueue: [],
+        followParaders: [],
+        followParadeSpawnCd: 0,
+        followParadeRowToggle: 0,
+        followParadeRecentNames: [],
+        followParadeSpeakCd: 0,
+        followParadeWasActive: false,
         fireworkRockets,
         fireworkFlashes,
         fireworkSparks,
@@ -2323,6 +2361,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           runtime.followVipProgress = 0;
           runtime.followVipFade = 0;
           runtime.followVipRig.group.visible = false;
+          runtime.followParadeQueue.length = 0;
+          while (runtime.followParaders.length > 0) {
+            const fp = runtime.followParaders.pop();
+            if (fp) {
+              scene.remove(fp.parts.root);
+              disposeTextures(fp.texturesToDispose);
+            }
+          }
+          runtime.followParadeSpawnCd = 0;
+          runtime.followParadeRecentNames.length = 0;
+          runtime.followParadeSpeakCd = 0;
+          runtime.followParadeWasActive = false;
           runtime.fireworkCameraTimer = 0;
           runtime.fireworkTwilightTimer = 0;
           runtime.recentViewers.length = 0;
@@ -2365,9 +2415,72 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           // Every comment (matched major OR general banter/question!) spawns a 3D character!
           if (!event.majorId && !event.comment) return;
 
-          if (event.isVip) {
-            // VIP jumps right to the front of pending queue!
-            pendingEvents.unshift(event);
+          if (event.type === "follow") {
+            // === OPEN WAVING FOLLOW PARADE LANE WHEN MULTIPLE FOLLOWS ARRIVE! ===
+            // - 1 lone follow -> normal quick walk to desk + thank-you.
+            // - 2+ follows close together (up to 500+ burst!) -> IMMEDIATELY open the golden
+            //   JALUR PRESTASI carpet so EVERY follower marches in staggered 2-file order
+            //   waving happily with their real TikTok avatar & name, without clogging comments/gifts!
+            const hasActiveFollow = runtime.active?.event.type === "follow";
+            const hasQueuedFollow = pendingEvents.some((p) => p.type === "follow");
+            const paradeAlreadyOpen =
+              runtime.followParadeQueue.length > 0 || runtime.followParaders.length > 0;
+
+            if (paradeAlreadyOpen || hasActiveFollow || hasQueuedFollow) {
+              // Preserve 100% FIFO order: move any waiting follows from pendingEvents into parade queue first!
+              if (hasQueuedFollow) {
+                for (let idx = 0; idx < pendingEvents.length; ) {
+                  if (pendingEvents[idx].type === "follow") {
+                    const [moved] = pendingEvents.splice(idx, 1);
+                    if (runtime.followParadeQueue.length < MAX_FOLLOW_PARADE_QUEUE) {
+                      runtime.followParadeQueue.push(moved);
+                    }
+                  } else {
+                    idx += 1;
+                  }
+                }
+              }
+              if (runtime.followParadeQueue.length < MAX_FOLLOW_PARADE_QUEUE) {
+                runtime.followParadeQueue.push(event);
+              }
+              if (!runtime.redCarpetActive && !runtime.helicopterActive) {
+                runtime.followVipActive = true;
+                runtime.followVipRig.group.visible = true;
+              }
+              emitStageSnapshot(
+                runtime.active?.event ?? null,
+                runtime.active ? "approaching" : "idle"
+              );
+              return;
+            }
+
+            // Single lone follow: place right after waiting gifts (never jumping ahead of a Gift!)
+            let insertAt = 0;
+            while (
+              insertAt < pendingEvents.length &&
+              (pendingEvents[insertAt].type === "gift" ||
+                pendingEvents[insertAt].type === "follow")
+            ) {
+              insertAt += 1;
+            }
+            pendingEvents.splice(insertAt, 0, event);
+          } else if (event.isVip) {
+            // === GIFT PRIORITY: gifts always go BEFORE follows & comments! ===
+            // Bigger gifts first (helikopter > karpet > mawar), same tier = first come first served.
+            const rank = (e: SpmbEvent) =>
+              e.type !== "gift"
+                ? 0
+                : e.giftTier === "whale"
+                  ? 3
+                  : e.giftTier === "medium"
+                    ? 2
+                    : 1;
+            const myRank = rank(event);
+            let insertAt = 0;
+            while (insertAt < pendingEvents.length && rank(pendingEvents[insertAt]) >= myRank) {
+              insertAt += 1;
+            }
+            pendingEvents.splice(insertAt, 0, event);
           } else {
             // 1 account can never stack duplicate 3D characters at the desk or in the queue!
             const uid = (event.uniqueId || "").toLowerCase();
@@ -2390,7 +2503,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             }
 
             if (pendingEvents.length >= MAX_PENDING_QUEUE) {
-              pendingEvents.shift();
+              // Never drop a waiting gift: remove the oldest non-gift instead
+              const dropIdx = pendingEvents.findIndex((p) => p.type !== "gift");
+              pendingEvents.splice(dropIdx >= 0 ? dropIdx : 0, 1);
             }
             pendingEvents.push(event);
           }
@@ -2472,13 +2587,18 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
         const act = runtime.active;
         let simDt = rawDt;
-        idleDuration = act ? 0 : idleDuration + rawDt;
+        const hasParadeNow =
+          runtime.followParaders.length > 0 || runtime.followParadeQueue.length > 0;
+        idleDuration = act || hasParadeNow ? 0 : idleDuration + rawDt;
 
         // === DYNAMIC CINEMATIC CAMERA TARGETS (ANTI-STATIC LIVE PATROL WHEN IDLE!) ===
         // After 5s of quiet chat, smoothly orbit/glide across the sunny plaza, flag & officer desk
         // so TikTok LIVE never flags the stream as a static/frozen frame!
         const patrolBlend =
-          !act && runtime.cameraPreset === "auto" && runtime.fireworkCameraTimer <= 0
+          !act &&
+          !hasParadeNow &&
+          runtime.cameraPreset === "auto" &&
+          runtime.fireworkCameraTimer <= 0
             ? Math.min(1, Math.max(0, (idleDuration - 5.0) / 3.5))
             : 0;
         const patrolPhase = elapsed * 0.28;
@@ -2499,6 +2619,19 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         let desiredFov = IDLE_FOV + patrolBlend * 4;
         let dutchRoll = 0;
         let camSpeed = patrolBlend > 0.05 ? 2.4 : 4.8;
+
+        // Open wide celebratory view of the golden Follow Parade carpet whenever followers are marching & desk is free!
+        if (
+          !act &&
+          hasParadeNow &&
+          runtime.cameraPreset === "auto" &&
+          runtime.fireworkCameraTimer <= 0
+        ) {
+          desiredCamPos.set(-3.45, 3.05, 6.85);
+          desiredLookAt.set(-0.75, 1.4, 1.55);
+          desiredFov = 54;
+          camSpeed = 4.2;
+        }
 
         // When manual `🎆 Api 3D` Fireworks Show plays while idle, tilt up into the pure midnight sky above the school!
         if (!act && runtime.fireworkCameraTimer > 0 && runtime.cameraPreset === "auto") {
@@ -3148,6 +3281,225 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
         }
 
+        // === CONTINUOUS 3D WAVING FOLLOW PARADE ("JALAN BERJAJAR DI KARPET PRESTASI") ===
+        const giftRunwayBusy =
+          runtime.redCarpetActive ||
+          runtime.helicopterActive ||
+          act?.phase === "red_carpet_parade" ||
+          act?.phase === "helicopter_landing";
+
+        if (runtime.followParadeSpawnCd > 0) {
+          runtime.followParadeSpawnCd = Math.max(0, runtime.followParadeSpawnCd - dt);
+        }
+        if (runtime.followParadeSpeakCd > 0) {
+          runtime.followParadeSpeakCd = Math.max(0, runtime.followParadeSpeakCd - rawDt);
+        }
+
+        // Keep golden carpet open automatically while parade runs (yields cleanly to Gift Red Carpet / Helicopter!)
+        if (
+          !giftRunwayBusy &&
+          (runtime.followParadeQueue.length > 0 || runtime.followParaders.length > 0)
+        ) {
+          runtime.followVipActive = true;
+        }
+
+        // Spawn next follower from FIFO parade queue in neat staggered 2-file formation!
+        if (
+          !runtime.paused &&
+          !giftRunwayBusy &&
+          runtime.followParadeQueue.length > 0 &&
+          runtime.followParaders.length < MAX_ACTIVE_PARADERS &&
+          runtime.followParadeSpawnCd <= 0
+        ) {
+          const newest = runtime.followParaders[runtime.followParaders.length - 1];
+          const spacingClear = !newest || newest.z < 7.25;
+          if (spacingClear) {
+            const fEvent = runtime.followParadeQueue.shift()!;
+            const cfgNow = configRef.current;
+            const mIdx = fEvent.majorId
+              ? cfgNow.majors.findIndex((m) => m.id === fEvent.majorId)
+              : -1;
+            const matchedM = mIdx >= 0 ? cfgNow.majors[mIdx] : null;
+            const seed = runtime.entitySeed++;
+            const outfitCol =
+              matchedM?.color ??
+              GUEST_OUTFIT_COLORS[seed % GUEST_OUTFIT_COLORS.length];
+            const badgeCode = matchedM?.code ?? "PRESTASI";
+
+            const pParts = createChibiStudentMesh(outfitCol, true, toonMap, seed, false);
+            const laneOffset = runtime.followParadeRowToggle % 2 === 0 ? -0.36 : 0.36;
+            runtime.followParadeRowToggle += 1;
+
+            const startX = STUDENT_DESK_POS.x + laneOffset;
+            const startZ = 8.35;
+            pParts.root.position.set(startX, 0, startZ);
+            pParts.root.rotation.y = Math.PI;
+            pParts.setExpression("happy");
+
+            const pTextures: THREE.Texture[] = [];
+            const pNameTex = createNametagTexture(
+              fEvent.nickname || fEvent.uniqueId,
+              badgeCode,
+              outfitCol,
+              true,
+              fEvent.avatarUrl
+            );
+            pTextures.push(pNameTex);
+            const pNameSprite = new THREE.Sprite(
+              new THREE.SpriteMaterial({
+                map: pNameTex,
+                transparent: true,
+                depthTest: false,
+              })
+            );
+            pNameSprite.scale.set(1.06, 0.62, 1);
+            pNameSprite.position.set(0, 2.02, 0);
+            pNameSprite.renderOrder = 7;
+            pParts.root.add(pNameSprite);
+            scene.add(pParts.root);
+
+            const qLen = runtime.followParadeQueue.length;
+            const paceSpeed = qLen > 30 ? 4.55 : qLen > 8 ? 3.85 : 3.25;
+            runtime.followParadeSpawnCd = qLen > 30 ? 0.24 : qLen > 8 ? 0.34 : 0.46;
+
+            runtime.followParaders.push({
+              event: fEvent,
+              parts: pParts,
+              texturesToDispose: pTextures,
+              laneOffset,
+              x: startX,
+              z: startZ,
+              walkPhase: Math.random() * Math.PI * 2,
+              wavePhase: Math.random() * Math.PI * 2,
+              transformed: false,
+              speed: paceSpeed,
+              waveLeft: laneOffset < 0,
+            });
+
+            const cleanNick = (fEvent.nickname || fEvent.uniqueId)
+              .replace(/[@_]+/g, " ")
+              .trim()
+              .slice(0, 20);
+            if (cleanNick) {
+              runtime.followParadeRecentNames.push(cleanNick);
+              if (runtime.followParadeRecentNames.length > 20) {
+                runtime.followParadeRecentNames.shift();
+              }
+            }
+            runtime.followParadeWasActive = true;
+            emitStageSnapshot(
+              runtime.active?.event ?? null,
+              runtime.active ? "approaching" : "idle"
+            );
+          }
+        }
+
+        // Advance every active waving follower along the golden carpet & smoothly past the desk!
+        for (let i = runtime.followParaders.length - 1; i >= 0; i--) {
+          const fp = runtime.followParaders[i];
+          fp.z -= fp.speed * dt;
+          fp.walkPhase += dt * (fp.speed * 3.1);
+          fp.wavePhase += dt * 11.5;
+
+          // Compute clean curved path: straight on golden carpet -> curves left around desk & any commenter -> enters courtyard!
+          let targetX = STUDENT_DESK_POS.x + fp.laneOffset;
+          if (fp.z < 3.05 && fp.z > -2.35) {
+            // Smooth bell-curve detour around the left of desk (x ~ -2.08) so ZERO clipping with desk or active applicant!
+            const curveP = (3.05 - fp.z) / 5.4;
+            const detour = Math.sin(Math.min(1, Math.max(0, curveP)) * Math.PI);
+            targetX = THREE.MathUtils.lerp(
+              STUDENT_DESK_POS.x + fp.laneOffset,
+              -2.12 + fp.laneOffset * 0.48,
+              detour
+            );
+          } else if (fp.z <= -2.35) {
+            targetX = -1.25 + fp.laneOffset * 0.75;
+          }
+
+          const prevX = fp.x;
+          fp.x = THREE.MathUtils.lerp(fp.x, targetX, Math.min(1, dt * 6.5));
+          fp.parts.root.position.set(fp.x, 0, fp.z);
+
+          // Face smoothly along movement direction with slight joyful turn toward camera!
+          const vx = fp.x - prevX;
+          const vz = -fp.speed * dt;
+          const moveYaw = Math.atan2(vx, vz);
+          fp.parts.root.rotation.y = moveYaw;
+
+          // Joyful bouncy march + energetic waving hand + spinning golden aura ring!
+          const swing = Math.sin(fp.walkPhase) * 0.58;
+          fp.parts.leftLeg.rotation.x = swing;
+          fp.parts.rightLeg.rotation.x = -swing;
+          fp.parts.bodyGroup.position.y = Math.abs(Math.sin(fp.walkPhase)) * 0.16;
+          fp.parts.head.rotation.y =
+            (fp.waveLeft ? -0.22 : 0.22) + Math.sin(fp.wavePhase * 0.45) * 0.14;
+
+          if (fp.waveLeft) {
+            fp.parts.leftArm.rotation.set(-0.2, 0, 2.45 + Math.sin(fp.wavePhase) * 0.42);
+            fp.parts.rightArm.rotation.set(swing * 0.45, 0, -0.22);
+          } else {
+            fp.parts.rightArm.rotation.set(-0.2, 0, -2.45 - Math.sin(fp.wavePhase) * 0.42);
+            fp.parts.leftArm.rotation.set(-swing * 0.45, 0, 0.22);
+          }
+          if (fp.parts.auraRing) {
+            fp.parts.auraRing.rotation.z = elapsed * 3.8 + i;
+          }
+
+          // Instant sparkle & Putih Abu-Abu uniform transform right as they wave past the desk!
+          if (!fp.transformed && fp.z <= 1.25) {
+            fp.transformed = true;
+            fp.parts.transformToPutihAbuAbu();
+            spawnSparkles(fp.x, 1.15, fp.z, true);
+          }
+
+          // Smooth shrink-out deep in courtyard & full texture disposal (zero memory leak!)
+          if (fp.z < -4.4) {
+            const remain = Math.max(0.02, (fp.z + 5.35) / 0.95);
+            fp.parts.root.scale.setScalar(remain);
+          }
+          if (fp.z <= -5.35) {
+            scene.remove(fp.parts.root);
+            disposeTextures(fp.texturesToDispose);
+            runtime.followParaders.splice(i, 1);
+            emitStageSnapshot(
+              runtime.active?.event ?? null,
+              runtime.active ? "approaching" : "idle"
+            );
+          }
+        }
+
+        // Throttled friendly group thank-you TTS while followers parade across the carpet!
+        if (
+          !act &&
+          !runtime.paused &&
+          runtime.followParadeSpeakCd <= 0 &&
+          runtime.followParadeRecentNames.length > 0 &&
+          (runtime.followParadeRecentNames.length >= 2 ||
+            runtime.followParadeQueue.length === 0)
+        ) {
+          const namesBatch = runtime.followParadeRecentNames.splice(0, 4);
+          const remainingCount =
+            runtime.followParadeQueue.length + runtime.followParaders.length;
+          runtime.followParadeSpeakCd = 6.2;
+          onFollowParadeSpeakRef.current?.(namesBatch, remainingCount);
+        }
+
+        // Roll up golden carpet cleanly once the final parader finishes!
+        if (
+          runtime.followParadeWasActive &&
+          runtime.followParaders.length === 0 &&
+          runtime.followParadeQueue.length === 0
+        ) {
+          runtime.followParadeWasActive = false;
+          if (!act || act.event.type !== "follow") {
+            runtime.followVipActive = false;
+          }
+          emitStageSnapshot(
+            runtime.active?.event ?? null,
+            runtime.active ? "approaching" : "idle"
+          );
+        }
+
         // === ANIMATE RED CARPET GALA, VELVET STANCHIONS, CHEERING CROWD, SPOTLIGHTS & FLASHES ===
         if (runtime.redCarpetActive || runtime.redCarpetFade > 0.005) {
           const rig = runtime.redCarpetRig;
@@ -3385,18 +3737,25 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         }
 
         if (oState === "idle") {
-          // Expressive anti-static idle life: periodic friendly wave at viewers & laptop check!
+          // Expressive anti-static idle life: enthusiastic double-wave during Follow Parade, or periodic friendly wave & laptop check!
+          const paradeWelcoming = !act && runtime.followParaders.length > 0;
           const idleCycle = elapsed % 9.0;
-          const isWavingHello = !act && idleCycle >= 2.2 && idleCycle <= 4.3;
-          const isCheckingLaptop = !act && idleCycle >= 5.6 && idleCycle <= 7.8;
+          const isWavingHello =
+            paradeWelcoming || (!act && idleCycle >= 2.2 && idleCycle <= 4.3);
+          const isCheckingLaptop =
+            !paradeWelcoming && !act && idleCycle >= 5.6 && idleCycle <= 7.8;
+
+          if (paradeWelcoming) {
+            off.setExpression("excited");
+          }
 
           off.root.position.lerp(OFFICER_HOME, Math.min(1, dt * 9));
           off.root.position.y = swapY;
-          off.root.rotation.set(0, isCheckingLaptop ? -0.22 : 0, 0);
+          off.root.rotation.set(0, isCheckingLaptop ? -0.22 : paradeWelcoming ? -0.18 : 0, 0);
           off.bodyGroup.rotation.set(isCheckingLaptop ? 0.1 : 0, 0, 0);
           off.bodyGroup.position.y =
-            Math.abs(Math.sin(elapsed * (isWavingHello ? 6.5 : 2.6))) *
-            (isWavingHello ? 0.1 : 0.045);
+            Math.abs(Math.sin(elapsed * (paradeWelcoming ? 8.0 : isWavingHello ? 6.5 : 2.6))) *
+            (paradeWelcoming ? 0.16 : isWavingHello ? 0.1 : 0.045);
           off.head.rotation.y = isCheckingLaptop
             ? -0.28 + Math.sin(elapsed * 3.5) * 0.08
             : Math.sin(elapsed * 1.35) * 0.22;
@@ -3404,7 +3763,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             ? 0.14
             : Math.sin(elapsed * 1.8) * 0.06;
 
-          if (isWavingHello) {
+          if (paradeWelcoming) {
+            off.leftArm.rotation.set(-0.2, 0, 2.3 + Math.sin(elapsed * 11.0) * 0.32);
+            off.rightArm.rotation.set(-0.2, 0, -2.3 - Math.cos(elapsed * 11.0) * 0.32);
+          } else if (isWavingHello) {
             off.leftArm.rotation.set(-0.4, 0, 0.18);
             off.rightArm.rotation.set(
               -0.25,
@@ -4030,7 +4392,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
               runtime.active = null;
               runtime.redCarpetActive = false;
-              runtime.followVipActive = false;
+              runtime.followVipActive =
+                runtime.followParaders.length > 0 ||
+                runtime.followParadeQueue.length > 0;
               runtime.helicopterActive = false;
               runtime.smallGiftActive = false;
               runtime.aiReply = null;
