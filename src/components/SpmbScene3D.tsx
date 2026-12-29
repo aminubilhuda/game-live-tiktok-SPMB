@@ -7,6 +7,10 @@ import {
   useRef,
 } from "react";
 import * as THREE from "three";
+import { festival } from "@/lib/festival";
+import type { Wave } from "@/lib/lineup";
+import { createCampus } from "@/lib/campus";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { buildDemoAvatarDataUri } from "@/lib/avatar";
 import {
   getOfficerForLane,
@@ -16,6 +20,7 @@ import {
   createAmbulanceMesh,
   createAlumniBubbleTexture,
   createChibiStudentMesh,
+  createCourtyardTexture,
   createDeskFrontTexture,
   createFireworkFlashTexture,
   createFireworkSparkTexture,
@@ -87,7 +92,14 @@ export interface StageStatusSnapshot {
   smallGiftActive?: boolean;
 }
 
+type PlayWave = (
+  wave: Wave,
+  done: (shown: string[]) => void,
+  greetRow?: (row: number) => Promise<void> | void,
+) => boolean;
 export interface SpmbSceneHandle {
+  playWave: PlayWave;
+  finishRow: (waveId: string) => void;
   triggerEvent: (event: SpmbEvent) => void;
   setActiveAiReply: (eventId: string, reply: string, source: string) => void;
   completeActiveAiReply: (eventId: string) => void;
@@ -137,7 +149,6 @@ interface SpmbScene3DProps {
 const OFFICER_HOME = new THREE.Vector3(0.12, 0, -0.92);
 const STUDENT_DESK_POS = new THREE.Vector3(-0.78, 0, 1.55);
 const STUDENT_SPAWN_Z = 8.4;
-const MAX_PENDING_QUEUE = 12;
 const MAX_CROWD_SIZE = 14;
 const MAX_FOLLOW_PARADE_QUEUE = 600;
 const MAX_ACTIVE_PARADERS = 10;
@@ -470,6 +481,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     ref
   ) {
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const finishRowRef = useRef<string | null>(null);
+    const playRef = useRef<PlayWave | null>(null);
     const runtimeRef = useRef<SceneRuntime | null>(null);
     const configRef = useRef(config);
     const statsRef = useRef(stats);
@@ -556,6 +569,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
     ]);
 
     useImperativeHandle(ref, () => ({
+      finishRow: (id) => { finishRowRef.current = id; },
+      playWave: (wave, done, greetRow) => playRef.current?.(wave, done, greetRow) ?? false,
       triggerEvent: (event: SpmbEvent) => {
         runtimeRef.current?.enqueueEvent(event, configRef.current);
       },
@@ -642,8 +657,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const BASE_ASPECT = 1080 / 1920;
       let fovScale = 1;
       const camera = new THREE.PerspectiveCamera(IDLE_FOV, BASE_ASPECT, 0.2, 120);
-      const idleCamPos = new THREE.Vector3(-3.25, 2.75, 5.95);
-      const idleLookAt = new THREE.Vector3(0.18, 1.35, -0.85);
+      const idleCamPos = new THREE.Vector3(-1.56, 2.24, 6.28);
+      const idleLookAt = new THREE.Vector3(0.14, 1.64, -0.45);
       camera.position.copy(idleCamPos);
       camera.lookAt(idleLookAt);
 
@@ -664,7 +679,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       const toonMap = createToonGradientMap();
 
       // === SUNNY TOON DAYLIGHT ===
-      const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x86efac, 1.25);
+      const hemi = new THREE.HemisphereLight(0xe0f2fe, 0xffe1cc, 1.25);
       scene.add(hemi);
 
       const sun = new THREE.DirectionalLight(0xfffbeb, 1.45);
@@ -674,15 +689,16 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       sun.shadow.mapSize.height = 1024;
       sun.shadow.camera.near = 1;
       sun.shadow.camera.far = 45;
-      const d = 14;
+      const d = 10;
       sun.shadow.camera.left = -d;
       sun.shadow.camera.right = d;
       sun.shadow.camera.top = d;
       sun.shadow.camera.bottom = -d;
-      sun.shadow.bias = -0.0005;
+      sun.shadow.bias = -0.00035;
+      sun.shadow.normalBias = 0.025;
       scene.add(sun);
 
-      const fill = new THREE.DirectionalLight(0xbae6fd, 0.5);
+      const fill = new THREE.DirectionalLight(0xffede0, 0.58);
       fill.position.set(-10, 8, 8);
       scene.add(fill);
 
@@ -718,9 +734,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       scene.add(grass);
 
       // Clean paved school plaza & walkway
+      const paving = createCourtyardTexture();
+      paving.repeat.set(1.6, 4);
+      const walkway = paving.clone();
+      walkway.repeat.set(0.5, 3);
       const plaza = new THREE.Mesh(
         new THREE.BoxGeometry(9.6, 0.14, 24),
-        new THREE.MeshToonMaterial({ color: 0xe2e8f0, gradientMap: toonMap })
+        new THREE.MeshToonMaterial({ color: 0xffefd8, map: paving, gradientMap: toonMap })
       );
       plaza.position.set(0, -0.04, 1.5);
       plaza.receiveShadow = true;
@@ -729,7 +749,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       // Crisp clean sidewalk strip leading up to desk
       const sidewalk = new THREE.Mesh(
         new THREE.BoxGeometry(2.4, 0.18, 14),
-        new THREE.MeshToonMaterial({ color: 0xf1f5f9, gradientMap: toonMap })
+        new THREE.MeshToonMaterial({ color: 0xb2e5dc, map: walkway, gradientMap: toonMap })
       );
       sidewalk.position.set(-0.78, -0.01, 6.2);
       sidewalk.receiveShadow = true;
@@ -737,10 +757,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
 
       // Subtle dashed street center line on right road
       const road = new THREE.Mesh(
-        new THREE.BoxGeometry(5.2, 0.1, 26),
+        new THREE.BoxGeometry(5.2, 0.1, 40),
         new THREE.MeshToonMaterial({ color: 0x64748b, gradientMap: toonMap })
       );
-      road.position.set(-5.8, -0.06, 2);
+      road.position.set(-5.8, -0.06, -2);
       road.receiveShadow = true;
       scene.add(road);
 
@@ -751,55 +771,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         scene.add(dash);
       }
 
-      // === TALL PASTEL SCHOOL BUILDINGS (GREAT SKY-TILT BACKDROP LIKE THE VIDEO!) ===
-      const buildingSpecs: Array<{
-        x: number;
-        z: number;
-        w: number;
-        h: number;
-        d: number;
-        wall: number;
-        win: number;
-      }> = [
-        // Tall pink/coral campus building on right (iconic skyline when camera tilts up on kick!)
-        { x: 6.4, z: -2.2, w: 5.0, h: 14.5, d: 6.2, wall: 0xf5b7b1, win: 0x93c5fd },
-        // Warm cream classroom building behind plaza
-        { x: 0.4, z: -12.6, w: 13.5, h: 7.4, d: 4.5, wall: 0xfef3c7, win: 0x7dd3fc },
-        // Mint pastel lab building on far left
-        { x: -9.5, z: -8.5, w: 5.2, h: 10.2, d: 5.6, wall: 0xb9f6ca, win: 0x60a5fa },
-      ];
-
-      const windowMats: Array<{ mat: THREE.MeshToonMaterial; baseHex: number }> = [];
-      for (const b of buildingSpecs) {
-        const bMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(b.w, b.h, b.d),
-          new THREE.MeshToonMaterial({ color: b.wall, gradientMap: toonMap })
-        );
-        bMesh.position.set(b.x, b.h / 2, b.z);
-        bMesh.receiveShadow = true;
-        scene.add(bMesh);
-
-        // Clean grid of windows on front-facing side (glow warm amber at sunset/night/rain!)
-        const wMat = new THREE.MeshToonMaterial({
-          color: b.win,
-          emissive: 0xfde68a,
-          emissiveIntensity: 0,
-          gradientMap: toonMap,
-        });
-        windowMats.push({ mat: wMat, baseHex: b.win });
-        const cols = Math.max(2, Math.floor(b.w / 1.5));
-        const rows = Math.max(2, Math.floor(b.h / 1.8));
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            const wx = b.x - ((cols - 1) * 1.15) / 2 + c * 1.15;
-            const wy = 1.6 + r * 1.65;
-            if (wy > b.h - 0.9) continue;
-            const win = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.88, 0.1), wMat);
-            win.position.set(wx, wy, b.z + b.d / 2 + 0.02);
-            scene.add(win);
-          }
-        }
-      }
+      const campus = createCampus(scene);
 
       // Clean School Signboard mounted neatly on the back classroom building (ZERO overlap!)
       const initialConfig = configRef.current;
@@ -811,7 +783,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         new THREE.BoxGeometry(7.2, 1.6, 0.18),
         new THREE.MeshBasicMaterial({ map: schoolBoardTex })
       );
-      schoolBoardMesh.position.set(0.4, 6.2, -10.25);
+      schoolBoardMesh.position.set(0.4, 6.2, -9.94);
       scene.add(schoolBoardMesh);
 
       // Waving Indonesian Flag (Merah Putih) standing cleanly in the courtyard background
@@ -958,20 +930,22 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       }
 
       // === CLEAN WOODEN OFFICER VERIFICATION DESK (EXACT REFERENCE STYLE!) ===
+      const campusObjects = new Set(scene.children);
+      campusObjects.delete(campus.shade);
       const deskGroup = new THREE.Group();
       deskGroup.position.set(0.12, 0, 0);
       scene.add(deskGroup);
 
-      const woodMat = new THREE.MeshToonMaterial({ color: 0xa16207, gradientMap: toonMap });
-      const woodTopMat = new THREE.MeshToonMaterial({ color: 0x713f12, gradientMap: toonMap });
+      const woodMat = new THREE.MeshToonMaterial({ color: 0x15525b, gradientMap: toonMap });
+      const woodTopMat = new THREE.MeshToonMaterial({ color: 0xe69851, gradientMap: toonMap });
 
-      const deskBody = new THREE.Mesh(new THREE.BoxGeometry(2.55, 1.02, 0.96), woodMat);
+      const deskBody = new THREE.Mesh(new RoundedBoxGeometry(2.55, 1.02, 0.96, 3, 0.07), woodMat);
       deskBody.position.y = 0.51;
       deskBody.castShadow = true;
       deskBody.receiveShadow = true;
       deskGroup.add(deskBody);
 
-      const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.13, 1.14), woodTopMat);
+      const deskTop = new THREE.Mesh(new RoundedBoxGeometry(2.74, 0.13, 1.14, 3, 0.055), woodTopMat);
       deskTop.position.y = 1.06;
       deskTop.castShadow = true;
       deskGroup.add(deskTop);
@@ -1565,16 +1539,16 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const pillarMat = new THREE.MeshBasicMaterial({
           color: isVip ? 0xfef08a : 0x6ee7b7,
           transparent: true,
-          opacity: 0.55,
-          side: THREE.DoubleSide,
+          opacity: 0,
+          side: THREE.BackSide,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         });
         const pillar = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.58, 0.85, 4.6, 18, 1, true),
+          new THREE.CylinderGeometry(0.72, 0.78, 0.16, 32, 1, true),
           pillarMat
         );
-        pillar.position.y = 2.3;
+        pillar.position.y = 0.1;
         group.add(pillar);
 
         const ringMat = new THREE.MeshBasicMaterial({
@@ -1585,7 +1559,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         });
-        const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.86, 24), ringMat);
+        const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.56, 40), ringMat);
         ringMesh.rotation.x = -Math.PI / 2;
         ringMesh.position.y = 0.08;
         group.add(ringMesh);
@@ -2123,6 +2097,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         onApplicantAppearRef.current?.(event);
       };
 
+      let groupStage: ReturnType<typeof festival> | null = null;
+      let playing: Wave | null = null;
+      let report: ((ids:string[])=>void) | null = null;
+      let visibleTime = 0;
+      const projection = new THREE.Vector3();
       const runtime: SceneRuntime = {
         scene,
         toonMap,
@@ -2294,6 +2273,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           runtime.paused = paused;
         },
         clearEntities: () => {
+          groupStage?.dispose();
+          groupStage=null;
+          playing=null;
+          report=null;
           pendingEvents.length = 0;
           if (runtime.active) {
             scene.remove(runtime.active.parts.root);
@@ -2418,7 +2401,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             spawnLikeBurst(event.likeCount ?? 5);
             return;
           }
-          // Every comment (matched major OR general banter/question!) spawns a 3D character!
+          if (!event.majorId && (playing || runtime.active || pendingEvents.length)) return;
           if (!event.majorId && !event.comment) return;
 
           if (event.type === "follow") {
@@ -2508,11 +2491,6 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               return;
             }
 
-            if (pendingEvents.length >= MAX_PENDING_QUEUE) {
-              // Never drop a waiting gift: remove the oldest non-gift instead
-              const dropIdx = pendingEvents.findIndex((p) => p.type !== "gift");
-              pendingEvents.splice(dropIdx >= 0 ? dropIdx : 0, 1);
-            }
             pendingEvents.push(event);
           }
 
@@ -2548,6 +2526,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       };
 
       runtimeRef.current = runtime;
+      playRef.current = (wave, done, greetRow) => {
+        if (playing || runtime.paused || runtime.active || pendingEvents.length) return false;
+        if (wave.action === "solo") runtime.enqueueEvent(wave.members[0],configRef.current);
+        else groupStage=festival(wave, configRef.current, toonMap, scene, campusObjects, campus.counterTrim, greetRow);
+        playing=wave;
+        visibleTime=0;
+        report=done;
+        return true;
+      };
 
       // === MAIN 60 FPS CINEMATIC ANIMATION LOOP ===
       let animId = 0;
@@ -2559,6 +2546,17 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         animId = requestAnimationFrame(animate);
         const rawDt = Math.min(0.05, (now - prevTime) / 1000);
         prevTime = now;
+        if (groupStage) {
+          const ids=groupStage.render(renderer,runtime.paused ? 0 : rawDt, finishRowRef.current === playing?.id);
+          if(ids){
+            groupStage.dispose();
+            groupStage=null;
+            playing=null;
+            report?.(ids);
+            report=null;
+          }
+          return;
+        }
 
         // Clear Kartu Pelajar popup timer
         if (runtime.acceptedPassTimer > 0) {
@@ -2611,18 +2609,25 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const desiredCamPos = new THREE.Vector3(
           idleCamPos.x +
             Math.sin(elapsed * 0.5) * 0.12 +
-            (0.95 + Math.sin(patrolPhase) * 0.95) * patrolBlend,
+            (0.6 + Math.sin(patrolPhase) * 1.14) * patrolBlend,
           idleCamPos.y +
             Math.sin(elapsed * 0.8) * 0.06 +
             (0.32 + Math.cos(patrolPhase * 0.7) * 0.28) * patrolBlend,
-          idleCamPos.z + (0.45 + Math.cos(patrolPhase) * 0.55) * patrolBlend
+          idleCamPos.z + (0.14 + Math.cos(patrolPhase) * 0.35) * patrolBlend
         );
         const desiredLookAt = new THREE.Vector3(
-          idleLookAt.x + Math.sin(patrolPhase * 0.85) * 0.55 * patrolBlend,
-          idleLookAt.y + (0.28 + Math.sin(patrolPhase * 0.6) * 0.22) * patrolBlend,
+          idleLookAt.x + Math.sin(patrolPhase * 0.85) * 0.2 * patrolBlend,
+          idleLookAt.y + (0.13 + Math.sin(patrolPhase * 0.6) * 0.12) * patrolBlend,
           idleLookAt.z - Math.abs(Math.sin(patrolPhase * 0.5)) * 1.35 * patrolBlend
         );
-        let desiredFov = IDLE_FOV + patrolBlend * 4;
+        // A slow establishing shot pans toward the high street between arrivals.
+        const streetView = patrolBlend * THREE.MathUtils.smootherstep(Math.sin(patrolPhase), 0.42, 0.97);
+        desiredCamPos.x += 2.35 * streetView;
+        desiredCamPos.y += 0.54 * streetView;
+        desiredCamPos.z += 0.58 * streetView;
+        desiredLookAt.x -= 0.66 * streetView;
+        desiredLookAt.y += 0.38 * streetView;
+        let desiredFov = IDLE_FOV + patrolBlend * 4 + streetView * 5;
         let dutchRoll = 0;
         let camSpeed = patrolBlend > 0.05 ? 2.4 : 4.8;
 
@@ -2652,11 +2657,11 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           // === MANUAL BROADCAST QUICK CAMERA PRESETS (SYNCED LIVE TO /overlay!) ===
           if (runtime.cameraPreset === "wide") {
             desiredCamPos.set(
-              -1.45 + Math.sin(elapsed * 0.35) * 0.18,
-              3.75 + Math.sin(elapsed * 0.5) * 0.08,
-              7.85
+              4.92 + Math.sin(elapsed * 0.35) * 0.28,
+              3.05 + Math.sin(elapsed * 0.5) * 0.08,
+              6.65
             );
-            desiredLookAt.set(0.25, 2.05, -3.5);
+            desiredLookAt.set(-1.67, 2.22, -1.24);
             desiredFov = 58;
             camSpeed = 3.8;
           } else if (runtime.cameraPreset === "officer") {
@@ -2750,16 +2755,23 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             desiredLookAt.set(-0.2, 1.38, THREE.MathUtils.lerp(0.5, sp.z, 0.35));
             desiredFov = 48;
             camSpeed = 5.4;
-          } else if (
-            act.phase === "reviewing" ||
-            act.phase === "accepted_transform" ||
-            act.phase === "walking_to_crowd"
-          ) {
-            // Shot 3: Wide Over-the-Student's-Shoulder facing Officer, desk & full Putih Abu-Abu crowd!
-            desiredCamPos.set(-3.05, 2.6, 5.15);
-            desiredLookAt.set(0.12, 1.35, -0.65);
-            desiredFov = 48;
-            camSpeed = 5.2;
+          } else if (act.phase === "reviewing") {
+            // Keep both faces on opposite sides of the counter.
+            desiredCamPos.set(-5.32, 2.26, 3.65);
+            desiredLookAt.set(-0.44, 1.42, 0.48);
+            desiredFov = 49;
+            camSpeed = 4.4;
+          } else if (act.phase === "walking_to_crowd") {
+            desiredCamPos.set(-3.25, 2.85, 5.75);
+            desiredLookAt.set(-0.55, 1.36, -0.8);
+            desiredFov = 51;
+            camSpeed = 4.6;
+          } else if (act.phase === "accepted_transform") {
+            // Follow the jump, then hold a three-quarter portrait of the new uniform.
+            desiredCamPos.set(-2.25, 1.62, 5.96);
+            desiredLookAt.set(-0.72, 1.11 + 0.51 * Math.sin(Math.min(1, act.timer / 0.8) * Math.PI), 1.45);
+            desiredFov = 44;
+            camSpeed = 6.8;
           } else if (act.phase === "reject_button") {
             // Wider dramatic 2-shot showing Officer slamming red button & leaping over desk + full panicked Student!
             desiredCamPos.set(-3.3, 2.35, 4.95);
@@ -2775,9 +2787,10 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             camSpeed = 6.5;
           } else if (act.phase === "reject_ufo") {
             // Smooth tilt upward framing the glowing green UFO tractor beam beaming the student up!
-            desiredCamPos.set(-3.35, 2.25, 6.2);
-            desiredLookAt.set(-0.5, 2.65, 1.3);
-            desiredFov = 50;
+            const ascent = THREE.MathUtils.smoothstep(act.timer, 0.42, 1.7);
+            desiredCamPos.set(-3.35, 2.25 + ascent * 0.63, 7.55);
+            desiredLookAt.set(-0.62, 3.18 + ascent * 0.52, 1.34);
+            desiredFov = 56;
             camSpeed = 5.5;
           } else if (act.phase === "reject_ojol") {
             // Wide street tracking shot showing Abang Ojol skidding in, student hopping on & wheelie zoom-away!
@@ -3028,17 +3041,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         // Streetlamps & classroom windows glow warm golden at Senja / Malam / Hujan!
         const targetGlow =
           th === "night" ? 1.0 : th === "sunset" ? 0.62 : th === "rain" ? 0.5 : 0.0;
-        for (const wm of windowMats) {
-          wm.mat.emissiveIntensity = THREE.MathUtils.lerp(
-            wm.mat.emissiveIntensity,
-            targetGlow * 0.85,
-            themeBlend
-          );
-          wm.mat.color.lerp(
-            new THREE.Color(targetGlow > 0.35 ? 0xfef08a : wm.baseHex),
-            themeBlend
-          );
-        }
+        campus.update(elapsed, targetGlow, themeBlend);
         for (const lamp of streetLamps) {
           lamp.bulbMat.color.lerp(
             new THREE.Color(targetGlow > 0.25 ? 0xfef08a : 0xe2e8f0),
@@ -3393,9 +3396,6 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               .slice(0, 20);
             if (cleanNick) {
               runtime.followParadeRecentNames.push(cleanNick);
-              if (runtime.followParadeRecentNames.length > 20) {
-                runtime.followParadeRecentNames.shift();
-              }
             }
             runtime.followParadeWasActive = true;
             emitStageSnapshot(
@@ -3680,6 +3680,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         for (const c of crowd) {
           c.bobPhase += dt * 3.4;
           const isWavingAlumni = c.waveTimer > 0;
+          c.parts.blink(elapsed);
           if (isWavingAlumni) {
             c.waveTimer = Math.max(0, c.waveTimer - rawDt);
             c.parts.bodyGroup.position.y = Math.abs(Math.sin(elapsed * 12 + c.bobPhase)) * 0.36;
@@ -3711,6 +3712,14 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         const swapY = Math.sin(runtime.officerSwapHop * Math.PI) * 0.4;
         runtime.officerTimer += dt;
         const oState = runtime.officerState;
+        off.blink(elapsed);
+        if (oState !== "dancing") off.head.rotation.z = 0;
+        if (act) {
+          act.parts.blink(elapsed);
+          // The broadcast HUD already names the applicant during the close-up.
+          act.nameSprite.visible = act.phase !== "reviewing" && act.phase !== "accepted_transform" && act.phase !== "reject_ufo";
+        }
+
 
         // Drive expressive Officer face + comic emotion bubble for every live situation!
         if (
@@ -3787,8 +3796,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           // Expressive anti-static idle life: enthusiastic double-wave during Follow Parade, or periodic friendly wave & laptop check!
           const paradeWelcoming = !act && runtime.followParaders.length > 0;
           const idleCycle = elapsed % 9.0;
-          const isWavingHello =
-            paradeWelcoming || (!act && idleCycle >= 2.2 && idleCycle <= 4.3);
+          const wave = act ? 0 : THREE.MathUtils.smoothstep(idleCycle, 1.85, 2.28) *
+            (1 - THREE.MathUtils.smoothstep(idleCycle, 3.96, 4.42));
+          const isWavingHello = wave > 0;
           const isCheckingLaptop =
             !paradeWelcoming && !act && idleCycle >= 5.6 && idleCycle <= 7.8;
 
@@ -3804,8 +3814,8 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             Math.abs(Math.sin(elapsed * (paradeWelcoming ? 8.0 : isWavingHello ? 6.5 : 2.6))) *
             (paradeWelcoming ? 0.16 : isWavingHello ? 0.1 : 0.045);
           off.head.rotation.y = isCheckingLaptop
-            ? -0.28 + Math.sin(elapsed * 3.5) * 0.08
-            : Math.sin(elapsed * 1.35) * 0.22;
+            ? 0.72 + Math.sin(elapsed * 3.5) * 0.08
+            : Math.atan2(camera.position.x - OFFICER_HOME.x, camera.position.z - OFFICER_HOME.z) * 0.72 + Math.sin(elapsed * 1.35) * 0.09;
           off.head.rotation.x = isCheckingLaptop
             ? 0.14
             : Math.sin(elapsed * 1.8) * 0.06;
@@ -3818,7 +3828,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             off.rightArm.rotation.set(
               -0.25,
               0,
-              -2.35 - Math.sin(elapsed * 12.0) * 0.34
+              -0.15 - wave * (2.2 + Math.sin(elapsed * 12.0) * 0.34)
             );
           } else if (isCheckingLaptop) {
             off.leftArm.rotation.set(-0.75 + Math.sin(elapsed * 11) * 0.12, 0, 0.12);
@@ -3833,7 +3843,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           off.root.position.set(OFFICER_HOME.x, swapY, OFFICER_HOME.z);
           off.root.rotation.set(0, -0.2, 0);
           off.bodyGroup.rotation.x = 0.15;
-          off.head.rotation.y = Math.sin(runtime.officerTimer * 7) * 0.26;
+          off.head.rotation.y = -0.13 + Math.sin(runtime.officerTimer * 3) * 0.09;
+          off.head.rotation.x = 0.06 + Math.sin(runtime.officerTimer * 5.5) * 0.085;
+          off.head.rotation.z = 0.065 * Math.sin(runtime.officerTimer * 2.8);
           off.leftArm.rotation.set(-0.85 + Math.sin(elapsed * 14) * 0.18, 0, 0.1);
           off.rightArm.rotation.set(-0.85 + Math.cos(elapsed * 14) * 0.18, 0, -0.1);
         } else if (oState === "cheering") {
@@ -3859,12 +3871,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           off.root.position.set(OFFICER_HOME.x - 0.35, 0, OFFICER_HOME.z + 0.15);
           off.root.rotation.y = -0.35;
           off.bodyGroup.rotation.x = 0.22;
-          off.leftArm.rotation.set(
-            runtime.officerTimer < 0.16 ? -2.2 : -0.85,
-            0,
-            0.15
-          );
-          off.rightArm.rotation.set(-0.4, 0, -0.3);
+          const press = THREE.MathUtils.smoothstep(runtime.officerTimer, 0.09, 0.21);
+          off.rightArm.rotation.set(-2.35 + press * 1.05, 0, -0.16);
+          off.leftArm.rotation.set(-0.4, 0, 0.3);
         } else if (oState === "leaping_kick") {
           // Vaults over the wooden desk straight toward the panicked student!
           const prog = Math.min(1, runtime.officerTimer / 0.42);
@@ -3918,14 +3927,19 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             const dz = act.parts.root.position.z - STUDENT_DESK_POS.z;
             if (dz > 0.12) {
               act.parts.root.position.z -= Math.min(dz, speed * dt);
-              act.walkPhase += dt * 11.5;
+              act.walkPhase += dt * 15.5;
               const swing = Math.sin(act.walkPhase) * 0.55;
               act.parts.leftLeg.rotation.x = swing;
               act.parts.rightLeg.rotation.x = -swing;
-              act.parts.leftArm.rotation.x = -swing * 0.7;
-              act.parts.rightArm.rotation.x = -0.35 + swing * 0.35;
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.13;
+              act.parts.leftArm.rotation.x = -0.35 - swing * 0.35;
+              act.parts.rightArm.rotation.x = swing * 0.7;
+              act.parts.bodyGroup.position.y = 0.055 + 0.075 * swing * swing;
+              act.parts.bodyGroup.rotation.y = swing * 0.21;
+              act.parts.head.rotation.z = swing * 0.09;
             } else {
+              act.parts.bodyGroup.rotation.y = 0;
+              act.parts.head.rotation.z = 0;
+              act.parts.leftArm.rotation.x = 0;
               // Arrived at desk -> transition to Over-the-Shoulder Reviewing (AI Officer speaks here!)
               act.parts.root.position.copy(STUDENT_DESK_POS);
               act.parts.leftLeg.rotation.x = 0;
@@ -4047,8 +4061,13 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               act.parts.rightLeg.rotation.x = -swing;
               act.parts.leftArm.rotation.set(-swing * 0.5, 0, 0.2);
               act.parts.rightArm.rotation.set(swing * 0.5, 0, -0.2);
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.walkPhase)) * 0.13;
+              act.parts.bodyGroup.position.y = 0.055 + 0.075 * swing * swing;
+              act.parts.bodyGroup.rotation.y = swing * 0.21;
+              act.parts.head.rotation.z = swing * 0.09;
             } else {
+              act.parts.bodyGroup.rotation.y = 0;
+              act.parts.head.rotation.z = 0;
+              act.parts.leftArm.rotation.x = 0;
               // Arrived cleanly at desk -> brief thank-you & direct VIP approval!
               act.parts.root.position.copy(STUDENT_DESK_POS);
               act.parts.root.rotation.y = Math.PI - 0.35;
@@ -4207,11 +4226,15 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             // Face-off over-the-shoulder while Officer AI replies to viewer comment!
             act.parts.root.rotation.y = THREE.MathUtils.lerp(
               act.parts.root.rotation.y,
-              Math.PI - 0.38,
+              Math.PI + 0.04,
               Math.min(1, dt * 8)
             );
-            act.parts.rightArm.rotation.x = -1.1; // Holding folder out to desk
-            act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 6)) * 0.05;
+            const offer = THREE.MathUtils.smoothstep(act.timer, 0, 0.42);
+            act.parts.leftArm.rotation.set(-0.55 - offer * 1.4, 0, 0.12);
+            act.parts.rightArm.rotation.set(-0.28, 0, -0.22);
+            act.parts.head.rotation.y = 0.26 + 0.1 * Math.sin(act.timer * 2);
+            act.parts.head.rotation.x = 0.26 * Math.sin(offer * Math.PI) - 0.12;
+            act.parts.bodyGroup.position.y = 0.06 + Math.sin(act.timer * 3) * 0.012;
 
             // Wait patiently until TTS finishes the VERY LAST syllable (and NEVER execute while Admin paused stage!)
             const readyToExecute =
@@ -4225,6 +4248,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                   runtime.followParaders.length > 0 ||
                   runtime.followParadeQueue.length > 0;
                 act.parts.setExpression("panic");
+                act.parts.head.rotation.set(0, 0, 0);
+                act.parts.leftArm.rotation.set(-0.6, 0, 0.75);
+                act.parts.rightArm.rotation.set(-0.6, 0, -0.75);
                 runtime.officerState = "slam_button";
                 runtime.officerTimer = 0;
                 runtime.redButtonPress = 1.0;
@@ -4341,18 +4367,28 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
               }
             }
           } else if (act.phase === "accepted_transform") {
-            const transformAt = 0.45;
-            if (act.timer < transformAt) {
-              const p = act.timer / transformAt;
-              act.parts.bodyGroup.position.y = Math.sin(p * Math.PI * 0.5) * 0.88;
-              act.parts.root.rotation.y = Math.PI - 0.38 + p * Math.PI * 2;
-              act.parts.leftArm.rotation.set(0, 0, 2.4);
-              act.parts.rightArm.rotation.set(0, 0, -2.4);
-            } else {
+            const transformAt = 0.5;
+            const t = act.timer;
+            const rise = THREE.MathUtils.clamp((t - 0.14) / 0.72, 0, 1);
+            const flight = 4 * rise * (1 - rise);
+            const crouch = Math.sin(Math.PI * Math.min(t / 0.14, 1));
+            const landing = Math.sin(Math.PI * THREE.MathUtils.clamp((t - 0.86) / 0.2, 0, 1));
+            const turn = THREE.MathUtils.smootherstep(t, 0.1, 0.69);
+            act.parts.root.rotation.y = Math.PI + 0.04 + (Math.PI - 0.37) * turn;
+            act.parts.head.rotation.y = 0.26 * (1 - turn);
+            act.parts.bodyGroup.position.y = 0.06 + flight * 0.74;
+            act.parts.bodyGroup.scale.y = 1 - 0.13 * (crouch + landing);
+            act.parts.leftLeg.rotation.x = 0.64 * flight;
+            act.parts.rightLeg.rotation.x = -0.4 * flight;
+            act.parts.head.rotation.x = -0.15 * flight;
+            act.parts.head.rotation.z = 0.12 * turn;
+            act.parts.leftArm.rotation.set(-1.95 + turn * 1.75, 0, 0.24 + 2.04 * turn + 0.32 * turn * Math.sin(t * 17));
+            act.parts.rightArm.rotation.set(-0.28 * (1 - turn), 0, -0.24 - 1.9 * flight);
+            if (t >= transformAt) {
               if (!act.transformed) {
                 act.transformed = true;
                 act.parts.transformToPutihAbuAbu();
-                act.parts.root.rotation.y = Math.PI - 0.45; // Shows off Putih Abu-Abu cleanly!
+
                 spawnSparkles(
                   act.parts.root.position.x,
                   1.2,
@@ -4366,13 +4402,6 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 emitStageSnapshot(act.event, "accepted");
                 onTransformRef.current?.(act.event);
               }
-              const post = act.timer - transformAt;
-              act.parts.bodyGroup.position.y =
-                post < 0.2
-                  ? 0.88 * (1 - post / 0.2)
-                  : Math.abs(Math.sin((post - 0.2) * 9.5)) * 0.36;
-              act.parts.leftArm.rotation.set(0, 0, 2.35);
-              act.parts.rightArm.rotation.set(0, 0, -2.35);
             }
 
             if (act.timer >= 1.55) {
@@ -4383,28 +4412,37 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
             // Newly accepted Putih Abu-Abu student walks around desk & joins the cheering crowd behind Officer!
             const [sx, sz] = CROWD_SLOTS[act.crowdSlotIdx % CROWD_SLOTS.length];
             const pos = act.parts.root.position;
-            let gx = sx;
-            let gz = sz;
-            // First step around left side of desk so they don't clip through the wooden desk!
-            if (pos.z > -0.6 && pos.x > -1.8) {
-              gx = -2.15;
-              gz = -0.9;
-            }
+            // Keep the full shoulder width clear of the desk until past the rear edge.
+            const passing = pos.z > -1.0;
+            const gx = passing ? -2.08 : sx;
+            const gz = passing ? (pos.x > -1.9 ? 1.16 : -1.2) : sz;
             const dx = gx - pos.x;
             const dz = gz - pos.z;
             const dist = Math.hypot(dx, dz);
 
             if (dist > 0.14 && act.timer < 2.6) {
-              const step = Math.min(dist, 5.2 * dt);
+              const step = Math.min(dist, 4.6 * dt);
               pos.x += (dx / dist) * step;
               pos.z += (dz / dist) * step;
-              act.parts.root.rotation.y = Math.atan2(dx, dz);
-              act.parts.bodyGroup.position.y = Math.abs(Math.sin(act.timer * 12)) * 0.24;
+              const turn = Math.atan2(dx, dz) - act.parts.root.rotation.y;
+              act.parts.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 16);
+              act.walkPhase += step * 3.6;
+              const stride = 0.72 * Math.sin(act.walkPhase);
+              act.parts.leftLeg.rotation.x = stride;
+              act.parts.rightLeg.rotation.x = -stride;
+              act.parts.leftArm.rotation.set(-stride, 0, 0.2);
+              act.parts.rightArm.rotation.set(stride, 0, -0.2);
+              act.parts.head.rotation.z = stride * 0.08;
+              act.parts.bodyGroup.position.y = 0.055 * Math.cos(act.walkPhase) ** 2;
             } else {
               // Settled into Putih Abu-Abu crowd behind Officer!
               pos.set(sx, 0, sz);
+              act.parts.head.rotation.z = 0;
+              act.parts.leftLeg.rotation.x = act.parts.rightLeg.rotation.x = 0;
+              act.parts.leftArm.rotation.x = act.parts.rightArm.rotation.x = 0;
               act.parts.root.rotation.y = 0; // Face forward watching future applicants!
               act.parts.bodyGroup.position.y = 0;
+              act.nameSprite.visible = true;
               act.nameSprite.scale.set(0.95, 0.56, 1);
               act.nameSprite.position.y = 2.08;
 
@@ -4525,7 +4563,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 onUfoAbductRef.current?.();
               }
               const p = (act.timer - 0.55) / 1.3;
-              ufo.beamMat.opacity = 0.42 + Math.sin(act.timer * 24) * 0.12;
+              ufo.beamMat.opacity = 0.18 + Math.sin(act.timer * 18) * 0.04;
               ufo.group.position.y = 4.65 + Math.sin(act.timer * 6) * 0.12;
               act.parts.root.position.y = p * 4.25;
               act.parts.root.rotation.y += dt * 11;
@@ -4594,7 +4632,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
                 THREE.MathUtils.lerp(0, anchorPos.y, hopP) +
                 Math.sin(hopP * Math.PI) * 1.1;
               act.parts.root.rotation.y = THREE.MathUtils.lerp(
-                Math.PI - 0.38,
+                Math.PI + 0.04,
                 Math.PI / 2,
                 hopP
               );
@@ -5237,7 +5275,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           const tp = transformPillars[i];
           tp.age += dt;
           const t = tp.age / tp.maxAge;
-          tp.group.rotation.y += dt * 4.5;
+          tp.group.position.y = 0.08 + THREE.MathUtils.smoothstep(t, 0.08, 0.6) * 2.6;
           tp.ringMesh.scale.setScalar(0.7 + t * 2.4);
           tp.ringMat.opacity = Math.max(0, (1 - t) * 0.9);
           tp.pillarMat.opacity =
@@ -5338,7 +5376,25 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
           }
         }
 
+        campus.sky.position.copy(camera.position);
+        campus.contacts.begin();
+        if (act) campus.contacts.add(act.parts.root.position, act.parts.bodyGroup.position.y);
+        for (const c of runtime.crowd) campus.contacts.add(c.parts.root.position, c.parts.bodyGroup.position.y);
+        campus.contacts.finish();
         renderer.render(scene, camera);
+        if (playing && playing.action === "solo"){
+          const id=playing.members[0].id;
+          if(act?.event.id===id && act.parts.root.visible && !renderer.getContext().isContextLost()){
+            const point=act.parts.head.getWorldPosition(projection).project(camera);
+            if (Math.abs(point.x)<0.91 && Math.abs(point.y)<0.82 && Math.abs(point.z)<1)
+              visibleTime+=rawDt;
+          }
+          if(!runtime.active && !pendingEvents.length){
+            report?.(visibleTime>=0.65 ? [id] : []);
+            report=null;
+            playing=null;
+          }
+        }
       };
 
       animId = requestAnimationFrame(animate);
@@ -5353,6 +5409,7 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         runtime.guruBkRig.dispose();
         runtime.ojolRig.dispose();
         runtime.ambulanceRig.dispose();
+        playRef.current = null;
         runtimeRef.current = null;
         heartGeo.dispose();
         starGeo.dispose();
@@ -5363,6 +5420,9 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
         rainMat.dispose();
         fwFlashTex.dispose();
         fwSparkTex.dispose();
+        campus.dispose();
+        paving.dispose();
+        walkway.dispose();
         toonMap.dispose();
         flagTex.dispose();
         powTex.dispose();

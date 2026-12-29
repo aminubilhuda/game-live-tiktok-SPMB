@@ -1,5 +1,7 @@
 "use client";
 
+import { StudioDialog } from "./StudioDialog";
+
 import { useState } from "react";
 import {
   Bot,
@@ -83,13 +85,9 @@ export function SettingsModal({
       : OFFICER_PROFILES;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-      onClick={onClose}
-    >
+    <StudioDialog onClose={onClose}>
       <form
         onSubmit={onSaveConfig}
-        onClick={(e) => e.stopPropagation()}
         className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
       >
         {/* Modal Header */}
@@ -99,7 +97,7 @@ export function SettingsModal({
               <Settings2 className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-sm font-black text-white">
+              <h2 id="studio-dialog-title" className="text-sm font-black text-white">
                 Pengaturan Sekolah, AI, Petugas &amp; Jurusan
               </h2>
               <p className="text-[11px] text-slate-400">
@@ -987,6 +985,6 @@ export function SettingsModal({
           </div>
         </div>
       </form>
-    </div>
+    </StudioDialog>
   );
 }

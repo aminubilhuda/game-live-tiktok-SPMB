@@ -1,5 +1,7 @@
 "use client";
 
+import { StudioDialog } from "./StudioDialog";
+
 import { useState } from "react";
 import {
   Check,
@@ -97,7 +99,7 @@ export function SetupModal({
   const openedLocalhost = isOpenedViaLocalhost();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+    <StudioDialog onClose={onClose}>
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-950 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
@@ -106,7 +108,7 @@ export function SetupModal({
               <Tv className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-white">
+              <h2 id="studio-dialog-title" className="text-base font-extrabold text-white">
                 Setup TikFinity, TikTok LIVE Studio & OBS Studio
               </h2>
               <p className="text-xs text-slate-400">
@@ -304,6 +306,6 @@ export function SetupModal({
           </section>
         </div>
       </div>
-    </div>
+    </StudioDialog>
   );
 }

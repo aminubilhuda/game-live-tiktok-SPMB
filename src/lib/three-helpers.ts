@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { resolveAvatarSrc } from "./avatar";
 
 /**
@@ -204,9 +205,9 @@ export function createDeskFrontTexture(
 
   // Clean dark slate plaque framed in warm gold (just like OFFICER DIKI / CITY ENTRY)
   drawRoundedRect(ctx, 12, 12, 616, 216, 22);
-  ctx.fillStyle = "#1e293b";
+  ctx.fillStyle = "#103e48";
   ctx.fill();
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 8;
   ctx.strokeStyle = "#facc15";
   ctx.stroke();
 
@@ -571,7 +572,7 @@ export function createCourtyardTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillStyle = "#b8c6c5";
   ctx.fillRect(0, 0, 512, 512);
 
   const tile = 64;
@@ -579,7 +580,7 @@ export function createCourtyardTexture(): THREE.CanvasTexture {
     for (let x = 0; x < 512; x += tile) {
       const even = ((x / tile + y / tile) & 1) === 0;
       ctx.fillStyle = even ? "#f8fafc" : "#e8eff7";
-      ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+      ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
     }
   }
 
@@ -1033,12 +1034,62 @@ export function createToonTreeMesh(
   return group;
 }
 
+const featureGeometry = new THREE.SphereGeometry(1, 14, 10);
+
+function oval(parent: THREE.Object3D, paint: THREE.Material, x: number, y: number, z: number,
+  width: number, height: number, depth: number, tilt = 0) {
+  const mesh = new THREE.Mesh(featureGeometry, paint);
+  mesh.position.set(x, y, z);
+  mesh.scale.set(width, height, depth);
+  mesh.rotation.z = tilt;
+  parent.add(mesh);
+  return mesh;
+}
+
+function stylePortrait(head: THREE.Group, skin: THREE.Material, hair: THREE.Material, variant: number) {
+  const part = variant % 2 ? 1 : -1;
+  for (const side of [-1, 1]) {
+    oval(head, skin, 0.368 * side, -0.026, 0, 0.074, 0.091, 0.066);
+    oval(head, hair, 0.33 * side, 0.13, 0.14, 0.072, 0.164, 0.091, side * 0.22);
+  }
+  oval(head, skin, 0, -0.033, 0.373, 0.034, 0.027, 0.031);
+  // The nape is visible in tracking shots, even with the school cap on.
+  oval(head, hair, 0, 0.033, -0.209, 0.354, 0.252, 0.213);
+  if (variant % 4 === 3) {
+    for (const side of [-1, 1]) {
+      oval(head, hair, side * 0.288, -0.094, -0.219, 0.121, 0.176, 0.115, side * 0.32);
+    }
+  }
+  const fringe = new THREE.Group();
+  head.add(fringe);
+  if (variant % 3 === 1) {
+    for (let i = -2; i <= 2; i++) {
+      oval(fringe, hair, i * 0.13, 0.287 - i * i * 0.012, 0.23 - i * i * 0.023, 0.143, 0.133, 0.138);
+    }
+  } else {
+    oval(fringe, hair, -part * 0.113, 0.275, 0.245, 0.245, 0.094, 0.112, part * 0.49);
+    oval(fringe, hair, part * 0.218, 0.238, 0.175, 0.147, 0.091, 0.119, -part * 0.71);
+    oval(fringe, hair, -part * 0.056, 0.354, 0.083, 0.214, 0.093, 0.19, part * 0.26);
+  }
+  return fringe;
+}
+
+function blinkAnimation(eyes: THREE.Mesh[], seed: number) {
+  return (time: number) => {
+    const phase = (time + (seed % 19) * 0.36) % 3.7;
+    const openness = THREE.MathUtils.smoothstep(Math.abs(phase - 1.72), 0, 0.094);
+    eyes[0].scale.y = eyes[1].scale.y = 0.13 + openness * 1.12;
+    eyes[2].visible = eyes[3].visible = openness > 0.66;
+  };
+}
+
 export type StudentExpression = "normal" | "happy" | "panic";
 
 export interface ChibiStudentParts {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   head: THREE.Group;
+  blink: (time: number) => void;
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
   leftLeg: THREE.Mesh;
@@ -1099,23 +1150,24 @@ export function createChibiStudentMesh(
 
   // Legs
   const legGeo = new THREE.CapsuleGeometry(0.1, 0.24, 4, 8);
+  legGeo.translate(0, -0.12, 0);
   const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-  leftLeg.position.set(-0.13, 0.26, 0);
+  leftLeg.position.set(0.13, 0.38, 0);
   leftLeg.castShadow = true;
   bodyGroup.add(leftLeg);
 
   const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-  rightLeg.position.set(0.13, 0.26, 0);
+  rightLeg.position.set(-0.13, 0.38, 0);
   rightLeg.castShadow = true;
   bodyGroup.add(rightLeg);
 
-  const shoeGeo = new THREE.BoxGeometry(0.17, 0.11, 0.26);
+  const shoeGeo = new RoundedBoxGeometry(0.19, 0.13, 0.28, 2, 0.045);
   const shoeL = new THREE.Mesh(shoeGeo, shoeMat);
-  shoeL.position.set(0, -0.18, 0.04);
+  shoeL.position.set(0, -0.30, 0.04);
   leftLeg.add(shoeL);
 
   const shoeR = new THREE.Mesh(shoeGeo, shoeMat);
-  shoeR.position.set(0, -0.18, 0.04);
+  shoeR.position.set(0, -0.30, 0.04);
   rightLeg.add(shoeR);
 
   // Chibi torso
@@ -1141,7 +1193,7 @@ export function createChibiStudentMesh(
     gradientMap: toonMap,
   });
   const backpack = new THREE.Mesh(
-    new THREE.BoxGeometry(0.38, 0.44, 0.2),
+    new RoundedBoxGeometry(0.44, 0.48, 0.23, 2, 0.07),
     packMat
   );
   backpack.position.set(0, 0.7, -0.3);
@@ -1152,24 +1204,37 @@ export function createChibiStudentMesh(
     new THREE.BoxGeometry(0.25, 0.16, 0.06),
     whiteMat
   );
-  pocket.position.set(0, 0.62, -0.4);
+  pocket.position.set(0, 0.62, -0.42);
   bodyGroup.add(pocket);
+  for (const side of [-1, 1]) {
+    oval(bodyGroup, packMat, side * 0.206, 0.78, 0.148, 0.037, 0.19, 0.057, -side * 0.23);
+  }
+  for (const shoe of [shoeL, shoeR]) {
+    oval(shoe, whiteMat, 0, -0.05, 0, 0.102, 0.03, 0.146);
+  }
 
   // Arms
   const armGeo = new THREE.CapsuleGeometry(0.08, 0.28, 4, 8);
+  armGeo.translate(0, -0.14, 0);
   const leftArm = new THREE.Mesh(armGeo, uniformMat);
-  leftArm.position.set(-0.34, 0.72, 0);
+  leftArm.position.set(0.29, 0.86, 0);
   leftArm.rotation.z = 0.2;
   leftArm.castShadow = true;
   bodyGroup.add(leftArm);
 
   const rightArm = new THREE.Mesh(armGeo, uniformMat);
-  rightArm.position.set(0.34, 0.72, 0);
+  rightArm.position.set(-0.29, 0.86, 0);
   rightArm.rotation.z = -0.2;
   rightArm.castShadow = true;
   bodyGroup.add(rightArm);
+  for (const arm of [leftArm, rightArm]) {
+    const wrist = 0.36;
+    oval(arm, skinMat, 0, -wrist, 0, 0.092, 0.105, 0.096);
+    oval(arm, skinMat, arm === leftArm ? -0.063 : 0.063, -wrist + 0.01, 0.054, 0.044, 0.054, 0.05);
+    oval(arm, whiteMat, 0, -wrist + 0.096, 0, 0.096, 0.04, 0.096);
+  }
 
-  // Registration Folder ("Map Berkas Jurusan") held in right hand!
+  // Keep the folder in the hand facing the review camera.
   const folderMat = new THREE.MeshToonMaterial({
     color: new THREE.Color(majorColor),
     emissive: new THREE.Color(majorColor),
@@ -1180,7 +1245,7 @@ export function createChibiStudentMesh(
     new THREE.BoxGeometry(0.34, 0.26, 0.05),
     folderMat
   );
-  folderMesh.position.set(0.02, -0.18, 0.16);
+  folderMesh.position.set(0.04, -0.46, 0.04);
   folderMesh.rotation.x = 0.45;
   const paperSlip = new THREE.Mesh(
     new THREE.BoxGeometry(0.28, 0.22, 0.06),
@@ -1188,7 +1253,7 @@ export function createChibiStudentMesh(
   );
   paperSlip.position.set(0, 0.03, 0);
   folderMesh.add(paperSlip);
-  rightArm.add(folderMesh);
+  leftArm.add(folderMesh);
 
   // Expressive Oversized Chibi Head Group
   const head = new THREE.Group();
@@ -1196,7 +1261,7 @@ export function createChibiStudentMesh(
   bodyGroup.add(head);
 
   const headSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 16, 14),
+    new THREE.SphereGeometry(0.38, 28, 20),
     skinMat
   );
   headSphere.castShadow = true;
@@ -1204,12 +1269,14 @@ export function createChibiStudentMesh(
 
   // Hair cap + bangs tuft
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.4, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    new THREE.SphereGeometry(0.408, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.46),
     hairMat
   );
   hair.position.set(0, 0.04, -0.02);
-  hair.rotation.x = -0.18;
+
+  hair.rotation.x = -0.2;
   head.add(hair);
+  const fringe = stylePortrait(head, skinMat, hairMat, seed);
 
   // --- Expression Group 1: NORMAL (Cute sparkling eyes + gentle smile) ---
   const normalFace = new THREE.Group();
@@ -1439,8 +1506,9 @@ export function createChibiStudentMesh(
     new THREE.BoxGeometry(0.055, 0.09, 0.055),
     osisRedMat
   );
-  sleeveBadge.position.set(-0.4, 0.78, 0.04);
-  smkAccessories.add(sleeveBadge);
+  sleeveBadge.position.set(-0.075, -0.09, 0.014);
+  sleeveBadge.visible = false;
+  rightArm.add(sleeveBadge);
 
   // Black Waist Belt with Gold Buckle
   const belt = new THREE.Mesh(
@@ -1464,7 +1532,7 @@ export function createChibiStudentMesh(
   smkCapGroup.visible = false;
   if (!isVip) {
     const capCrown = new THREE.Mesh(
-      new THREE.SphereGeometry(0.41, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.46),
+      new THREE.SphereGeometry(0.445, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.46),
       abuCapMat
     );
     capCrown.position.set(0, 0.04, 0.01);
@@ -1483,15 +1551,15 @@ export function createChibiStudentMesh(
       ),
       abuMat
     );
-    capVisor.position.set(0, 0.08, 0.24);
-    capVisor.rotation.x = 0.14;
+    capVisor.position.set(0, 0.14, 0.24);
+    capVisor.rotation.x = 0.06;
     smkCapGroup.add(capVisor);
 
     const capLogo = new THREE.Mesh(
       new THREE.SphereGeometry(0.05, 8, 8),
       osisGoldMat
     );
-    capLogo.position.set(0, 0.2, 0.37);
+    capLogo.position.set(0, 0.24, 0.408);
     smkCapGroup.add(capLogo);
   }
   head.add(smkCapGroup);
@@ -1575,7 +1643,7 @@ export function createChibiStudentMesh(
     const shJ = new THREE.Mesh(jointGeo, boneMat);
     shJ.position.set(side * 0.28, 0.88, 0);
     const legB = new THREE.Mesh(boneRodGeo, boneMat);
-    legB.position.set(side * 0.13, 0.26, 0);
+    legB.position.set(side * 0.13, 0.38, 0);
     const knJ = new THREE.Mesh(jointGeo, boneMat);
     knJ.position.set(side * 0.13, 0.12, 0);
     skeletonGroup.add(armB, shJ, legB, knJ);
@@ -1705,7 +1773,9 @@ export function createChibiStudentMesh(
     pantsMat.color.setHex(0x94a3b8);
     pantsMat.needsUpdate = true;
     smkAccessories.visible = true;
+    sleeveBadge.visible = true;
     smkCapGroup.visible = true;
+    if (!isVip) fringe.visible = false;
     folderMesh.visible = false;
     setExpression("happy");
   };
@@ -1713,6 +1783,7 @@ export function createChibiStudentMesh(
   return {
     root,
     bodyGroup,
+    blink: blinkAnimation([eyeL, eyeR, glintL, glintR], seed),
     head,
     leftArm,
     rightArm,
@@ -1781,6 +1852,7 @@ export interface HeroOfficerParts {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   head: THREE.Group;
+  blink: (time: number) => void;
   leftArm: THREE.Mesh;
   rightArm: THREE.Mesh;
   leftLeg: THREE.Mesh;
@@ -1844,23 +1916,24 @@ export function createHeroOfficerMesh(
 
   // Legs with sturdy boots (clearly visible during flying side-kick!)
   const legGeo = new THREE.CapsuleGeometry(0.115, 0.36, 4, 8);
+  legGeo.translate(0, -0.18, 0);
   const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-  leftLeg.position.set(-0.16, 0.35, 0);
+  leftLeg.position.set(-0.16, 0.53, 0);
   leftLeg.castShadow = true;
   bodyGroup.add(leftLeg);
 
   const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-  rightLeg.position.set(0.16, 0.35, 0);
+  rightLeg.position.set(0.16, 0.53, 0);
   rightLeg.castShadow = true;
   bodyGroup.add(rightLeg);
 
   const bootGeo = new THREE.BoxGeometry(0.22, 0.16, 0.36);
   const bootL = new THREE.Mesh(bootGeo, bootMat);
-  bootL.position.set(0, -0.24, 0.07);
+  bootL.position.set(0, -0.42, 0.07);
   leftLeg.add(bootL);
 
   const bootR = new THREE.Mesh(bootGeo, bootMat);
-  bootR.position.set(0, -0.24, 0.07);
+  bootR.position.set(0, -0.42, 0.07);
   rightLeg.add(bootR);
 
   // Torso
@@ -1878,21 +1951,28 @@ export function createHeroOfficerMesh(
 
   // Arms
   const armGeo = new THREE.CapsuleGeometry(0.095, 0.34, 4, 8);
+  armGeo.translate(0, -0.17, 0);
   const leftArm = new THREE.Mesh(armGeo, shirtMat);
-  leftArm.position.set(-0.42, 1.04, 0.14);
+  leftArm.position.set(0.35, 1.22, 0.08);
   leftArm.rotation.x = -0.55;
   leftArm.castShadow = true;
   bodyGroup.add(leftArm);
 
   const rightArm = new THREE.Mesh(armGeo, shirtMat);
-  rightArm.position.set(0.42, 1.04, 0.14);
+  rightArm.position.set(-0.35, 1.22, 0.08);
   rightArm.rotation.x = -0.55;
   rightArm.castShadow = true;
   bodyGroup.add(rightArm);
+  for (const arm of [leftArm, rightArm]) {
+    const wrist = 0.44;
+    oval(arm, skinMat, 0, -wrist, 0, 0.092, 0.105, 0.096);
+    oval(arm, skinMat, arm === leftArm ? -0.063 : 0.063, -wrist + 0.01, 0.054, 0.044, 0.054, 0.05);
+    oval(arm, whiteBasicMat, 0, -wrist + 0.096, 0, 0.096, 0.04, 0.096);
+  }
 
   // Giant Cartoon Rubber Stamp held in Right Hand (for dramatic desk slam!)
   const stampProp = new THREE.Group();
-  stampProp.position.set(0, -0.22, 0.22);
+  stampProp.position.set(0, -0.42, 0.16);
   stampProp.visible = false;
   const handleMat = new THREE.MeshToonMaterial({
     color: 0x92400e,
@@ -1924,29 +2004,36 @@ export function createHeroOfficerMesh(
   bodyGroup.add(head);
 
   const headSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 16, 14),
+    new THREE.SphereGeometry(0.38, 28, 20),
     skinMat
   );
   headSphere.castShadow = true;
   head.add(headSphere);
 
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.4, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.408, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.46),
     hairMat
   );
   hair.position.set(0, 0.04, -0.02);
+  hair.rotation.x = -0.2;
   head.add(hair);
+  stylePortrait(head, skinMat, hairMat, 0);
 
   // === PERSONALITY ACCESSORIES (Persistent across facial expressions!) ===
   // 0: Bu Ramah 😊 (Hair Bun + Pearls)
   const ramahAccessories = new THREE.Group();
   const bun = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), hairMat);
-  bun.position.set(0, 0.24, -0.32);
   const hairPin = new THREE.Mesh(
     new THREE.TorusGeometry(0.15, 0.024, 6, 12),
     new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: toonMap })
   );
   hairPin.position.set(0, 0.22, -0.28);
+  bun.position.set(0, 0.362, -0.193);
+  for (const side of [-1, 1]) {
+    oval(ramahAccessories, whiteBasicMat, side * 0.39, -0.108, 0.035, 0.042, 0.048, 0.042);
+    oval(bodyGroup, whiteBasicMat, side * 0.086, 1.242, 0.303, 0.065, 0.143, 0.043, -side * 0.53);
+  }
+  oval(ramahAccessories, tieMat, 0.302, 0.23, 0.223, 0.063, 0.044, 0.05);
   ramahAccessories.add(bun, hairPin);
   head.add(ramahAccessories);
 
@@ -1993,6 +2080,9 @@ export function createHeroOfficerMesh(
   hGlintL.position.set(-0.11, 0.045, 0.39);
   const hGlintR = new THREE.Mesh(glintGeo, whiteBasicMat);
   hGlintR.position.set(0.14, 0.045, 0.39);
+  for (const side of [-1, 1]) {
+    oval(happyFace, hairMat, side * 0.13, 0.126, 0.341, 0.054, 0.014, 0.019, -side * 0.16);
+  }
   const hSmile = new THREE.Mesh(
     new THREE.TorusGeometry(0.072, 0.017, 6, 12, Math.PI),
     eyeMat
@@ -2223,6 +2313,7 @@ export function createHeroOfficerMesh(
   return {
     root,
     bodyGroup,
+    blink: blinkAnimation([hEyeL, hEyeR, hGlintL, hGlintR], 0),
     head,
     leftArm,
     rightArm,

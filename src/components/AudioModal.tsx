@@ -1,5 +1,7 @@
 "use client";
 
+import { StudioDialog } from "./StudioDialog";
+
 import { Music, Volume2, VolumeX, X } from "lucide-react";
 import { audioEngine } from "@/lib/audio-engine";
 import {
@@ -70,18 +72,14 @@ export function AudioModal({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-      onClick={onClose}
-    >
+    <StudioDialog onClose={onClose}>
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
+        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/80 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Volume2 className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-sm font-black text-white">
+            <h2 id="studio-dialog-title" className="text-sm font-black text-white">
               Pengaturan Audio BGM, SFX &amp; TTS
             </h2>
           </div>
@@ -378,6 +376,6 @@ export function AudioModal({
           </div>
         </div>
       </div>
-    </div>
+    </StudioDialog>
   );
 }

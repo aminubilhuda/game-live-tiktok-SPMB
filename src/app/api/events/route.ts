@@ -17,6 +17,7 @@ export async function GET(request: Request) {
 
   const encoder = new TextEncoder();
 
+  let dispose: (() => void) | undefined;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       let closed = false;
@@ -27,12 +28,22 @@ export async function GET(request: Request) {
           const chunk = `event: ${payload.kind}\ndata: ${JSON.stringify(payload.data)}\n\n`;
           controller.enqueue(encoder.encode(chunk));
         } catch {
-          closed = true;
+          dispose?.();
         }
       };
 
-      // Send immediate initial snapshot
-      send({ kind: "snapshot", data: getSnapshot() });
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        request.signal.removeEventListener("abort", cleanup);
+        clearInterval(keepalive);
+        unsubscribe();
+        try {
+          controller.close();
+        } catch {
+          // Stream already closed
+        }
+      };
 
       const unsubscribe = subscribeSse((payload) => {
         send(payload);
@@ -43,23 +54,17 @@ export async function GET(request: Request) {
         try {
           controller.enqueue(encoder.encode(`: keepalive ${Date.now()}\n\n`));
         } catch {
-          closed = true;
+          cleanup();
         }
       }, 15000);
 
-      const cleanup = () => {
-        if (closed) return;
-        closed = true;
-        clearInterval(keepalive);
-        unsubscribe();
-        try {
-          controller.close();
-        } catch {
-          // Stream already closed
-        }
-      };
-
+      dispose = cleanup;
+      if (request.signal.aborted) return cleanup();
+      send({ kind: "snapshot", data: getSnapshot() });
       request.signal.addEventListener("abort", cleanup, { once: true });
+    },
+    cancel() {
+      dispose?.();
     },
   });
 

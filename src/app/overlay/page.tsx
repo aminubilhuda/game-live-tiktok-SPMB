@@ -17,6 +17,7 @@ import {
   type TtsGender,
 } from "@/lib/tts-engine";
 import type { CameraPreset, SpmbEvent, StageSyncPayload } from "@/lib/types";
+import { useLineup } from "@/lib/use-lineup";
 import { useSpmbStream } from "@/lib/use-spmb-stream";
 
 const INITIAL_STAGE: StageStatusSnapshot = {
@@ -94,7 +95,7 @@ export default function OverlayPage() {
   }, []);
 
   const handleIncomingEvent = useCallback((event: SpmbEvent) => {
-    sceneRef.current?.triggerEvent(event);
+    if (!event.majorId) sceneRef.current?.triggerEvent(event);
 
     if (event.type === "gift") {
       setVipBannerEvent(event);
@@ -248,6 +249,7 @@ export default function OverlayPage() {
     onStageSync: handleStageSync,
   });
 
+  const {coverage,playing}=useLineup(sceneRef,"overlay",stagePaused,false);
   const prepareOverlayDialog = useCallback((event: SpmbEvent): PreparedOverlayDialog => {
     const gender = resolveOfficerGender(
       event.officerName,
@@ -512,6 +514,8 @@ export default function OverlayPage() {
 
       {/* Minimalist Reference-Style 1080×1920 HUD with Website Link, AI Bubble & Admin Interrupt */}
       <OverlayHud
+                  playing={playing}
+                  pending={coverage.pending}
         config={config}
         stats={stats}
         stage={stage}

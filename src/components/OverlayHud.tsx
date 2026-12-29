@@ -17,6 +17,8 @@ import { resolveAvatarSrc } from "@/lib/avatar";
 import type { SchoolConfig, SessionStats, SpmbEvent } from "@/lib/types";
 
 interface OverlayHudProps {
+  playing?: import("@/lib/lineup").Wave | null;
+  pending?: number;
   config: SchoolConfig;
   stats: SessionStats;
   stage: StageStatusSnapshot;
@@ -33,6 +35,7 @@ const DESIGN_WIDTH = 1080;
 const DESIGN_HEIGHT = 1920;
 
 export function OverlayHud({
+  playing, pending,
   config,
   stats,
   stage,
@@ -144,6 +147,18 @@ export function OverlayHud({
                         : `🥾 DITENDANG • ${applicant.majorCode}`
                       : `🚀 DIANTAR KELUAR • TAMU`;
 
+  if(playing && playing.action!=="solo"){
+    const title=playing.photo ? "Foto angkatan · "+playing.photo : playing.mode+" · "+playing.members.length+" siswa";
+    return <div className={outerClass}>
+      <div ref={stageRef} className={stageClass}>
+        <div className="waveTitle">{stagePaused?"Dijeda":title}</div>
+        <div className="waveInfo">{adminAnnouncement || (playing.nextGift ? "Gift berikutnya · "+playing.nextGift : playing.members.some(e=>e.decision==="rejected") ? "Parade seleksi" : "Parade kelulusan")}
+          <span>{Math.max(0,(pending??0)-playing.members.length)} menunggu</span>
+        </div>
+      </div>
+    </div>
+  }
+
   return (
     <div className={outerClass}>
       <div ref={stageRef} className={stageClass}>
@@ -157,8 +172,8 @@ export function OverlayHud({
             transformOrigin: "center center",
           }}
         >
-          {/* 1. COMPACT TOP APPLICANT PANEL (Clean white-glass card — NO fake LIVE/@username bar!) */}
-          <div className="flex items-center gap-[22px] rounded-[26px] border-2 border-slate-200/90 bg-white/95 px-[22px] py-[16px] text-slate-900 shadow-2xl">
+          {/* 1. COMPACT TOP APPLICANT PANEL (Dark broadcast panel — NO fake LIVE/@username bar!) */}
+          <div className="flex items-center gap-[22px] rounded-[30px] border-2 border-white/20 bg-[#101e26]/95 px-[24px] py-[20px] text-white shadow-xl">
             <div
               className="relative flex h-[112px] w-[112px] shrink-0 items-center justify-center overflow-hidden rounded-[22px] text-[56px] font-black text-white shadow-inner"
               style={{ backgroundColor: applicantColor }}
@@ -179,7 +194,7 @@ export function OverlayHud({
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[17px] font-extrabold uppercase tracking-[0.14em] text-slate-400">
+                <p className="text-[21px] font-extrabold uppercase tracking-[0.12em] text-[#68e2bf]">
                   PENDAFTAR SPMB
                 </p>
                 <div className="flex items-center gap-[8px]">
@@ -190,17 +205,17 @@ export function OverlayHud({
                   )}
                   {applicant?.isVip && (
                     <span className="rounded-full bg-amber-400 px-[14px] py-[3px] text-[17px] font-black text-stone-950">
-                      PRESTASI ★
+                      {!safeMode && applicant.vipType === "beasiswa" ? "BEASISWA" : "PRESTASI"} ★
                     </span>
                   )}
                 </div>
               </div>
 
-              <p className="truncate text-[35px] font-black leading-tight text-slate-950">
+              <p className="truncate text-[40px] font-black leading-tight text-white">
                 {applicant ? applicant.nickname : "Menunggu pendaftar..."}
               </p>
 
-              <p className="mt-[2px] truncate text-[22px] font-semibold italic text-slate-600">
+              <p className="mt-[2px] truncate text-[26px] font-semibold text-slate-200">
                 {applicant
                   ? applicant.comment
                     ? `“${applicant.comment}”`
@@ -257,7 +272,7 @@ export function OverlayHud({
                   </span>
                 ) : applicant ? (
                   applicant.majorCode ? (
-                    <span className="text-[21px] font-extrabold text-amber-600">
+                    <span className="text-[21px] font-extrabold text-amber-300">
                       {applicant.majorCode} — Diperiksa{" "}
                       {applicant.officerName || "petugas"}...
                     </span>
@@ -279,13 +294,13 @@ export function OverlayHud({
           <div className="mt-[12px] flex items-start justify-between gap-[16px]">
             <div className="flex max-w-[650px] flex-col gap-[10px]">
               {/* Counters Pill */}
-              <div className="inline-flex self-start items-center gap-[18px] rounded-[18px] border border-white/20 bg-slate-950/80 px-[20px] py-[10px] backdrop-blur-md shadow-xl">
+              <div className="inline-flex self-start items-center gap-[18px] rounded-[18px] border border-white/20 bg-[#101e26]/95 px-[20px] py-[10px] backdrop-blur-md shadow-xl">
                 <div className="flex items-baseline gap-[6px]">
                   <span className="text-[18px] font-extrabold text-slate-300">
                     ANTREAN
                   </span>
                   <span className="text-[27px] font-black tabular-nums text-white">
-                    {stage.queueCount}
+                    {Math.max(0,(pending ?? stage.queueCount)-(playing?1:0))}
                   </span>
                 </div>
                 <div className="h-[24px] w-[2px] bg-white/20" />
@@ -545,7 +560,7 @@ export function OverlayHud({
 
           {/* 4. POP-UP "KARTU PELAJAR SPMB" (Appears cleanly when Accepted!) */}
           {passEvent && (
-            <div className="animate-vip-banner absolute inset-x-[76px] bottom-[340px] z-30 overflow-hidden rounded-[28px] border-4 border-slate-200 bg-white text-slate-900 shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
+            <div className="animate-vip-banner absolute inset-x-[90px] bottom-[252px] z-30 overflow-hidden rounded-[28px] border-4 border-slate-200 bg-white text-slate-900 shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
               <div className="flex items-center justify-between bg-slate-900 px-[28px] py-[14px] text-white">
                 <span className="text-[22px] font-black tracking-[0.14em] text-amber-400">
                   KARTU PELAJAR SPMB

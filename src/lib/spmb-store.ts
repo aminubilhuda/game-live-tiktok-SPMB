@@ -1,3 +1,5 @@
+import { generateDemoPayload } from "./demo-data";
+import { enqueueApplicant, finishWave, newLineup, planWave, type Lineup } from "./lineup";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -33,6 +35,8 @@ const MAX_LOGS = 80;
 type Listener = (payload: SsePayload) => void;
 
 interface StoreState {
+  lineup: Lineup;
+  screens: Map<string,{last:number; wave?:string; shown?:string[]}>;
   config: SchoolConfig;
   stats: SessionStats;
   userLastMajor: Map<string, string>;
@@ -293,6 +297,7 @@ function saveConfigToDisk(config: SchoolConfig): void {
 }
 
 interface PersistedSession {
+  lineup?: Lineup;
   stats: Partial<SessionStats>;
   acceptedUsers?: string[];
   followedUsers?: string[];
@@ -309,6 +314,7 @@ function writeSessionToDiskNow(store: StoreState): void {
       fs.mkdirSync(CONFIG_DIR, { recursive: true });
     }
     const payload: PersistedSession = {
+      lineup: store.lineup,
       stats: {
         ...store.stats,
         majorCounts: { ...store.stats.majorCounts },
@@ -345,6 +351,7 @@ function scheduleSaveSession(store: StoreState, immediate = false): void {
 }
 
 function loadSessionFromDisk(config: SchoolConfig): {
+  lineup?: Lineup;
   stats: SessionStats;
   acceptedUsers: Set<string>;
   followedUsers: Set<string>;
@@ -429,7 +436,7 @@ function loadSessionFromDisk(config: SchoolConfig): {
         eventSeq = Math.floor(Number(parsed.eventSeq));
       }
 
-      return { stats, acceptedUsers, followedUsers, userLastMajor, eventSeq };
+      return { stats, acceptedUsers, followedUsers, userLastMajor, eventSeq, lineup: parsed.lineup };
     }
   } catch (err) {
     console.warn("[SPMB Store] Failed to restore session from disk:", err);
@@ -445,6 +452,8 @@ function getStore(): StoreState {
     globalThis.__spmbStoreState = {
       config,
       stats: restored.stats,
+      lineup: restored.lineup ?? newLineup(),
+      screens: new Map(),
       userLastMajor: restored.userLastMajor,
       userLastCommentAt: new Map(),
       userLastCommentText: new Map(),
@@ -457,6 +466,8 @@ function getStore(): StoreState {
   }
   // Ensure hot-reloaded dev instances always have spam tracking maps initialized
   const st = globalThis.__spmbStoreState;
+  st.lineup ??= newLineup();
+  st.screens ??= new Map();
   if (!st.userLastCommentAt) st.userLastCommentAt = new Map();
   if (!st.userLastCommentText) st.userLastCommentText = new Map();
   if (!st.alumniLastWaveAt) st.alumniLastWaveAt = new Map();
@@ -642,7 +653,7 @@ export function getSnapshot(): SseSnapshot {
 
 export function updateSchoolConfig(partial: Partial<SchoolConfig>): SchoolConfig {
   const store = getStore();
-  const nextConfig = sanitizeConfig(partial);
+  const nextConfig = sanitizeConfig({ ...store.config, ...partial });
   store.config = nextConfig;
   saveConfigToDisk(nextConfig);
 
@@ -671,6 +682,8 @@ export function resetToDefaultConfig(): SchoolConfig {
 export function resetSessionStats(): SessionStats {
   const store = getStore();
   store.stats = createInitialStats(store.config, store.stats.officerMode);
+  store.lineup = newLineup();
+  store.screens.clear();
   store.userLastMajor.clear();
   store.userLastCommentAt.clear();
   store.userLastCommentText.clear();
@@ -742,7 +755,7 @@ function isGibberishOrTooShortNonMajor(comment: string): boolean {
   return false;
 }
 
-export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
+export function ingestTikTokEvent(raw: IncomingTikTokPayload, batch = false): {
   event: SpmbEvent | null;
   stats: SessionStats;
   blocked?: boolean;
@@ -789,6 +802,10 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
   // 2. For comments: ALWAYS block dirty/vulgar/judol/PII/youth-unsafe words whenever Anti-Spam OR TikTok Safe Mode is active!
   // Note: explicit studio force-test buttons bypass cooldown so operator tests always work.
   const isForcedStudioTest = Boolean(raw.forceDecision || raw.forceRejectionStyle);
+  if (type === "comment" && !isForcedStudioTest &&
+      store.lineup.waiting.some(e=>e.type==="comment" && e.uniqueId.toLowerCase()===userKey)) {
+    return blockSpam("Sudah dalam antrean tampil");
+  }
   const enforceSafetyFilter =
     config.spamProtectionEnabled || config.tiktokSafeMode !== false;
   if (type === "comment" && !isForcedStudioTest && enforceSafetyFilter) {
@@ -1192,6 +1209,7 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     timestamp: Date.now(),
   };
 
+  if (event.majorId) enqueueApplicant(store.lineup, event);
   stats.recentLogs = [event, ...stats.recentLogs].slice(0, MAX_LOGS);
   scheduleSaveSession(store);
 
@@ -1201,10 +1219,66 @@ export function ingestTikTokEvent(raw: IncomingTikTokPayload): {
     recentLogs: [...stats.recentLogs],
   };
 
-  broadcast({
+  if (!batch) broadcast({
     kind: "event",
     data: { event, stats: snapshotStats },
   });
 
   return { event, stats: snapshotStats };
+}
+
+// Studio and OBS share a wave. A disconnected surface cannot stall the other one.
+export function pollLineup(screen:"studio"|"overlay", completed?:string, shown?:string[], paused=false) {
+  const store=getStore();
+  const {lineup:line,screens}=store;
+  const now=Date.now();
+  for(const [id,entry] of screens) if(now-entry.last>8000) screens.delete(id);
+  const client=screens.get(screen) ?? {last:now};
+  client.last=now;
+  screens.set(screen,client);
+  if (line.current && completed===line.current.id && Array.isArray(shown)) {
+    client.wave=completed;
+    client.shown=shown;
+  }
+  if (line.current && [...screens.values()].every(c=>c.wave===line.current?.id)) {
+    const verified=line.current.members.filter(e=>[...screens.values()].every(c=>c.shown?.includes(e.id)));
+    finishWave(line,verified.map(e=>e.id));
+    scheduleSaveSession(store);
+  }
+  if (!paused && !line.current && line.waiting.length) {
+    planWave(line);
+    scheduleSaveSession(store);
+  }
+  return {total:line.seen.length+line.waiting.length,shown:line.seen.length,pending:line.waiting.length,
+    wave:line.current && client.wave!==line.current.id ? line.current : null};
+}
+
+export function lineupReport() {
+  const {seen,waiting}=getStore().lineup;
+  return {shown:seen,pending:waiting.map(({id,uniqueId,nickname})=>({id,uniqueId,nickname}))};
+}
+
+// One bounded load test, using the same scoring and persistent queue as live events.
+export function viralDemo(){
+  const store=getStore();
+  if(store.lineup.waiting.some(e=>e.uniqueId.startsWith("viral_")))return 0;
+  const run=Date.now();
+  const actions: RejectionStyle[] = ["gurubk", "lightning", "cannon", "kick", "cage", "ojol", "ambulance", "kinton", "ufo"];
+  let rejected=0;
+  let count=0;
+  for(let i=0;i<165;i++){
+    const major=store.config.majors[i%store.config.majors.length];
+    const gift=i%49===0;
+    const sample=generateDemoPayload(store.config.majors,gift?"gift":"comment",major.id,"whale");
+    const result=ingestTikTokEvent({...sample,majorId:major.id,
+      nickname:sample.nickname.split(" ")[0]+" "+String(i+1).padStart(3,"0"),
+      uniqueId:"viral_"+run+"_"+i,
+      forceDecision:!gift && i%5===1 ? "rejected":"accepted",
+      forceRejectionStyle:!gift && i%5===1 ? actions[rejected++ % actions.length] : undefined
+    } as IncomingTikTokPayload,true);
+    if(result.event?.majorId) count++;
+  }
+  scheduleSaveSession(store,true);
+  broadcast({kind:"stats",data:{stats:getSnapshot().stats}});
+  return count;
 }
