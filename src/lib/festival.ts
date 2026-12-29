@@ -4,6 +4,7 @@ import {
   createHeroOfficerMesh,
   createGoldHelicopterMesh,
 } from "./three-helpers";
+import { EXIT_START, rowSounds, type ParadeSounds } from "./parade-sounds";
 import { paradeExit } from "./parade-exit";
 import { resolveAvatarSrc } from "./avatar";
 import type { RejectionStyle, SchoolConfig, SpmbEvent } from "./types";
@@ -108,6 +109,7 @@ export function festival(
   campus: Set<THREE.Object3D>,
   counterTrim: THREE.Object3D,
   greetRow?: (row: number) => Promise<void> | void,
+  sounds?: ParadeSounds,
 ) {
   const hidden = world.children.filter((o) => o.visible && !campus.has(o));
   if (counterTrim.visible) hidden.push(counterTrim);
@@ -202,6 +204,11 @@ export function festival(
     duration += hasExit ? 3.2 : 1.86;
     return at;
   });
+  const cues =
+    sounds &&
+    starts.map((_, row) =>
+      rowSounds(wave.members.slice(row * 3, row * 3 + 3), sounds),
+    );
   duration += 0.6;
   const students = wave.members.map((event, i) => {
     const r = Math.floor(i / 3);
@@ -282,6 +289,7 @@ export function festival(
     // Keep faces and labels in frame until the final name has been read.
     age = speaking ? Math.min(age + dt, starts[announced] + 1.06) : age + dt;
     const t = age;
+    if (dt > 0) cues?.forEach((play, row) => play(t - starts[row]));
     const intro = smooth(t, 0, start);
     const aspect = renderer.domElement.width / renderer.domElement.height;
     camera.aspect = aspect;
@@ -360,7 +368,7 @@ export function festival(
         else actor.setExpression("panic");
       }
       if (effect) {
-        effect.update(local - 1.17);
+        effect.update(local - EXIT_START);
         contact.visible = actor.root.visible && actor.root.position.y < 0.45;
         contact.position.set(
           actor.root.position.x,
@@ -368,7 +376,7 @@ export function festival(
           actor.root.position.z,
         );
       }
-      label.visible = local >= 0 && local < (effect ? 1.17 : 1.42);
+      label.visible = local >= 0 && local < (effect ? EXIT_START : 1.42);
       label.position.set(x, 2.87, z);
     });
     renderer.render(world, camera);

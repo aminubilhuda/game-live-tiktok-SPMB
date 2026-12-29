@@ -2529,7 +2529,21 @@ export const SpmbScene3D = forwardRef<SpmbSceneHandle, SpmbScene3DProps>(
       playRef.current = (wave, done, greetRow) => {
         if (playing || runtime.paused || runtime.active || pendingEvents.length) return false;
         if (wave.action === "solo") runtime.enqueueEvent(wave.members[0],configRef.current);
-        else groupStage=festival(wave, configRef.current, toonMap, scene, campusObjects, campus.counterTrim, greetRow);
+        else groupStage = festival(
+          wave, configRef.current, toonMap, scene, campusObjects, campus.counterTrim, greetRow,
+          {
+            transform: (event) => onTransformRef.current?.(event),
+            kick: () => onKickRef.current?.(),
+            cage: () => onCageDropRef.current?.(),
+            ufo: () => onUfoAbductRef.current?.(),
+            ojol: () => onOjolPickupRef.current?.(),
+            ambulance: () => onAmbulancePickupRef.current?.(),
+            cannon: () => onCannonFireRef.current?.(),
+            gurubk: () => onGuruBkChaseRef.current?.(),
+            lightning: () => onLightningStrikeRef.current?.(),
+            kinton: () => onKintonPickupRef.current?.(),
+          },
+        );
         playing=wave;
         visibleTime=0;
         report=done;

@@ -1,3 +1,4 @@
+import { IMPACT } from "./parade-sounds";
 import * as THREE from "three";
 import {
   createAmbulanceMesh,
@@ -84,7 +85,7 @@ export function paradeExit(
       storm.group.position.set(x, floor, depth - 0.17);
       let charred = false;
       animate = (t) => {
-        const zap = t >= 0.44 && t < 1.12;
+        const zap = t >= 0.65 && t < 1.12;
         storm.cloudGroup.scale.setScalar(
           smooth(t, 0, 0.29) * (1 - smooth(t, 1, 1.4)),
         );
@@ -92,9 +93,9 @@ export function paradeExit(
         storm.boltGroup.visible = zap;
         storm.boltGroup.rotation.y = 0.21 * Math.sin(t * 34);
         storm.beamAuraMat.opacity = 0.26;
-        storm.shockRing.scale.setScalar(0.25 + smooth(t, 0.44, 1.14));
+        storm.shockRing.scale.setScalar(0.25 + smooth(t, 0.65, 1.14));
         storm.shockRingMat.opacity = zap ? 0.7 : 0;
-        storm.scorchMat.opacity = t > 0.45 ? 0.6 * (1 - smooth(t, 1.5, 2)) : 0;
+        storm.scorchMat.opacity = t > 0.65 ? 0.6 * (1 - smooth(t, 1.5, 2)) : 0;
         actor.head.rotation.x = -0.36 * (1 - smooth(t, 0.34, 0.55));
         if (zap) {
           actor.setElectrocuted(true, t < 0.85);
@@ -126,7 +127,7 @@ export function paradeExit(
       props.add(gun.group, flare);
       animate = (t) => {
         const load = smooth(t, 0.14, 0.85);
-        const flight = Math.max(0, t - 1.02);
+        const flight = Math.max(0, t - 1.15);
         gun.group.scale.setScalar(
           smooth(t, 0, 0.35) * (1 - smooth(t, 1.54, 1.99)),
         );
@@ -175,7 +176,7 @@ export function paradeExit(
         officer.rightLeg.rotation.x =
           0.65 * Math.sin(Math.PI * smooth(t, 0, 0.43)) - 1.75 * swing;
         officer.rightArm.rotation.x = 1.12 * swing;
-        const fly = Math.max(0, t - 0.6);
+        const fly = Math.max(0, t - IMPACT.kick);
         root.position.x =
           THREE.MathUtils.lerp(x, strike, smooth(t, 0, 0.44)) + dir * fly * 4.5;
         root.position.y += Math.max(0, fly * (8 - 6.6 * fly));
@@ -190,7 +191,7 @@ export function paradeExit(
       ufo.group.visible = true;
       ufo.group.scale.setScalar(0.7);
       animate = (t) => {
-        const up = smooth(t, 0.47, 1.93);
+        const up = smooth(t, IMPACT.ufo, 1.93);
         ufo.group.position.set(
           x,
           3.42 + 3 * (1 - smooth(t, 0, 0.38)) + up * 4.8,
@@ -211,7 +212,7 @@ export function paradeExit(
         const sink = smooth(t, 1.27, 2) * 3.8;
         cage.position.set(
           x,
-          floor + 6 * (1 - smooth(t, 0, 0.48)) - sink,
+          floor + 6 * (1 - smooth(t, 0, IMPACT.cage)) - sink,
           depth,
         );
         cage.rotation.z = 0.055 * Math.sin(30 * t) * smooth(t, 0.45, 0.55);
